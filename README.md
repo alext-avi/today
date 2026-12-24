@@ -46,6 +46,12 @@ MIT licensed. Dependencies retain their respective licenses.
 
 For a local stdio client, create a private .env.owner file at the repo root with OWNER_KEY and TODAY_URL on separate lines using KEY=value syntax. Restrict its permissions with `chmod 600 .env.owner`. Use an absolute path to scripts/stdio.mjs with Node 22.18+ and the --experimental-strip-types flag. Run `node test/stdio.mjs` to verify tool discovery and read access against that deployment. The bridge sends requests only to the configured HTTPS origin.
 
+## Keep a simulator for hands-on testing
+
+After installing the dependencies below, run `npm run simulator` in mobile. This builds the app and widget, opens an iPhone 17 Pro called **Today Preview**, and starts a loopback-only server on port 4189. Use `demo` as the first sign-in key. This simulator keeps its Health store, widget layout and local SQLite diary between sessions. Only enter test data. Stop the server with Ctrl+C and rerun the same command to resume.
+
+The first launch seeds three example meals. Enable Apple Health in Settings to try exporting them and displaying active energy. A new simulator has no activity samples, so the app may show Unavailable until you add an Active Energy value in the simulator's Health app. Long-press the Home Screen and choose Edit → Add Widget → Today to try both sizes. The preview does not use the hosted diary or ChatGPT connection.
+
 ## Automated UI testing
 
 Run `npm ci` in the repo root and `npm ci` inside mobile. Run the following commands from mobile.

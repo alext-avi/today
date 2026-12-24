@@ -1,13 +1,14 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-export function database() {
-  const db = new DatabaseSync(":memory:");
-  db.exec(
-    readFileSync(
-      new URL("../worker/migrations/0001_today.sql", import.meta.url),
-      "utf8",
-    ),
-  );
+export function database(path = ":memory:") {
+  const db = new DatabaseSync(path);
+  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='goals'").get())
+    db.exec(
+      readFileSync(
+        new URL("../worker/migrations/0001_today.sql", import.meta.url),
+        "utf8",
+      ),
+    );
   return {
     prepare(q) {
       return {

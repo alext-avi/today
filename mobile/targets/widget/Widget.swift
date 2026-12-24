@@ -54,10 +54,16 @@ struct Provider: TimelineProvider {
         Timeline(entries: entries, policy: .after(min(midnight, now.addingTimeInterval(1200)))))
     }
   }
+  private func allowsEndpoint(_ url: URL) -> Bool {
+    #if targetEnvironment(simulator)
+      if ["http://127.0.0.1:4187/v1/widget", "http://127.0.0.1:4189/v1/widget"].contains(url.absoluteString) { return true }
+    #endif
+    return url.scheme == "https"
+  }
   func fetch() async throws -> Summary? {
     let defaults = UserDefaults(suiteName: group)
     guard let base = defaults?.string(forKey: "endpoint"),
-      let url = URL(string: base + "/v1/widget"), url.scheme == "https"
+      let url = URL(string: base + "/v1/widget"), allowsEndpoint(url)
     else { return nil }
     let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword, kSecAttrAccessGroup as String: group,
@@ -96,13 +102,16 @@ struct TodayView: View {
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
-      HStack {
-        Label("TODAY", systemImage: "sun.max.fill").font(.caption.bold())
-        Spacer()
+      HStack(spacing: 2) {
+        HStack(spacing: 4) {
+          Image(systemName: "sun.max.fill")
+          Text("Today")
+        }.font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.75)
+        Spacer(minLength: 2)
         if let iso = entry.summary?.asOf,
-          let time = try? Date(iso, strategy: .iso8601.time(includingFractionalSeconds: true))
+          let time = try? Date(iso, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
         {
-          Text(time, style: .time).font(.caption2)
+          Text(time, style: .time).font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
         }
       }
       if let s = entry.summary, s.day.isEmpty || s.valid(entry.date), let g = s.goals {

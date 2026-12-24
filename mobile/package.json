@@ -8,7 +8,8 @@
     "check": "tsc --noEmit",
     "preview": "expo export -p web && node --experimental-strip-types ../scripts/preview.mjs",
     "test:ui": "expo export -p web && playwright test",
-    "test:ios": "bash ../scripts/test-ios.sh"
+    "test:ios": "bash ../scripts/test-ios.sh",
+    "simulator": "bash ../scripts/test-ios.sh --preview"
   },
   "dependencies": {
     "@bacons/apple-targets": "4.0.7",
