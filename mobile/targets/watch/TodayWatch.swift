@@ -1,0 +1,85 @@
+import SwiftUI
+import WatchConnectivity
+import WidgetKit
+
+final class Link: NSObject, ObservableObject, WCSessionDelegate {
+  @Published var notice = ""
+  @Published var summary = SummaryStore().cached()
+  override init() {
+    super.init()
+    WCSession.default.delegate = self
+    WCSession.default.activate()
+  }
+  func session(
+    _ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?
+  ) {
+    if state == .activated { receive(session.receivedApplicationContext) }
+  }
+  func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
+    receive(context)
+  }
+  func receive(_ context: [String: Any]) {
+    guard let json = context["today"] as? String else { return }
+    DispatchQueue.main.async {
+      let defaults = UserDefaults(suiteName: group)
+      defaults?.set(json, forKey: "today")
+      self.summary = SummaryStore().cached()
+      self.notice = ""
+      WidgetCenter.shared.reloadAllTimelines()
+    }
+  }
+  func refresh() {
+    if WCSession.default.isReachable {
+      notice = "Syncing…"
+      WCSession.default.sendMessage(
+        ["refresh": true], replyHandler: { self.receive($0) },
+        errorHandler: { _ in
+          DispatchQueue.main.async { self.notice = "Open Today on iPhone to refresh." }
+        })
+    } else {
+      notice = "Open Today on iPhone to refresh."
+    }
+  }
+}
+@main struct TodayWatch: App {
+  @StateObject var link = Link()
+  @Environment(\.scenePhase) var phase
+  var body: some Scene {
+    WindowGroup {
+      TimelineView(.everyMinute) { ctx in
+        ScrollView {
+          VStack(alignment: .leading, spacing: 10) {
+            Text("Today").font(.headline).foregroundStyle(.mint)
+            if let s = link.summary, s.valid(ctx.date), let g = s.goals {
+              let pace = s.elapsed(ctx.date)
+              let ratio = s.proteinFraction
+              metric(Double(s.calories), Double(g.calories), "kcal", pace, .orange)
+              metric(s.protein, g.protein, "g protein", ratio, .mint)
+              if let t = try? Date(
+                s.asOf, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+              {
+                Text("Updated \(t,style:.time)").font(.caption2).foregroundStyle(.secondary)
+              }
+            } else {
+              Text("Open Today on iPhone to sync your goals.").font(.caption)
+            }
+            if !link.notice.isEmpty { Text(link.notice).font(.caption2) }
+            Button("Refresh") { link.refresh() }
+          }.padding(.horizontal, 4).privacySensitive()
+        }
+      }.onChange(of: phase) { _, p in if p == .active { link.refresh() } }
+    }
+  }
+  func metric(_ value: Double, _ goal: Double, _ label: String, _ pace: Double, _ tint: Color)
+    -> some View
+  {
+    VStack(alignment: .leading, spacing: 6) {
+      Text("\(Int(abs(goal-value).rounded())) \(label) \(value>goal ? "over":"left")").font(
+        .headline
+      ).lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(tint)
+      PaceBar(fraction: value / goal, marker: pace, tint: tint)
+      Text("\(Int(value.rounded())) of \(Int(goal.rounded())) · pace \(Int((pace*goal).rounded()))")
+        .font(.caption2).foregroundStyle(.secondary).minimumScaleFactor(0.7).lineLimit(1)
+    }
+  }
+}

@@ -15,6 +15,12 @@ export function database(path = ":memory:") {
       "utf8",
     ),
   );
+  db.exec(
+    readFileSync(
+      new URL("../worker/migrations/0003_waking_hours.sql", import.meta.url),
+      "utf8",
+    ),
+  );
   return {
     prepare(q) {
       return {

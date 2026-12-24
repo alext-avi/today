@@ -24,6 +24,8 @@ fi
 xcodebuild -workspace mobile/ios/Today.xcworkspace -scheme Today -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$derived" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES build > "$out/build.log" 2>&1 || { grep -E 'error:|BUILD FAILED' "$out/build.log" | tail -25; exit 1; }
 app="$derived/Build/Products/Release-iphonesimulator/Today.app"
 test -d "$app/PlugIns/TodayWidget.appex"
+test -d "$app/Watch/TodayWatch.app/PlugIns/TodayComplications.appex"
+test -f "$app/Metadata.appintents/extract.actionsdata"
 if [[ ${1:-} == --preview ]]; then
   device=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices[process.argv[1]]; console.log(d?.find(v=>v.name==="Today Preview")?.udid||"")' "$runtime")
   if [[ -z "$device" ]]; then device=$(xcrun simctl create "Today Preview" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime"); fi
@@ -33,6 +35,13 @@ if [[ ${1:-} == --preview ]]; then
   xcrun simctl bootstatus "$device" -b
   kill -0 "$server"
   xcrun simctl install "$device" "$app"
+  # Only touch a watch explicitly paired with the preview phone.
+  watch=$(xcrun simctl list pairs -j | node -e 'const pairs=Object.values(JSON.parse(require("fs").readFileSync(0)).pairs);console.log(pairs.find(p=>p.phone?.udid===process.argv[1] && !p.state?.includes("inactive"))?.watch?.udid || "")' "$device")
+  if [[ -n "$watch" ]]; then
+    xcrun simctl bootstatus "$watch" -b
+    xcrun simctl install "$watch" "$app/Watch/TodayWatch.app"
+    xcrun simctl launch --terminate-running-process "$watch" com.alexanderjthomas.today.watchkitapp
+  fi
   xcrun simctl launch --terminate-running-process "$device" com.alexanderjthomas.today
   open -a Simulator --args -CurrentDeviceUDID "$device"
   echo "Today Preview is running. Use demo as the key on first launch. Press Ctrl+C to stop the preview server."

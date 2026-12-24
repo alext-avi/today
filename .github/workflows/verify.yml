@@ -52,10 +52,14 @@ jobs:
       - run: npx expo export --platform ios
       - run: npx expo prebuild -p ios --no-install
       - run: cd ios && pod install
-      - name: Compile app and widget
+      - name: Compile phone, watch, widgets and Siri shortcuts
         run: |
           set -o pipefail
-          xcodebuild -workspace ios/Today.xcworkspace -scheme Today -configuration Debug -destination 'generic/platform=iOS Simulator' ARCHS=x86_64 CODE_SIGNING_ALLOWED=NO build | grep -E "error:|BUILD |warning:.*Today"
+          xcodebuild -derivedDataPath "$RUNNER_TEMP/TodayBuild" -workspace ios/Today.xcworkspace -scheme Today -configuration Debug -destination 'generic/platform=iOS Simulator' ARCHS=x86_64 CODE_SIGNING_ALLOWED=NO build | grep -E "error:|BUILD |warning:.*Today"
+          app="$RUNNER_TEMP/TodayBuild/Build/Products/Debug-iphonesimulator/Today.app"
+          test -d "$app/Watch/TodayWatch.app/PlugIns/TodayComplications.appex"
+          test -f "$app/Metadata.appintents/extract.actionsdata"
+          test -f "$app/Watch/TodayWatch.app/Metadata.appintents/extract.actionsdata"
   deploy:
     needs: [worker, browser]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'

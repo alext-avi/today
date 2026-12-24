@@ -108,3 +108,49 @@ test("ideas respect stock, portions, budgets and never create a meal", async () 
   assert.equal(today.pantry.length, 2);
   assert.equal(today.calories, 160);
 });
+
+test("waking time and calorie share are independent, capped and persist", async () => {
+  const db = database();
+  const at = (hour) =>
+    diary(db, zone, new Date("2026-12-24T" + hour + ":00-05:00"));
+  const d = at("15:00");
+  const goals = { calories: 2000, protein: 150 };
+  await d.apply("set_goals", goals);
+  await d.apply("log_meal", { ...entry, calories: 1000, protein: 50 });
+  assert.deepEqual((await d.today()).pace, {
+    calories: 1000,
+    protein: 75,
+    proteinGap: 25,
+  });
+  assert.deepEqual((await at("05:00").today()).pace, {
+    calories: 0,
+    protein: 75,
+    proteinGap: 25,
+  });
+  assert.deepEqual((await at("23:45").today()).pace, {
+    calories: 2000,
+    protein: 75,
+    proteinGap: 25,
+  });
+  await d.apply("set_goals", { ...goals, wake: "06:00", sleep: "23:00" });
+  await d.apply("set_goals", goals);
+  assert.equal((await at("14:30").today()).pace.calories, 1000);
+  for (const times of [
+    { wake: "08:00" },
+    { wake: "06:00", sleep: "06:00" },
+    { wake: "23:00", sleep: "05:00" },
+    { wake: "25:00", sleep: "23:00" },
+  ])
+    await assert.rejects(d.apply("set_goals", { ...goals, ...times }));
+  await d.apply("log_meal", {
+    ...entry,
+    id: "example-002",
+    calories: 1200,
+    protein: 110,
+  });
+  assert.deepEqual((await d.today()).pace, {
+    calories: 1059,
+    protein: 150,
+    proteinGap: 0,
+  });
+});

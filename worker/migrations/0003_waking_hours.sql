@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS waking_hours (
+  id INTEGER PRIMARY KEY CHECK (id=1),
+  wake TEXT NOT NULL,
+  sleep TEXT NOT NULL
+);

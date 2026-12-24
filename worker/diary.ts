@@ -11,10 +11,13 @@ const food = z
   })
   .strict();
 const existing = z.object({ id, revision: z.int().positive() });
+const clockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const schemas = {
   get_today: z.object({}).strict(),
   set_goals: z
     .object({
+      wake: clockTime.optional(),
+      sleep: clockTime.optional(),
       calories: z.int().positive().max(50000),
       protein: z.number().positive().max(5000).multipleOf(0.1),
     })
@@ -107,7 +110,9 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
     const [goals, meals, saved, frequent, pantryRows] = await db.batch<
       Record<string, unknown>
     >([
-      sql("SELECT calories,protein FROM goals WHERE id=1"),
+      sql(
+        "SELECT calories,protein,coalesce(wake,'07:00') AS wake,coalesce(sleep,'23:00') AS sleep FROM goals LEFT JOIN waking_hours USING(id) WHERE id=1",
+      ),
       sql(
         "SELECT " +
           fields +
@@ -121,7 +126,8 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
       sql("SELECT name,food FROM pantry ORDER BY name LIMIT 100"),
     ]);
     const target = goals.results[0] as
-      { calories: number; protein: number } | undefined;
+      | { calories: number; protein: number; wake: string; sleep: string }
+      | undefined;
     const entries = (meals.results as Meal[]).map((m) => ({
       ...m,
       estimated: !!m.estimated,
@@ -138,7 +144,40 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
           protein: Math.round((target.protein - protein) * 10) / 10,
         }
       : null;
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone,
+      hourCycle: "h23",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(now);
+    const minutes = (clock: string) =>
+      Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
+    const elapsed = target
+      ? Math.min(
+          1,
+          Math.max(
+            0,
+            (minutes(parts) - minutes(target.wake)) /
+              (minutes(target.sleep) - minutes(target.wake)),
+          ),
+        )
+      : 0;
+    const proteinPace = target
+      ? Math.round(
+          target.protein * Math.min(1, calories / target.calories) * 10,
+        ) / 10
+      : 0;
     return {
+      pace: target
+        ? {
+            calories: Math.round(elapsed * target.calories),
+            protein: proteinPace,
+            proteinGap: Math.max(
+              0,
+              Math.round((proteinPace - protein) * 10) / 10,
+            ),
+          }
+        : null,
       day,
       zone,
       asOf: now.toISOString(),
@@ -166,11 +205,26 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
         break;
       case "set_goals": {
         const g = schemas.set_goals.parse(input);
-        await sql(
-          "INSERT OR REPLACE INTO goals VALUES(1,?,?)",
-          g.calories,
-          g.protein,
-        ).run();
+        if ((g.wake || g.sleep) && (!g.wake || !g.sleep || g.wake >= g.sleep))
+          throw new Conflict(
+            "Use a wake time earlier than bedtime on the same day.",
+          );
+        const queries = [
+          sql(
+            "INSERT OR REPLACE INTO goals VALUES(1,?,?)",
+            g.calories,
+            g.protein,
+          ),
+        ];
+        if (g.wake && g.sleep)
+          queries.push(
+            sql(
+              "INSERT OR REPLACE INTO waking_hours VALUES(1,?,?)",
+              g.wake,
+              g.sleep,
+            ),
+          );
+        await db.batch(queries);
         break;
       }
       case "suggest_pantry": {

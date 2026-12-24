@@ -1,0 +1,96 @@
+import Security
+import SwiftUI
+import WidgetKit
+
+let group = "group.com.alexanderjthomas.today"
+struct Goals: Codable {
+  let calories: Int
+  let protein: Double
+  var wake: String? = nil
+  var sleep: String? = nil
+}
+struct Summary: Codable {
+  let day, zone, asOf: String
+  let calories: Int
+  let protein: Double
+  let goals: Goals?
+  var calendar: Calendar {
+    var c = Calendar(identifier: .gregorian)
+    c.timeZone = TimeZone(identifier: zone) ?? .current
+    return c
+  }
+  func elapsed(_ date: Date) -> Double {
+    func minutes(_ value: String?, _ fallback: Int) -> Int {
+      let parts = value?.split(separator: ":").compactMap { Int($0) } ?? []
+      return parts.count == 2 ? parts[0] * 60 + parts[1] : fallback
+    }
+    let start = minutes(goals?.wake, 420)
+    let end = minutes(goals?.sleep, 1380)
+    let current =
+      calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
+    return min(1, max(0, Double(current - start) / Double(max(1, end - start))))
+  }
+  var proteinFraction: Double { min(1, Double(calories) / Double(max(1, goals?.calories ?? 1))) }
+  func valid(_ date: Date) -> Bool {
+    let d = calendar.dateComponents([.year, .month, .day], from: date)
+    return day == String(format: "%04d-%02d-%02d", d.year!, d.month!, d.day!)
+  }
+}
+struct SummaryStore {
+  func cached() -> Summary? {
+    guard let json = UserDefaults(suiteName: group)?.string(forKey: "today") else { return nil }
+    return try? JSONDecoder().decode(Summary.self, from: Data(json.utf8))
+  }
+  private func allowsEndpoint(_ url: URL) -> Bool {
+    #if targetEnvironment(simulator)
+      if ["http://127.0.0.1:4187/v1/widget", "http://127.0.0.1:4189/v1/widget"].contains(
+        url.absoluteString)
+      {
+        return true
+      }
+    #endif
+    return url.scheme == "https"
+  }
+  func fetch() async throws -> Summary? {
+    let defaults = UserDefaults(suiteName: group)
+    guard let base = defaults?.string(forKey: "endpoint"),
+      let url = URL(string: base + "/v1/widget"), allowsEndpoint(url)
+    else { return nil }
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword, kSecAttrAccessGroup as String: group,
+      kSecAttrService as String: "TodayWidget", kSecAttrAccount as String: "summary",
+      kSecReturnData as String: true,
+    ]
+    var result: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+      let data = result as? Data
+    else { return nil }
+    var req = URLRequest(url: url, timeoutInterval: 7)
+    req.setValue(
+      "Bearer " + String(decoding: data, as: UTF8.self), forHTTPHeaderField: "Authorization")
+    let (body, response) = try await URLSession.shared.data(for: req)
+    guard (response as? HTTPURLResponse)?.statusCode == 200,
+      defaults?.string(forKey: "endpoint") == base
+    else { return nil }
+    let summary = try JSONDecoder().decode(Summary.self, from: body)
+    defaults?.set(String(decoding: body, as: UTF8.self), forKey: "today")
+    return summary
+  }
+}
+
+struct PaceBar: View {
+  let fraction, marker: Double
+  let tint: Color
+  var body: some View {
+    GeometryReader { geo in
+      ZStack(alignment: .leading) {
+        Capsule().fill(.white.opacity(0.22))
+        Capsule().fill(tint).frame(width: geo.size.width * min(1, max(0, fraction)))
+        Capsule().fill(.white).frame(width: 2, height: geo.size.height + 5)
+          .shadow(color: .black.opacity(0.6), radius: 1).offset(
+            x: max(0, geo.size.width - 2) * marker)
+      }.frame(height: geo.size.height)
+    }.frame(height: 6).accessibilityLabel(
+      "Progress \(Int(fraction*100)) percent, pace \(Int(marker*100)) percent")
+  }
+}

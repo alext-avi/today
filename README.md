@@ -32,11 +32,21 @@ Pantry tracks portions you keep on hand. Use save_pantry to add or replace an it
 
 The read-only suggest_pantry tool ranks single portions and pairs by remaining protein covered per calorie, applying optional maxCalories and minProtein filters. It returns up to five ideas. Once the protein goal is met it favors single portions. Without goals it uses only explicit limits. In the app, choose I’m hungry and review a portion before logging. The widget and HealthKit export exclude unlogged ideas.
 
+## Pace, Apple Watch and Siri
+
+Under Settings, set wake time and bedtime in 24-hour HH:MM format on the same calendar day, in the diary time zone. The default is 07:00 to 23:00. The white calorie marker moves linearly from wake time to bedtime. The protein marker tracks the fraction of daily calories eaten, capped at the protein goal. For example, 1,000 of 2,000 kcal puts the marker at 75 g of a 150 g goal, independent of the clock. Activity never shifts the markers. These are visual reference points. The MCP get_today result includes pace and the grams behind protein pace. To change hours through set_goals send both wake and sleep with the goals. Omitting both preserves existing hours.
+
+Open Today on iPhone to sync the read-only Watch app. Add Calorie pace or Protein pace to rectangular watch-face slots. WatchConnectivity transfers the most recent summary, including the diary zone and waking hours. The Watch never receives the diary key or food entries. Check the update time and refresh the phone after remote edits. WidgetKit controls complication and widget refresh timing.
+
+Try “Siri, check my calorie pace in Today” or “Siri, check my protein pace in Today”. These authenticated App Shortcuts read the current summary on iPhone and the last synced summary on Apple Watch. They do not log food or call an AI service.
+
+For simulator testing, install the iOS and watchOS runtimes in Xcode. Pair an Apple Watch simulator to Today Preview in Devices and Simulators. The next npm run simulator installs the embedded Watch app on that pair. After upgrading an older checkout, regenerate the ignored native project as below.
+
 ## iOS
 
 On a Mac with a configured Xcode, CocoaPods and Node, run `cd mobile && npm ci`. Set EXPO_PUBLIC_SERVER in mobile/.env.local to your Worker origin. This public URL is bundled into the app. Change bundle and App Group identifiers consistently in app.json, the widget config and both Swift sources when using your own team.
 
-Run `npx expo prebuild --clean -p ios` from mobile. This regenerates the ignored ios directory. Keep custom native code in modules and targets. Open ios/Today.xcworkspace, select your signing team for Today and TodayWidget and run on your iPhone. Use a Release build for standalone use away from Metro. Expo Go lacks these native extensions.
+Run `npx expo prebuild --clean -p ios` from mobile. This regenerates the ignored ios directory. Keep custom native code in modules and targets. Open ios/Today.xcworkspace, select your signing team for Today, TodayWidget, TodayWatch and TodayComplications and run on your iPhone. Use a Release build for standalone use away from Metro. Expo Go lacks these native extensions.
 
 Connect with the owner key and set goals. Enable Health access in Settings if desired. Add the Today widget from the iOS widget gallery. WidgetKit schedules refreshes. Open the app for the latest totals. Pull to refresh after remote edits. The app shows a cached diary offline and requires connectivity for writes.
 

@@ -77,7 +77,7 @@ public final class TodayModule: Module {
       SecItemDelete(query as CFDictionary)
       defaults.removeObject(forKey: "today")
       defaults.removeObject(forKey: "endpoint")
-      defer { WidgetCenter.shared.reloadAllTimelines() }
+      defer { WidgetCenter.shared.reloadAllTimelines(); WatchLink.shared.publish() }
       if !json.isEmpty {
         defaults.set(json, forKey: "today")
         defaults.set(endpoint, forKey: "endpoint")

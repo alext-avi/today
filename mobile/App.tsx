@@ -152,7 +152,25 @@ function Toggle({
     </View>
   );
 }
+function wakingFraction(zone: string, wake = "07:00", sleep = "23:00") {
+  const time = new Intl.DateTimeFormat("en-GB", {
+    hourCycle: "h23",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: zone,
+  }).format(new Date());
+  const minutes = (v: string) =>
+    Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
+  return Math.max(
+    0,
+    Math.min(
+      1,
+      (minutes(time) - minutes(wake)) / (minutes(sleep) - minutes(wake)),
+    ),
+  );
+}
 function Metric({
+  marker,
   value,
   goal,
   protein = false,
@@ -160,6 +178,7 @@ function Metric({
   value: number;
   goal: number;
   protein?: boolean;
+  marker: number;
 }) {
   const color = protein ? mint : amber,
     unit = protein ? "g" : "kcal",
@@ -183,7 +202,26 @@ function Metric({
             width: (Math.min(100, (value / goal) * 100) + "%") as `${number}%`,
           }}
         />
+        <View
+          style={{
+            position: "absolute",
+            height: 17,
+            width: 3,
+            top: -4,
+            borderRadius: 2,
+            backgroundColor: "white",
+            left: (marker * 100 + "%") as `${number}%`,
+            marginLeft: -1.5,
+          }}
+        />
       </View>
+      <Text style={[s.small, { color: "#d5e5dc" }]}>
+        {protein ? "At this intake" : "By now"} ·{" "}
+        {protein ? round(goal * marker) : Math.round(goal * marker)} {unit}
+        {protein && round(goal * marker - value) > 0
+          ? " · " + round(goal * marker - value) + " g behind"
+          : ""}
+      </Text>
       <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
         <Text style={[s.h, { fontSize: protein ? 27 : 43, color }]}>
           {Math.abs(diff).toLocaleString("en-US")}
@@ -261,6 +299,11 @@ function Dashboard() {
     [message, setMessage] = useState(""),
     [photo, setPhoto] = useState<string>(),
     [proposal, setProposal] = useState<Food>();
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => tick((t) => t + 1), 60000);
+    return () => clearInterval(timer);
+  }, []);
   const current = data && data.day === day(data.zone) ? data : null;
   async function run(fn: () => Promise<void>) {
     if (lock.current) return;
@@ -372,7 +415,14 @@ function Dashboard() {
     setError("");
     setPanel("add");
   }
+  const [wake, setWake] = useState("07:00"),
+    [sleep, setSleep] = useState("23:00");
+  const validHours =
+    [wake, sleep].every((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)) &&
+    wake < sleep;
   function settings() {
+    setWake(data?.goals?.wake ?? "07:00");
+    setSleep(data?.goals?.sleep ?? "23:00");
     setCal(String(data?.goals?.calories ?? ""));
     setPro(String(data?.goals?.protein ?? ""));
     setError("");
@@ -533,10 +583,19 @@ function Dashboard() {
             end={{ x: 1, y: 1 }}
             style={s.card}
           >
-            <Metric value={current.calories} goal={current.goals.calories} />
+            <Metric
+              marker={wakingFraction(
+                current.zone,
+                current.goals.wake,
+                current.goals.sleep,
+              )}
+              value={current.calories}
+              goal={current.goals.calories}
+            />
             <View style={{ height: 1, backgroundColor: "#ffffff25" }} />
             <Metric
               protein
+              marker={Math.min(1, current.calories / current.goals.calories)}
               value={current.protein}
               goal={current.goals.protein}
             />
@@ -875,16 +934,35 @@ function Dashboard() {
               <>
                 <Text style={s.bold}>Fixed daily goals</Text>
                 {fields}
+                <Text style={s.bold}>Waking hours</Text>
+                <View style={s.row}>
+                  <Field label="Wake · 24h" value={wake} set={setWake} />
+                  <Field label="Bedtime · 24h" value={sleep} set={setSleep} />
+                </View>
+                <Text style={s.small}>
+                  {validHours
+                    ? "The calorie marker follows these hours in " +
+                      data?.zone +
+                      ". Protein follows calories eaten."
+                    : "Enter two times like 07:00 and 23:00, with bedtime later the same day."}
+                </Text>
                 <Button
                   text="Save goals"
                   disabled={
                     busy ||
                     !valid ||
                     !nutrients().calories ||
-                    !nutrients().protein
+                    !nutrients().protein ||
+                    !validHours
                   }
                   press={() =>
-                    run(() => refresh(key, "set_goals", nutrients()))
+                    run(() =>
+                      refresh(key, "set_goals", {
+                        ...nutrients(),
+                        wake,
+                        sleep,
+                      }),
+                    )
                   }
                 />
                 {!preview && (

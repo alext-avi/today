@@ -10,7 +10,7 @@ Pod::Spec.new do |s|
  s.platform = :ios, '15.1'
  s.static_framework = true
  s.dependency 'ExpoModulesCore'
- s.frameworks = 'WidgetKit', 'HealthKit'
+ s.frameworks = 'WidgetKit', 'HealthKit', 'WatchConnectivity'
  s.source_files = '**/*.swift'
  s.swift_version = '5.9'
 end

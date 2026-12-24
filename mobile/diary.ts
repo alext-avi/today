@@ -16,7 +16,12 @@ export type Today = {
   day: string;
   zone: string;
   asOf: string;
-  goals: { calories: number; protein: number } | null;
+  goals: {
+    calories: number;
+    protein: number;
+    wake?: string;
+    sleep?: string;
+  } | null;
   calories: number;
   protein: number;
   entries: Entry[];
