@@ -38,6 +38,7 @@ import {
   secret,
   sync,
   endpoint,
+  preview,
 } from "./diary";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
@@ -48,9 +49,20 @@ const green = "#143f35",
   mint = "#8be6bd",
   paper = "#f6f6ef";
 type Icon = React.ComponentProps<typeof SymbolView>["name"];
-const icon = (name: Icon, color = ink, size = 20) => (
-  <SymbolView name={name} tintColor={color} size={size} />
-);
+const icon = (name: Icon, color = ink, size = 20) =>
+  preview ? (
+    <Text style={{ color, fontSize: size }}>
+      {name === "chevron.right"
+        ? "›"
+        : name === "xmark"
+          ? "×"
+          : name === "sun.max.fill"
+            ? "☀"
+            : "⚙"}
+    </Text>
+  ) : (
+    <SymbolView name={name} tintColor={color} size={size} />
+  );
 const round = (x: number) => Math.round(x * 10) / 10;
 const time = (iso: string, zone: string) =>
   new Date(iso).toLocaleTimeString("en-US", {
@@ -59,7 +71,11 @@ const time = (iso: string, zone: string) =>
     timeZone: zone,
   });
 const errorText = (e: unknown) =>
-  e instanceof Error ? e.message : "Could not refresh. Try again.";
+  e instanceof TypeError && /fetch|network/i.test(e.message)
+    ? "Connection lost. Check your diary or retry this entry when you’re back online."
+    : e instanceof Error
+      ? e.message
+      : "Could not refresh. Try again.";
 function Button({
   text,
   press,
@@ -104,6 +120,7 @@ function Field({
       <Text style={s.small}>{label}</Text>
       <TextInput
         style={s.input}
+        testID={label}
         accessibilityLabel={label}
         value={value}
         onChangeText={set}
@@ -413,7 +430,7 @@ function Dashboard() {
           contentContainerStyle={[s.page, { paddingTop: 80 }]}
         >
           {icon("sun.max.fill", green, 48)}
-          <Text style={s.h}>Today</Text>
+          <Text style={s.h}>{preview ? "Today · Demo" : "Today"}</Text>
           <Text style={s.body}>
             Your calories and protein, one day at a time.
           </Text>
@@ -455,7 +472,7 @@ function Dashboard() {
                 timeZone: data?.zone,
               })}
             </Text>
-            <Text style={s.h}>Today</Text>
+            <Text style={s.h}>{preview ? "Today · Demo" : "Today"}</Text>
           </View>
           <Pressable
             accessibilityLabel="Settings"
@@ -465,7 +482,7 @@ function Dashboard() {
             {icon("slider.horizontal.3")}
           </Pressable>
         </View>
-        {warning}
+        {!panel && warning}
         {current?.goals ? (
           <LinearGradient
             colors={["#174c3f", "#10372f"]}
@@ -518,6 +535,7 @@ function Dashboard() {
             {current.entries.map((m, i) => (
               <Pressable
                 key={m.id}
+                testID={"meal-" + m.description}
                 onPress={() => open(m, m)}
                 style={[s.row, i > 0 && s.line]}
               >
@@ -551,7 +569,7 @@ function Dashboard() {
       <Modal
         visible={!!panel}
         presentationStyle="pageSheet"
-        animationType="slide"
+        animationType={preview ? "none" : "slide"}
         onRequestClose={() => setPanel(null)}
       >
         <KeyboardAvoidingView style={s.screen} behavior="padding">
@@ -567,7 +585,9 @@ function Dashboard() {
                     : "Quick add"
                   : panel === "settings"
                     ? "Settings"
-                    : "Meal chat"}
+                    : panel === "chat"
+                      ? "Meal chat"
+                      : ""}
               </Text>
               <Pressable
                 accessibilityLabel="Close"
@@ -618,20 +638,28 @@ function Dashboard() {
                     text="Remove meal"
                     disabled={busy}
                     press={() =>
-                      Alert.alert("Remove this meal?", edit.description, [
-                        { text: "Cancel" },
-                        {
-                          text: "Remove",
-                          style: "destructive",
-                          onPress: () =>
-                            run(() =>
-                              refresh(key, "remove_meal", {
-                                id: edit.id,
-                                revision: edit.revision,
-                              }),
-                            ),
-                        },
-                      ])
+                      preview
+                        ? window.confirm("Remove this meal?") &&
+                          run(() =>
+                            refresh(key, "remove_meal", {
+                              id: edit.id,
+                              revision: edit.revision,
+                            }),
+                          )
+                        : Alert.alert("Remove this meal?", edit.description, [
+                            { text: "Cancel" },
+                            {
+                              text: "Remove",
+                              style: "destructive",
+                              onPress: () =>
+                                run(() =>
+                                  refresh(key, "remove_meal", {
+                                    id: edit.id,
+                                    revision: edit.revision,
+                                  }),
+                                ),
+                            },
+                          ])
                     }
                   />
                 )}
@@ -653,46 +681,50 @@ function Dashboard() {
                     run(() => refresh(key, "set_goals", nutrients()))
                   }
                 />
-                <Text style={s.section}>Apple Health</Text>
-                <Toggle
-                  text="Show active energy"
-                  value={activity}
-                  change={(v) => toggle(v, false)}
-                />
-                <Text style={s.small}>
-                  Activity stays on your phone and never changes your goals.
-                </Text>
-                <Toggle
-                  text="Export food diary"
-                  value={write}
-                  change={(v) => toggle(v, true)}
-                />
-                <Text style={s.small}>
-                  Sync all recorded calories and protein, including past meals
-                  and corrections. Turning this off leaves existing samples in
-                  Health.
-                </Text>
-                <Button
-                  muted
-                  text="Disconnect"
-                  disabled={busy}
-                  press={() =>
-                    run(async () => {
-                      await disconnect();
-                      setData(null);
-                      setKey("");
-                      setWrite(false);
-                      setActivity(false);
-                      setActive(null);
-                      setMessages([]);
-                      setPhoto(undefined);
-                      setMessage("");
-                      setProposal(undefined);
-                      setNotice("");
-                      setPanel(null);
-                    })
-                  }
-                />
+                {!preview && (
+                  <>
+                    <Text style={s.section}>Apple Health</Text>
+                    <Toggle
+                      text="Show active energy"
+                      value={activity}
+                      change={(v) => toggle(v, false)}
+                    />
+                    <Text style={s.small}>
+                      Activity stays on your phone and never changes your goals.
+                    </Text>
+                    <Toggle
+                      text="Export food diary"
+                      value={write}
+                      change={(v) => toggle(v, true)}
+                    />
+                    <Text style={s.small}>
+                      Sync all recorded calories and protein, including past
+                      meals and corrections. Turning this off leaves existing
+                      samples in Health.
+                    </Text>
+                    <Button
+                      muted
+                      text="Disconnect"
+                      disabled={busy}
+                      press={() =>
+                        run(async () => {
+                          await disconnect();
+                          setData(null);
+                          setKey("");
+                          setWrite(false);
+                          setActivity(false);
+                          setActive(null);
+                          setMessages([]);
+                          setPhoto(undefined);
+                          setMessage("");
+                          setProposal(undefined);
+                          setNotice("");
+                          setPanel(null);
+                        })
+                      }
+                    />
+                  </>
+                )}
               </>
             )}
             {panel === "chat" && (

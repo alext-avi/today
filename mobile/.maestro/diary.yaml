@@ -1,0 +1,50 @@
+appId: com.alexanderjthomas.today
+---
+- launchApp
+- assertVisible: "http://127.0.0.1:4187"
+- tapOn:
+    id: "Private owner key"
+- inputText: "demo"
+- tapOn: "Connect"
+- tapOn: "Set daily goals"
+- tapOn:
+    id: "Calories · kcal"
+- inputText: "2200"
+- tapOn:
+    id: "Protein · g"
+- inputText: "150"
+- hideKeyboard
+- tapOn: "Save goals"
+- assertVisible: "2,200"
+- tapOn: ".*Quick add"
+- tapOn:
+    id: "Food"
+- inputText: "Eggs on toast"
+- tapOn:
+    id: "Calories · kcal"
+- inputText: "360"
+- tapOn:
+    id: "Protein · g"
+- inputText: "18"
+- hideKeyboard
+- tapOn: "Log meal"
+- assertVisible: "1,840"
+- assertVisible: "132"
+- takeScreenshot: today-dashboard
+- tapOn:
+    id: "meal-Eggs on toast"
+- tapOn:
+    id: "Calories · kcal"
+- eraseText
+- inputText: "430"
+- hideKeyboard
+- tapOn: "Save changes"
+- assertVisible: "1,770"
+- tapOn:
+    id: "meal-Eggs on toast"
+- scrollUntilVisible:
+    element: "Remove meal"
+    direction: DOWN
+- tapOn: "Remove meal"
+- tapOn: "Remove"
+- assertVisible: "0 logged"

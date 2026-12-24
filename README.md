@@ -45,3 +45,18 @@ MIT licensed. Dependencies retain their respective licenses.
 ### Optional local MCP bridge
 
 For a local stdio client, create a private .env.owner file at the repo root with OWNER_KEY and TODAY_URL on separate lines using KEY=value syntax. Restrict its permissions with `chmod 600 .env.owner`. Use an absolute path to scripts/stdio.mjs with Node 22.18+ and the --experimental-strip-types flag. Run `node test/stdio.mjs` to verify tool discovery and read access against that deployment. The bridge sends requests only to the configured HTTPS origin.
+
+## Automated UI testing
+
+Run `npm ci` in the repo root and `npm ci` inside mobile. Run the following commands from mobile.
+
+| Command | Result |
+| --- | --- |
+| `npm run preview` | Starts a React Native Web demo at http://127.0.0.1:4187 with sample meals and an in-memory database. |
+| `npx playwright install chromium` | Installs the test browser once. |
+| `npm run test:ui` | Tests goals, validation, logging, editing, deletion, favorites, lost responses, offline cache and small screens. Saves a dashboard screenshot and failure traces in test-results. |
+| `npm run test:ios` | Builds the iOS app and widget against the local demo, runs Maestro on a new iPhone 16 simulator and deletes only that simulator on exit. |
+
+Stop the preview before running either UI suite because they share the same port. The preview always uses fake data. Web tests use the same React Native components, with substitutes for Keychain, native icons and deletion confirmation. Use the iOS build for HealthKit, widget and permission testing.
+
+On a Mac, finish Xcode setup and install an iOS simulator runtime. Install Maestro with `brew tap mobile-dev-inc/tap` and `brew install mobile-dev-inc/tap/maestro openjdk@21`. The test script finds Homebrew Java without editing your shell profile. It saves native build output and screenshots under mobile/test-results/native.

@@ -15,3 +15,6 @@ mobile/android/
 *.pem
 *.p8
 *.mobileprovision
+
+mobile/test-results/
+mobile/playwright-report/

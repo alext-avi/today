@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import * as Crypto from "expo-crypto";
 import * as Secure from "expo-secure-store";
@@ -37,10 +38,10 @@ export const native = requireOptionalNativeModule<{
     del: boolean,
   ) => Promise<void>;
 }>("TodayNative");
-export const endpoint = (process.env.EXPO_PUBLIC_SERVER || "").replace(
-  /\/$/,
-  "",
-);
+export const preview = Platform.OS === "web";
+export const endpoint = preview
+  ? "http://127.0.0.1:4187"
+  : (process.env.EXPO_PUBLIC_SERVER || "").replace(/\/$/, "");
 export function day(zone: string) {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: zone,
@@ -49,13 +50,15 @@ export function day(zone: string) {
     day: "2-digit",
   }).format(new Date());
 }
-export const secret = {
-  read: () => Secure.getItemAsync("today-key"),
-  save: (key: string) =>
-    Secure.setItemAsync("today-key", key, {
-      keychainAccessible: Secure.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-    }),
-};
+export const secret = preview
+  ? { read: async () => "demo", save: async (_key: string) => {} }
+  : {
+      read: () => Secure.getItemAsync("today-key"),
+      save: (key: string) =>
+        Secure.setItemAsync("today-key", key, {
+          keychainAccessible: Secure.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+        }),
+    };
 export async function api<T = Today>(
   key: string,
   route = "today",
@@ -103,7 +106,7 @@ export async function cache(d: Today, key: string) {
   );
 }
 export async function disconnect() {
-  await Secure.deleteItemAsync("today-key");
+  if (!preview) await Secure.deleteItemAsync("today-key");
   await Storage.multiRemove(["today", "activity", "export", "cursor"]);
   await native?.snapshot("", "", "");
 }

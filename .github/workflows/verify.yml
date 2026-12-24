@@ -13,6 +13,22 @@ jobs:
       - run: npm ci
       - run: npm run check && npm test
       - run: npx wrangler deploy --dry-run
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci && npm ci --prefix mobile
+      - run: cd mobile && npx playwright install --with-deps chromium
+      - run: cd mobile && npm run check && npm run test:ui
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: today-ui
+          path: mobile/test-results/
+          retention-days: 7
   ios:
     runs-on: macos-latest
     timeout-minutes: 30

@@ -1,0 +1,71 @@
+// Loopback only. A new in-memory database on every launch, with no hosted credentials.
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { database } from "../test/database.mjs";
+import { diary, schemas } from "../worker/diary.ts";
+const db = database();
+const service = () => diary(db, "America/New_York");
+if (!process.argv.includes("--empty")) {
+  await service().apply("set_goals", { calories: 2200, protein: 150 });
+  for (const [description, serving, calories, protein] of [
+    ["Eggs and toast", "2 eggs, 1 slice", 350, 20],
+    ["Chicken salad", "1 bowl", 465, 42],
+    ["Greek yogurt", "170 g", 135, 17],
+  ]) {
+    await service().apply("log_meal", {
+      id: crypto.randomUUID(),
+      description,
+      serving,
+      calories,
+      protein,
+      estimated: true,
+    });
+  }
+}
+const mime = {
+  html: "text/html",
+  js: "application/javascript",
+  ttf: "font/ttf",
+  png: "image/png",
+  css: "text/css",
+  ico: "image/x-icon",
+};
+createServer(async (req, res) => {
+  const path = new URL(req.url, "http://127.0.0.1:4187").pathname;
+  const send = (status, data, type = "application/json") => {
+    res.writeHead(status, {
+      "Content-Type": type,
+      "Cache-Control": "no-store",
+    });
+    res.end(type === "application/json" ? JSON.stringify(data) : data);
+  };
+  try {
+    if (req.headers.host !== "127.0.0.1:4187") return send(403, {});
+    if (path.startsWith("/v1/")) {
+      if (req.headers.authorization !== "Bearer demo")
+        return send(401, { error: "Use demo in the simulator." });
+      if (path === "/v1/today") return send(200, await service().today());
+      const action = path.slice(4);
+      if (req.method !== "POST" || !Object.hasOwn(schemas, action))
+        return send(404, {});
+      let body = "";
+      for await (const chunk of req) {
+        body += chunk;
+        if (body.length > 16384) return send(413, {});
+      }
+      return send(200, await service().apply(action, JSON.parse(body)));
+    }
+    const file =
+      path === "/" ? "index.html" : decodeURIComponent(path.slice(1));
+    if (!/^[@a-zA-Z0-9_./-]+$/.test(file) || file.includes(".."))
+      return send(404, {});
+    const data = await readFile(
+      new URL("../mobile/dist/" + file, import.meta.url),
+    );
+    send(200, data, mime[file.split(".").pop()] || "application/octet-stream");
+  } catch (e) {
+    send(400, { error: "Check your demo entry." });
+  }
+}).listen(4187, "127.0.0.1", () =>
+  console.log("Today demo at http://127.0.0.1:4187"),
+);

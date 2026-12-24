@@ -1,33 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
+import { database } from "./database.mjs";
 import { diary, localDay } from "../worker/diary.ts";
 import { chat } from "../worker/chat.ts";
-function database() {
-  const db = new DatabaseSync(":memory:");
-  db.exec(
-    readFileSync(
-      new URL("../worker/migrations/0001_today.sql", import.meta.url),
-      "utf8",
-    ),
-  );
-  return {
-    prepare(q) {
-      return {
-        bind(...args) {
-          const statement = db.prepare(q);
-          return {
-            all: () => ({ results: statement.all(...args) }),
-            run: () => ({ meta: statement.run(...args) }),
-            first: (name) => statement.get(...args)?.[name],
-          };
-        },
-      };
-    },
-    batch: (queries) => queries.map((stmt) => stmt.all()),
-  };
-}
 const zone = "America/New_York",
   now = new Date("2026-03-09T03:59:50Z");
 const food = {
