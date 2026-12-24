@@ -12,10 +12,11 @@ runtime=$(xcrun simctl list runtimes -j | node -e 'const list=JSON.parse(require
 if [[ -z "$runtime" ]]; then echo "Install iOS with xcodebuild -downloadPlatform iOS first."; exit 1; fi
 mkdir -p mobile/test-results/native
 out="$root/mobile/test-results/native"
-if [[ ! -e mobile/ios/Today.xcworkspace ]]; then (cd mobile && CI=1 npx expo prebuild -p ios); fi
+if [[ ! -e mobile/ios/Today.xcworkspace ]]; then (cd mobile && CI=1 npx expo prebuild -p ios --no-install); fi
+(cd mobile/ios && pod install > "$out/pods.log" 2>&1) || { tail -20 "$out/pods.log"; exit 1; }
 export EXPO_PUBLIC_SERVER="http://127.0.0.1:4187"
 derived="$HOME/Library/Developer/Xcode/DerivedData/Today-UITests"
-xcodebuild -workspace mobile/ios/Today.xcworkspace -scheme Today -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$derived" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build > "$out/build.log" 2>&1 || { grep -E 'error:|BUILD FAILED' "$out/build.log" | tail -25; exit 1; }
+xcodebuild -workspace mobile/ios/Today.xcworkspace -scheme Today -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$derived" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES build > "$out/build.log" 2>&1 || { grep -E 'error:|BUILD FAILED' "$out/build.log" | tail -25; exit 1; }
 app="$derived/Build/Products/Release-iphonesimulator/Today.app"
 test -d "$app/PlugIns/TodayWidget.appex"
 # This flow owns a fresh simulator, never a physical phone or an existing simulator.
