@@ -1,13 +1,17 @@
 name: Verify
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   worker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: npm ci
@@ -16,28 +20,28 @@ jobs:
   browser:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: npm ci && npm ci --prefix mobile
       - run: cd mobile && npx playwright install --with-deps chromium
       - run: cd mobile && npm run check && npm run test:ui
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: today-ui
           path: mobile/test-results/
           retention-days: 7
   ios:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 30
     defaults:
       run:
         working-directory: mobile
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: npm ci
@@ -48,4 +52,50 @@ jobs:
       - name: Compile app and widget
         run: |
           set -o pipefail
-          xcodebuild -workspace ios/Today.xcworkspace -scheme Today -configuration Debug -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build | grep -E "error:|BUILD |warning:.*Today"
+          xcodebuild -workspace ios/Today.xcworkspace -scheme Today -configuration Debug -destination 'generic/platform=iOS Simulator' ARCHS=x86_64 CODE_SIGNING_ALLOWED=NO build | grep -E "error:|BUILD |warning:.*Today"
+  deploy:
+    needs: [worker, browser]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    concurrency:
+      group: today-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - name: Check current main before publishing
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ "$latest" == "$GITHUB_SHA" ]]; then echo "current=true" >> "$GITHUB_OUTPUT"; else echo "::notice::Superseded by $latest"; fi
+      - name: Apply D1 migrations, publish Worker and verify access
+        if: steps.head.outputs.current == 'true'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER_CONFIG_JSON: ${{ secrets.WRANGLER_CONFIG }}
+        run: |
+          set -euo pipefail
+          : "${CLOUDFLARE_API_TOKEN:?Missing production Cloudflare API token}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Missing Cloudflare account ID}"
+          umask 077
+          trap 'rm -f wrangler.ci.local.json' EXIT
+          printf '%s' "$WRANGLER_CONFIG_JSON" > wrangler.ci.local.json
+          unset WRANGLER_CONFIG_JSON
+          origin=$(jq -er '.vars.ORIGIN | select(startswith("https://"))' wrangler.ci.local.json)
+          ./node_modules/.bin/wrangler d1 migrations apply DB --remote -c wrangler.ci.local.json
+          ./node_modules/.bin/wrangler deploy -c wrangler.ci.local.json --message "$GITHUB_SHA"
+          curl --retry 4 -fsS "$origin/health" | jq -e '.service == "today" and .ready == true'
+          for path in v1/today mcp; do
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "$origin/$path")" = 401
+          done

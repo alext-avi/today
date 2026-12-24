@@ -66,3 +66,17 @@ Run `npm ci` in the repo root and `npm ci` inside mobile. Run the following comm
 Stop the preview before running either UI suite because they share the same port. The preview always uses fake data. Web tests use the same React Native components, with substitutes for Keychain, native icons and deletion confirmation. Use the iOS build for HealthKit, widget and permission testing.
 
 On a Mac, finish Xcode setup and install an iOS simulator runtime. Install Maestro with `brew tap mobile-dev-inc/tap` and `brew install mobile-dev-inc/tap/maestro openjdk@21`. The test script finds Homebrew Java without editing your shell profile. It saves native build output and screenshots under mobile/test-results/native.
+
+## Continuous delivery
+
+Verify runs on pull requests, pushes to main and manual dispatches. The Worker and browser tests gate production. The simulator build runs independently. Deployments are serialized and skip older commits. Keep D1 migrations compatible with the previous Worker during rollout.
+
+To enable deployments on your own fork, allow only the main branch in the production environment. Set its CLOUDFLARE_ACCOUNT_ID variable, WRANGLER_CONFIG secret (the contents of wrangler.local.json), and CLOUDFLARE_API_TOKEN secret (a dedicated account-scoped token with Workers Scripts Edit and D1 Edit). Keep OWNER_KEY on the Worker. Run these commands from a trusted checkout after configuring the environment. The first prompts privately for the token.
+
+```sh
+gh secret set CLOUDFLARE_API_TOKEN --env production
+gh variable set DEPLOY_ENABLED --body true
+gh workflow run verify.yml --ref main
+```
+
+Install the CodeRabbit GitHub App for your repository to activate automatic reviews. Dependabot checks both npm projects and GitHub Actions weekly.

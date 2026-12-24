@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+reviews:
+  profile: chill
+  auto_review:
+    enabled: true
+    drafts: false
+  path_instructions:
+    - path: "worker/**"
+      instructions: "Check OAuth scopes, owner isolation, replay safety and New York day boundaries. Flag logs that expose diary data or credentials."
+    - path: "mobile/**"
+      instructions: "Check that active energy never changes fixed targets, HealthKit exports handle edits and deletions, and widgets expose only daily totals."
