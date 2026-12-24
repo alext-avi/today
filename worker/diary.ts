@@ -28,6 +28,15 @@ export const schemas = {
   update_meal: existing.extend(food.shape).strict(),
   remove_meal: existing.strict(),
   save_meal: food.extend({ name: label }),
+  remove_saved: z.object({ name: label }).strict(),
+  save_pantry: food.extend({ name: label, available: z.boolean() }),
+  remove_pantry: z.object({ name: label }).strict(),
+  suggest_pantry: z
+    .object({
+      maxCalories: z.int().positive().optional(),
+      minProtein: z.number().nonnegative().optional(),
+    })
+    .strict(),
   log_saved: z.object({ name: label, id }).strict(),
 };
 export type Action = keyof typeof schemas;
@@ -43,12 +52,59 @@ export function localDay(date: Date, zone: string) {
 const fields =
   "id,eaten,description,serving,calories,protein,estimated,revision";
 type Meal = z.infer<typeof schemas.update_meal> & { eaten: string };
+type PantryItem = z.infer<typeof schemas.save_pantry>;
+type Budget = { calories: number; protein: number };
+function ideas(
+  items: PantryItem[],
+  remaining: Budget | null,
+  filters: z.infer<typeof schemas.suggest_pantry> = {},
+) {
+  const available = items.filter((i) => i.available);
+  const limit = Math.min(
+    remaining?.calories ?? Infinity,
+    filters.maxCalories ?? Infinity,
+  );
+  const target = Math.max(0, remaining?.protein ?? 0, filters.minProtein ?? 0);
+  const options = [];
+  for (let i = 0; i < available.length; i++) {
+    for (let j = i; j < available.length; j++) {
+      const parts = i === j ? [available[i]] : [available[i], available[j]];
+      const calories = parts.reduce((n, item) => n + item.calories, 0);
+      const protein =
+        Math.round(parts.reduce((n, item) => n + item.protein, 0) * 10) / 10;
+      if (calories > limit || protein < (filters.minProtein ?? 0)) continue;
+      options.push({
+        names: parts.map((item) => item.name),
+        calories,
+        protein,
+        estimated: parts.some((item) => item.estimated),
+        after: remaining
+          ? {
+              calories: remaining.calories - calories,
+              protein: Math.round((remaining.protein - protein) * 10) / 10,
+            }
+          : null,
+      });
+    }
+  }
+  // Prefer protein still needed per calorie. Once met, prefer simple choices.
+  const score = (o: Budget) =>
+    Math.min(target, o.protein) / Math.max(1, o.calories);
+  return options
+    .sort(
+      (a, b) =>
+        score(b) - score(a) ||
+        a.names.length - b.names.length ||
+        a.calories - b.calories,
+    )
+    .slice(0, 5);
+}
 export function diary(db: D1Database, zone: string, now = new Date()) {
   const day = localDay(now, zone);
   const sql = (q: string, ...values: unknown[]) =>
     db.prepare(q).bind(...values);
   async function today() {
-    const [goals, meals, saved, frequent] = await db.batch<
+    const [goals, meals, saved, frequent, pantryRows] = await db.batch<
       Record<string, unknown>
     >([
       sql("SELECT calories,protein FROM goals WHERE id=1"),
@@ -62,6 +118,7 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
       sql(
         "SELECT description,serving,calories,protein,estimated FROM meals WHERE deleted=0 GROUP BY description,serving,calories,protein,estimated HAVING count(*)>=2 ORDER BY count(*) DESC,max(eaten) DESC LIMIT 5",
       ),
+      sql("SELECT name,food FROM pantry ORDER BY name LIMIT 100"),
     ]);
     const target = goals.results[0] as
       { calories: number; protein: number } | undefined;
@@ -72,6 +129,15 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
     const calories = entries.reduce((a, b) => a + b.calories, 0),
       protein =
         Math.round(entries.reduce((a, b) => a + b.protein, 0) * 10) / 10;
+    const pantry = pantryRows.results.map(
+      (r) => ({ name: r.name, ...JSON.parse(String(r.food)) }) as PantryItem,
+    );
+    const remaining = target
+      ? {
+          calories: target.calories - calories,
+          protein: Math.round((target.protein - protein) * 10) / 10,
+        }
+      : null;
     return {
       day,
       zone,
@@ -79,12 +145,9 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
       goals: target ?? null,
       calories,
       protein,
-      remaining: target
-        ? {
-            calories: target.calories - calories,
-            protein: Math.round((target.protein - protein) * 10) / 10,
-          }
-        : null,
+      remaining,
+      pantry,
+      suggestions: ideas(pantry, remaining),
       entries,
       saved: saved.results.map((r) => ({
         name: r.name,
@@ -110,13 +173,43 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
         ).run();
         break;
       }
-      case "save_meal": {
-        const { name, ...item } = schemas.save_meal.parse(input);
+      case "suggest_pantry": {
+        const filters = schemas.suggest_pantry.parse(input);
+        const d = await today();
+        const suggestions = ideas(d.pantry, d.remaining, filters);
+        return {
+          remaining: d.remaining,
+          suggestions,
+          items: d.pantry.filter((i) =>
+            suggestions.some((s) => s.names.includes(i.name)),
+          ),
+        };
+      }
+      case "remove_pantry":
+      case "remove_saved": {
+        const { name } = schemas[action].parse(input);
         await sql(
-          "INSERT OR REPLACE INTO saved VALUES(?,?)",
+          action === "remove_saved"
+            ? "DELETE FROM saved WHERE name=?"
+            : "DELETE FROM pantry WHERE name=?",
+          name,
+        ).run();
+        break;
+      }
+      case "save_pantry":
+      case "save_meal": {
+        const { name, ...item } = schemas[action].parse(input);
+        const table = action === "save_meal" ? "saved" : "pantry";
+        const saved = await sql(
+          `INSERT OR REPLACE INTO ${table} SELECT ?,? WHERE (SELECT count(*) FROM ${table})<100 OR EXISTS(SELECT 1 FROM ${table} WHERE name=?)`,
           name,
           JSON.stringify(item),
+          name,
         ).run();
+        if (!saved.meta.changes)
+          throw new Conflict(
+            "List full. Remove an item before adding another.",
+          );
         break;
       }
       case "log_saved":

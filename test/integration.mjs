@@ -127,12 +127,12 @@ await rpc("initialize", {
   capabilities: {},
   clientInfo: { name: "today-test", version: "1" },
 });
-assert.equal((await rpc("tools/list", {})).tools.length, 7);
+assert.equal((await rpc("tools/list", {})).tools.length, 11);
 const call = async (name, args = {}) =>
   (await rpc("tools/call", { name, arguments: args })).structuredContent;
 assert.equal((await call("get_today")).calories, initial.calories);
 console.log(
-  "OAuth PKCE, MCP initialization, seven tools and diary read passed",
+  "OAuth PKCE, MCP initialization, eleven tools and diary read passed",
 );
 if (local) {
   const food = {
@@ -143,6 +143,16 @@ if (local) {
     protein: 4.5,
     estimated: true,
   };
+  const { id, ...portion } = food;
+  const name = "Toast " + id;
+  await call("save_pantry", { name, ...portion, available: true });
+  assert.ok(Array.isArray((await call("suggest_pantry")).suggestions));
+  await call("remove_pantry", { name });
+  await call("save_meal", { name, ...portion });
+  assert.equal(
+    (await call("remove_saved", { name })).calories,
+    initial.calories,
+  );
   await call("set_goals", { calories: 2000, protein: 125 });
   for (let i = 0; i < 2; i++)
     assert.equal(

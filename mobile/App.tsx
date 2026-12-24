@@ -195,7 +195,7 @@ function Metric({
     </View>
   );
 }
-type Panel = "add" | "settings" | "chat" | null;
+type Panel = "add" | "settings" | "chat" | "library" | "template" | null;
 export default function App() {
   return (
     <SafeAreaProvider>
@@ -228,6 +228,34 @@ function Dashboard() {
     [pro, setPro] = useState(""),
     [est, setEst] = useState(true),
     [favorite, setFavorite] = useState("");
+  const [tab, setTab] = useState<"Ideas" | "Regulars" | "Pantry">("Ideas");
+  const [originalName, setOriginalName] = useState("");
+  const [available, setAvailable] = useState(true);
+  const isPantry = tab === "Pantry";
+  const library = isPantry ? data?.pantry : data?.saved;
+  function template(f?: Food & { name: string; available?: boolean }) {
+    open(f);
+    setFavorite(f?.name ?? "");
+    setOriginalName(f?.name ?? "");
+    setAvailable(f?.available ?? true);
+    setPanel("template");
+  }
+  function removeTemplate() {
+    const remove = () =>
+      void run(() =>
+        refresh(key, isPantry ? "remove_pantry" : "remove_saved", {
+          name: originalName,
+        }),
+      );
+    const prompt = "Remove " + originalName + " from " + tab + "?";
+    if (preview) {
+      if (window.confirm(prompt)) remove();
+    } else
+      Alert.alert(prompt, "Logged meals will stay in your diary.", [
+        { text: "Cancel" },
+        { text: "Remove", style: "destructive", onPress: remove },
+      ]);
+  }
   const requestId = useRef(""),
     [messages, setMessages] = useState<Message[]>([]),
     [message, setMessage] = useState(""),
@@ -263,7 +291,14 @@ function Dashboard() {
     }
     setData(d);
     setNotice("");
-    if (action !== "today") setPanel(null);
+    if (action !== "today")
+      setPanel(
+        ["save_pantry", "save_meal", "remove_saved", "remove_pantry"].includes(
+          action,
+        )
+          ? "library"
+          : null,
+      );
     try {
       await cache(d, k);
     } catch {
@@ -361,6 +396,14 @@ function Dashboard() {
         ...nutrients(),
         estimated: est,
       };
+      if (panel === "template") {
+        await refresh(key, isPantry ? "save_pantry" : "save_meal", {
+          name: favorite.trim(),
+          ...food,
+          ...(isPantry ? { available } : {}),
+        });
+        return;
+      }
       if (favorite.trim())
         await api(key, "save_meal", { name: favorite.trim(), ...food });
       await refresh(
@@ -520,6 +563,24 @@ function Dashboard() {
             {current.zone.replaceAll("_", " ")}
           </Text>
         )}
+        {current && (
+          <View style={s.row}>
+            {(["Ideas", "Regulars", "Pantry"] as const).map((t) => (
+              <Pressable
+                key={t}
+                accessibilityRole="button"
+                style={{ paddingVertical: 12 }}
+                onPress={() => {
+                  setTab(t);
+                  setError("");
+                  setPanel("library");
+                }}
+              >
+                <Text style={s.bold}>{t === "Ideas" ? "I’m hungry" : t}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
         <View style={s.row}>
           <Text style={s.section}>Food diary</Text>
           <Text style={s.small}>{current?.entries.length || 0} logged</Text>
@@ -587,7 +648,16 @@ function Dashboard() {
                     ? "Settings"
                     : panel === "chat"
                       ? "Meal chat"
-                      : ""}
+                      : panel === "library"
+                        ? tab === "Ideas"
+                          ? "I’m hungry"
+                          : tab === "Regulars"
+                            ? "Regular meals"
+                            : "Pantry"
+                        : panel === "template"
+                          ? (originalName ? "Edit " : "New ") +
+                            (isPantry ? "pantry item" : "regular meal")
+                          : ""}
               </Text>
               <Pressable
                 accessibilityLabel="Close"
@@ -598,6 +668,142 @@ function Dashboard() {
               </Pressable>
             </View>
             {warning}
+            {panel === "library" &&
+              (tab === "Ideas" ? (
+                <>
+                  <Text style={s.body}>
+                    {current?.goals
+                      ? "In stock and within today’s calories, ranked for your remaining protein."
+                      : "Available portions from your pantry. Set goals to match them to your day."}
+                  </Text>
+                  {!current?.suggestions?.length && (
+                    <Text style={s.bold}>
+                      {current?.pantry?.some((i) => i.available)
+                        ? "No full portions fit the remaining budget."
+                        : "Add something you have on hand to get ideas."}
+                    </Text>
+                  )}
+                  {current?.suggestions?.map((idea, i) => {
+                    const parts = idea.names.map((name) =>
+                      current.pantry!.find((item) => item.name === name)!,
+                    );
+                    const serving = parts.map((p) => p.serving).join(" + ");
+                    const description = parts
+                      .map((p) => p.description)
+                      .join(" + ");
+                    return (
+                      <View key={i} style={s.box}>
+                        <Text style={s.bold}>{idea.names.join(" + ")}</Text>
+                        <Text style={s.body}>{serving}</Text>
+                        <Text style={s.bold}>
+                          {idea.estimated ? "≈ " : ""}
+                          {idea.calories} kcal · {idea.protein} g protein
+                        </Text>
+                        {idea.after && (
+                          <Text style={s.small}>
+                            After this · {idea.after.calories} kcal left ·{" "}
+                            {idea.after.protein > 0
+                              ? idea.after.protein + " g protein left"
+                              : "Protein goal met"}
+                          </Text>
+                        )}
+                        <Button
+                          muted
+                          text="Review portion"
+                          press={() =>
+                            open({
+                              ...idea,
+                              description: description.slice(0, 160),
+                              serving: serving.slice(0, 160),
+                            })
+                          }
+                        />
+                      </View>
+                    );
+                  })}
+                  <Button text="Manage pantry" press={() => setTab("Pantry")} />
+                </>
+              ) : (
+                <>
+                  <Text style={s.body}>
+                    {isPantry
+                      ? "Keep portions you have on hand here. Out-of-stock items won’t appear in ideas."
+                      : "Save meals you eat often. Review the portion each time you log one."}
+                  </Text>
+                  <Button
+                    text={isPantry ? "Add pantry item" : "Add regular meal"}
+                    press={() => template()}
+                  />
+                  {library?.map((f) => (
+                    <View style={s.box} key={f.name}>
+                      <Text style={s.bold}>{f.name}</Text>
+                      <Text style={s.body}>
+                        {f.description} · {f.serving}
+                      </Text>
+                      <Text style={s.small}>
+                        {f.estimated ? "≈ " : ""}
+                        {f.calories} kcal · {f.protein} g protein
+                        {"available" in f && !f.available
+                          ? " · Out of stock"
+                          : ""}
+                      </Text>
+                      <View style={s.row}>
+                        <Button muted text="Edit" press={() => template(f)} />
+                        <Button
+                          muted
+                          text="Review portion"
+                          press={() => open(f)}
+                        />
+                      </View>
+                    </View>
+                  ))}
+                </>
+              ))}
+            {panel === "template" && (
+              <>
+                {originalName ? (
+                  <Text style={s.bold}>{originalName}</Text>
+                ) : (
+                  <Field label="Name" value={favorite} set={setFavorite} />
+                )}
+                <Field label="Food" value={desc} set={setDesc} />
+                <Field label="Portion" value={portion} set={setPortion} />
+                {fields}
+                <Toggle text="Estimated values" value={est} change={setEst} />
+                {isPantry && (
+                  <Toggle
+                    text="In stock"
+                    value={available}
+                    change={setAvailable}
+                  />
+                )}
+                <Button
+                  text={isPantry ? "Save pantry item" : "Save regular meal"}
+                  press={save}
+                  disabled={
+                    busy ||
+                    !valid ||
+                    !desc.trim() ||
+                    !portion.trim() ||
+                    !favorite.trim() ||
+                    (!originalName &&
+                      !!library?.some(
+                        (f) =>
+                          f.name.toLowerCase() ===
+                          favorite.trim().toLowerCase(),
+                      ))
+                  }
+                />
+                {!!originalName && (
+                  <Button
+                    muted
+                    text="Remove from list"
+                    press={removeTemplate}
+                    disabled={busy}
+                  />
+                )}
+              </>
+            )}
             {panel === "add" && (
               <>
                 {!edit && !!(data?.saved.length || data?.frequent.length) && (

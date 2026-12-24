@@ -9,7 +9,7 @@ try {
       args: ["--experimental-strip-types", "scripts/stdio.mjs"],
     }),
   );
-  assert.equal((await client.listTools()).tools.length, 7);
+  assert.equal((await client.listTools()).tools.length, 11);
   const reply = await client.callTool({ name: "get_today", arguments: {} });
   assert.ok(!reply.isError && Array.isArray(reply.structuredContent.entries));
   console.log("Local MCP to hosted diary passed");

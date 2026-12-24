@@ -22,7 +22,15 @@ Run `npm run check && npm test` for the Worker tests. With the local server runn
 
 For Claude Code use `claude mcp add --transport http today https://YOUR-HOST/mcp` then authenticate through /mcp. For ChatGPT, add the same remote MCP URL as a custom plugin with OAuth in a workspace that supports it. Check the client and return address before granting access. Keep your key out of conversations.
 
-Try “I had two eggs and sourdough. Log it as an estimate.” Then “Actually it was three eggs.” Use “How would a burrito fit?” for planning. Tools include get_today, log_meal, update_meal, remove_meal, set_goals, save_meal and log_saved. HealthKit activity is unavailable to remote tools.
+Try “I had two eggs and sourdough. Log it as an estimate.” Then “Actually it was three eggs.” Use “How would a burrito fit?” for planning. Use get_today, log_meal, update_meal, remove_meal and set_goals for the diary. HealthKit activity is unavailable to remote tools.
+
+### Regular meals and pantry
+
+Regulars are named portions, including existing favorites. Use save_meal to create or replace one, log_saved after eating it and remove_saved to forget it. Editing the list preserves previous diary entries. Try “Remember my usual breakfast as two eggs and toast” then “I had my usual breakfast.”
+
+Pantry tracks portions you keep on hand. Use save_pantry to add or replace an item and set its available flag, or remove_pantry to forget it. Each list supports 100 items. Logging a meal does not change stock. Try “I have yogurt and blueberries. Save a serving of each in my pantry” then “I’m hungry. What fits under 300 calories with at least 15 g of protein?”
+
+The read-only suggest_pantry tool ranks single portions and pairs by remaining protein covered per calorie, applying optional maxCalories and minProtein filters. It returns up to five ideas. Once the protein goal is met it favors single portions. Without goals it uses only explicit limits. In the app, choose I’m hungry and review a portion before logging. The widget and HealthKit export exclude unlogged ideas.
 
 ## iOS
 
@@ -32,7 +40,7 @@ Run `npx expo prebuild --clean -p ios` from mobile. This regenerates the ignored
 
 Connect with the owner key and set goals. Enable Health access in Settings if desired. Add the Today widget from the iOS widget gallery. WidgetKit schedules refreshes. Open the app for the latest totals. Pull to refresh after remote edits. The app shows a cached diary offline and requires connectivity for writes.
 
-Optional in-app chat uses a separate, billable OpenAI API key. Configure OPENAI_API_KEY as a Worker secret to enable it. CHAT_MODEL can select a compatible multimodal Chat Completions model. Only sending a message shares the current diary, recent chat and an optional photo with OpenAI. Use iOS keyboard dictation for voice. Review meal drafts before logging. Remote MCP logging works without this key.
+Optional in-app chat uses a separate, billable OpenAI API key. Configure OPENAI_API_KEY as a Worker secret to enable it. CHAT_MODEL can select a compatible multimodal Chat Completions model. Only sending a message shares the current diary, regulars, pantry, recent chat and an optional photo with OpenAI. Use iOS keyboard dictation for voice. Review meal drafts before logging. Remote MCP logging works without this key.
 
 ## Privacy and sync
 

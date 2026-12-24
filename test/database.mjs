@@ -9,6 +9,12 @@ export function database(path = ":memory:") {
         "utf8",
       ),
     );
+  db.exec(
+    readFileSync(
+      new URL("../worker/migrations/0002_pantry.sql", import.meta.url),
+      "utf8",
+    ),
+  );
   return {
     prepare(q) {
       return {

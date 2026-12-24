@@ -64,3 +64,47 @@ test("favorites do not consume until logged and repeated portions appear", async
 test("fail closed for unconfigured chat", async () => {
   await assert.rejects(chat({}, {}, {}), /disabled/);
 });
+test("ideas respect stock, portions, budgets and never create a meal", async () => {
+  const d = diary(database(), zone, now);
+  await d.apply("set_goals", { calories: 400, protein: 30 });
+  for (const [name, calories, protein, available] of [
+    ["Oats", 160, 5.4, true],
+    ["Yogurt", 140, 20, true],
+    ["Shake", 200, 30, false],
+  ]) {
+    await d.apply("save_pantry", {
+      ...food,
+      name,
+      description: name,
+      calories,
+      protein,
+      available,
+    });
+  }
+  assert.deepEqual((await d.apply("suggest_pantry", {})).suggestions[0].names, [
+    "Yogurt",
+  ]);
+  const result = await d.apply("suggest_pantry", { minProtein: 25 });
+  assert.equal(result.suggestions.length, 1);
+  assert.deepEqual(result.suggestions[0].after, {
+    calories: 100,
+    protein: 4.6,
+  });
+  assert.deepEqual(
+    (await d.apply("suggest_pantry", { maxCalories: 100 })).suggestions,
+    [],
+  );
+  assert.deepEqual(await d.changes(0), []);
+  await d.apply("save_meal", { ...food, name: "Usual" });
+  await d.apply("log_saved", { name: "Usual", id: entry.id });
+  assert.deepEqual(
+    (await d.apply("suggest_pantry", { minProtein: 25 })).suggestions,
+    [],
+  );
+  await d.apply("remove_saved", { name: "usual" });
+  await d.apply("remove_pantry", { name: "yogurt" });
+  const today = await d.today();
+  assert.equal(today.saved.length, 0);
+  assert.equal(today.pantry.length, 2);
+  assert.equal(today.calories, 160);
+});

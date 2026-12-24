@@ -21,6 +21,14 @@ export type Today = {
   protein: number;
   entries: Entry[];
   saved: (Food & { name: string })[];
+  pantry?: (Food & { name: string; available: boolean })[];
+  suggestions?: {
+    names: string[];
+    calories: number;
+    protein: number;
+    estimated: boolean;
+    after: { calories: number; protein: number } | null;
+  }[];
   frequent: Food[];
   chatEnabled: boolean;
 };
