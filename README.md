@@ -41,3 +41,7 @@ Food, times, goals, saved meals and revisions are private to the deployment. Rem
 Apple Health export is optional and includes historical meals. One phone should perform export. Stable sync identifiers and revisions handle repeated deliveries and corrections. Changes sync on app refresh. Test on a physical phone with read access denied, then enabled, and verify an added, corrected and removed meal in Health. Check both widget sizes, offline behavior, midnight rollover and reconnecting.
 
 MIT licensed. Dependencies retain their respective licenses.
+
+### Optional local MCP bridge
+
+For a local stdio client, create a private .env.owner file at the repo root with OWNER_KEY and TODAY_URL on separate lines using KEY=value syntax. Restrict its permissions with `chmod 600 .env.owner`. Use an absolute path to scripts/stdio.mjs with Node 22.18+ and the --experimental-strip-types flag. Run `node test/stdio.mjs` to verify tool discovery and read access against that deployment. The bridge sends requests only to the configured HTTPS origin.

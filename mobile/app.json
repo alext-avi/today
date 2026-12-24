@@ -2,6 +2,7 @@
   "expo": {
     "name": "Today",
     "slug": "today-nutrition",
+    "icon": "./icon.png",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",

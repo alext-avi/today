@@ -16,7 +16,7 @@ public final class TodayModule: Module {
     AsyncFunction("authorize") { (export: Bool) async throws in
       guard HKHealthStore.isHealthDataAvailable() else { throw TodayError.unavailable }
       let write: Set<HKSampleType> = export ? [energy, protein] : []
-      try await self.store.requestAuthorization(toShare: write, read: [active])
+      try await self.store.requestAuthorization(toShare: write, read: export ? [] : [active])
       if export
         && !write.allSatisfy({ self.store.authorizationStatus(for: $0) == .sharingAuthorized })
       {
@@ -25,6 +25,7 @@ public final class TodayModule: Module {
     }
 
     AsyncFunction("activity") { (zone: String) async throws -> Double? in
+      guard #available(iOS 15.4, *) else { return nil }
       var calendar = Calendar(identifier: .gregorian)
       calendar.timeZone = TimeZone(identifier: zone) ?? .current
       let now = Date()

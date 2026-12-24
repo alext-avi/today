@@ -86,6 +86,6 @@ test("favorites do not consume until logged and repeated portions appear", async
     a.apply("set_goals", { calories: 1, protein: 2, activity: 50 }),
   );
 });
-test("fail closed for unconfigured credentials and chat", async () => {
+test("fail closed for unconfigured chat", async () => {
   await assert.rejects(chat({}, {}, {}), /disabled/);
 });
