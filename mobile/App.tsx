@@ -1,0 +1,832 @@
+import React, { useState, useEffect, useRef } from "react";
+import {
+  View,
+  Text,
+  TextInput,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Modal,
+  KeyboardAvoidingView,
+  RefreshControl,
+  AppState,
+  Switch,
+  Alert,
+  ActivityIndicator,
+  StatusBar,
+} from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import {
+  useFonts,
+  Manrope_500Medium,
+  Manrope_700Bold,
+  Manrope_800ExtraBold,
+} from "@expo-google-fonts/manrope";
+import * as Crypto from "expo-crypto";
+import * as Picker from "expo-image-picker";
+import Storage from "@react-native-async-storage/async-storage";
+import {
+  Today,
+  Entry,
+  Food,
+  Message,
+  api,
+  cache,
+  day,
+  disconnect,
+  native,
+  secret,
+  sync,
+  endpoint,
+} from "./diary";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { SymbolView } from "expo-symbols";
+const green = "#143f35",
+  ink = "#183e35",
+  dim = "#60756c",
+  amber = "#ffbd65",
+  mint = "#8be6bd",
+  paper = "#f6f6ef";
+type Icon = React.ComponentProps<typeof SymbolView>["name"];
+const icon = (name: Icon, color = ink, size = 20) => (
+  <SymbolView name={name} tintColor={color} size={size} />
+);
+const round = (x: number) => Math.round(x * 10) / 10;
+const time = (iso: string, zone: string) =>
+  new Date(iso).toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: zone,
+  });
+const errorText = (e: unknown) =>
+  e instanceof Error ? e.message : "Could not refresh. Try again.";
+function Button({
+  text,
+  press,
+  muted = false,
+  disabled = false,
+}: {
+  text: string;
+  press: () => void;
+  muted?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={press}
+      style={({ pressed }) => [
+        s.btn,
+        muted && { backgroundColor: "#e6ede6" },
+        (pressed || disabled) && { opacity: 0.55 },
+      ]}
+    >
+      <Text style={[s.bold, { color: muted ? ink : "white" }]}>{text}</Text>
+    </Pressable>
+  );
+}
+function Field({
+  label,
+  value,
+  set,
+  numeric,
+  secure,
+}: {
+  label: string;
+  value: string;
+  set: (x: string) => void;
+  numeric?: boolean;
+  secure?: boolean;
+}) {
+  return (
+    <View style={{ gap: 7, flex: 1 }}>
+      <Text style={s.small}>{label}</Text>
+      <TextInput
+        style={s.input}
+        accessibilityLabel={label}
+        value={value}
+        onChangeText={set}
+        keyboardType={numeric ? "decimal-pad" : "default"}
+        secureTextEntry={secure}
+        autoCapitalize={secure ? "none" : "sentences"}
+        autoCorrect={!secure}
+      />
+    </View>
+  );
+}
+function Toggle({
+  text,
+  value,
+  change,
+}: {
+  text: string;
+  value: boolean;
+  change: (v: boolean) => void;
+}) {
+  return (
+    <View style={s.row}>
+      <Text style={[s.bold, { flex: 1 }]}>{text}</Text>
+      <Switch
+        value={value}
+        onValueChange={change}
+        trackColor={{ true: green }}
+      />
+    </View>
+  );
+}
+function Metric({
+  value,
+  goal,
+  protein = false,
+}: {
+  value: number;
+  goal: number;
+  protein?: boolean;
+}) {
+  const color = protein ? mint : amber,
+    unit = protein ? "g" : "kcal",
+    diff = round(goal - value);
+  return (
+    <View style={{ gap: 9 }}>
+      <View style={s.row}>
+        <Text style={[s.bold, { color: "white" }]}>
+          {protein ? "Protein" : "Calories"}
+        </Text>
+        <Text style={[s.small, { color: "#d5e5dc" }]}>
+          {value} / {goal} {unit}
+        </Text>
+      </View>
+      <View style={s.track}>
+        <View
+          style={{
+            backgroundColor: color,
+            height: 9,
+            borderRadius: 6,
+            width: (Math.min(100, (value / goal) * 100) + "%") as `${number}%`,
+          }}
+        />
+      </View>
+      <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
+        <Text style={[s.h, { fontSize: protein ? 27 : 43, color }]}>
+          {Math.abs(diff).toLocaleString("en-US")}
+        </Text>
+        <Text style={[s.bold, { color }]}>
+          {unit} {diff < 0 ? "over" : "left"}
+        </Text>
+      </View>
+    </View>
+  );
+}
+type Panel = "add" | "settings" | "chat" | null;
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <Dashboard />
+    </SafeAreaProvider>
+  );
+}
+function Dashboard() {
+  const [loaded, fontError] = useFonts({
+    Manrope_500Medium,
+    Manrope_700Bold,
+    Manrope_800ExtraBold,
+  });
+  const [ready, setReady] = useState(false),
+    [key, setKey] = useState(""),
+    [draft, setDraft] = useState(""),
+    [data, setData] = useState<Today | null>(null);
+  const [busy, setBusy] = useState(false),
+    lock = useRef(false),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState("");
+  const [panel, setPanel] = useState<Panel>(null),
+    [activity, setActivity] = useState(false),
+    [write, setWrite] = useState(false),
+    [active, setActive] = useState<number | null>(null);
+  const [edit, setEdit] = useState<Entry>(),
+    [desc, setDesc] = useState(""),
+    [portion, setPortion] = useState(""),
+    [cal, setCal] = useState(""),
+    [pro, setPro] = useState(""),
+    [est, setEst] = useState(true),
+    [favorite, setFavorite] = useState("");
+  const requestId = useRef(""),
+    [messages, setMessages] = useState<Message[]>([]),
+    [message, setMessage] = useState(""),
+    [photo, setPhoto] = useState<string>(),
+    [proposal, setProposal] = useState<Food>();
+  const current = data && data.day === day(data.zone) ? data : null;
+  async function run(fn: () => Promise<void>) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+      lock.current = false;
+    }
+  }
+  async function refresh(
+    k: string,
+    action = "today",
+    input?: unknown,
+    read = activity,
+    exp = write,
+  ) {
+    const d = await api(k, action, input);
+    if (!key) {
+      await secret.save(k);
+      setKey(k);
+      setDraft("");
+    }
+    setData(d);
+    setNotice("");
+    if (action !== "today") setPanel(null);
+    try {
+      await cache(d, k);
+    } catch {
+      setNotice("Widget cache unavailable. Check App Groups signing.");
+    }
+    if (read && native) {
+      try {
+        setActive(await native.activity(d.zone));
+      } catch {
+        setActive(null);
+      }
+    }
+    if (exp) {
+      try {
+        await sync(k);
+      } catch {
+        setNotice("Diary saved. Apple Health sync will retry on refresh.");
+      }
+    }
+  }
+  useEffect(() => {
+    void run(async () => {
+      const [k, c, r, w] = await Promise.all([
+        secret.read(),
+        Storage.getItem("today"),
+        Storage.getItem("activity"),
+        Storage.getItem("export"),
+      ]);
+      setReady(true);
+      if (k) {
+        setKey(k);
+        setActivity(r === "1");
+        setWrite(w === "1");
+        if (c) setData(JSON.parse(c));
+        await refresh(k, "today", undefined, r === "1", w === "1");
+      }
+    }).finally(() => setReady(true));
+  }, []);
+  useEffect(() => {
+    if (!key) return;
+    const reload = () => {
+      if (AppState.currentState === "active") void run(() => refresh(key));
+    };
+    const sub = AppState.addEventListener("change", (v) => {
+      if (v === "active") reload();
+    });
+    const interval = setInterval(() => {
+      if (data && data.day !== day(data.zone)) {
+        setData(null);
+        setActive(null);
+        setMessages([]);
+        setProposal(undefined);
+        setPanel(null);
+      }
+      reload();
+    }, 60000);
+    return () => {
+      sub.remove();
+      clearInterval(interval);
+    };
+  }, [key, data, activity, write]);
+  function open(food?: Food, entry?: Entry) {
+    setEdit(entry);
+    requestId.current = Crypto.randomUUID();
+    setDesc(food?.description || "");
+    setPortion(food?.serving || "1 serving");
+    setCal(food ? String(food.calories) : "");
+    setPro(food ? String(food.protein) : "");
+    setEst(food?.estimated ?? true);
+    setFavorite("");
+    setError("");
+    setPanel("add");
+  }
+  function settings() {
+    setCal(String(data?.goals?.calories ?? ""));
+    setPro(String(data?.goals?.protein ?? ""));
+    setError("");
+    setPanel("settings");
+  }
+  const nutrients = () => ({
+    calories: Number(cal),
+    protein: Number(pro.replace(",", ".")),
+  });
+  const valid =
+    !!cal.trim() &&
+    !!pro.trim() &&
+    Number.isInteger(Number(cal)) &&
+    Number(cal) >= 0 &&
+    nutrients().protein >= 0;
+  function save() {
+    void run(async () => {
+      const food = {
+        description: desc.trim(),
+        serving: portion.trim(),
+        ...nutrients(),
+        estimated: est,
+      };
+      if (favorite.trim())
+        await api(key, "save_meal", { name: favorite.trim(), ...food });
+      await refresh(
+        key,
+        edit ? "update_meal" : "log_meal",
+        edit
+          ? { id: edit.id, revision: edit.revision, ...food }
+          : { id: requestId.current, ...food },
+      );
+      setProposal(undefined);
+    });
+  }
+  function toggle(v: boolean, exporting: boolean) {
+    void run(async () => {
+      if (v) {
+        if (!native) throw Error("Install a native iOS build to use Health.");
+        await native.authorize(exporting);
+      }
+      await Storage.setItem(exporting ? "export" : "activity", v ? "1" : "0");
+      if (exporting) setWrite(v);
+      else setActivity(v);
+      await refresh(
+        key,
+        "today",
+        undefined,
+        exporting ? activity : v,
+        exporting ? v : write,
+      );
+    });
+  }
+  function send() {
+    void run(async () => {
+      const reply = await api<{ reply: string; meal?: Food }>(key, "chat", {
+        message,
+        photo,
+        history: messages.slice(-8),
+      });
+      setMessages([
+        ...messages,
+        { role: "user", content: message || "Meal photo" },
+        { role: "assistant", content: reply.reply },
+      ]);
+      setPhoto(undefined);
+      setMessage("");
+      setProposal(reply.meal);
+    });
+  }
+  const warning =
+    error || notice ? (
+      <Text accessibilityRole="alert" style={s.warn}>
+        {error || notice}
+      </Text>
+    ) : null;
+  const fields = (
+    <View style={s.row}>
+      <Field label="Calories · kcal" numeric value={cal} set={setCal} />
+      <Field label="Protein · g" numeric value={pro} set={setPro} />
+    </View>
+  );
+  if (!ready || (!loaded && !fontError))
+    return <ActivityIndicator style={s.screen} color={green} />;
+  if (!key)
+    return (
+      <SafeAreaView style={s.screen}>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[s.page, { paddingTop: 80 }]}
+        >
+          {icon("sun.max.fill", green, 48)}
+          <Text style={s.h}>Today</Text>
+          <Text style={s.body}>
+            Your calories and protein, one day at a time.
+          </Text>
+          <Text style={s.small}>{endpoint || "No server configured"}</Text>
+          <Field
+            label="Private owner key"
+            secure
+            value={draft}
+            set={setDraft}
+          />
+          {warning}
+          <Button
+            text={busy ? "Connecting…" : "Connect"}
+            disabled={!draft.trim() || busy}
+            press={() => run(() => refresh(draft.trim()))}
+          />
+        </ScrollView>
+      </SafeAreaView>
+    );
+  return (
+    <SafeAreaView style={s.screen}>
+      <StatusBar barStyle="dark-content" />
+      <ScrollView
+        refreshControl={
+          <RefreshControl
+            refreshing={busy && !panel}
+            onRefresh={() => run(() => refresh(key))}
+          />
+        }
+        contentContainerStyle={s.page}
+      >
+        <View style={s.row}>
+          <View>
+            <Text style={s.small}>
+              {new Date().toLocaleDateString("en-US", {
+                weekday: "long",
+                month: "long",
+                day: "numeric",
+                timeZone: data?.zone,
+              })}
+            </Text>
+            <Text style={s.h}>Today</Text>
+          </View>
+          <Pressable
+            accessibilityLabel="Settings"
+            style={s.circle}
+            onPress={settings}
+          >
+            {icon("slider.horizontal.3")}
+          </Pressable>
+        </View>
+        {warning}
+        {current?.goals ? (
+          <LinearGradient
+            colors={["#174c3f", "#10372f"]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={s.card}
+          >
+            <Metric value={current.calories} goal={current.goals.calories} />
+            <View style={{ height: 1, backgroundColor: "#ffffff25" }} />
+            <Metric
+              protein
+              value={current.protein}
+              goal={current.goals.protein}
+            />
+          </LinearGradient>
+        ) : current ? (
+          <Button text="Set daily goals" press={settings} />
+        ) : (
+          <Button text="Refresh today" press={() => run(() => refresh(key))} />
+        )}
+        {activity && (
+          <View style={[s.row, s.box]}>
+            {icon("flame.fill", "#bc622c")}
+            <Text style={[s.bold, { flex: 1 }]}>Active energy</Text>
+            <Text style={s.body}>
+              {current && active != null
+                ? Math.round(active) + " kcal"
+                : "Unavailable"}
+            </Text>
+          </View>
+        )}
+        {current && (
+          <Text style={s.small}>
+            Updated {time(current.asOf, current.zone)} ·{" "}
+            {current.zone.replaceAll("_", " ")}
+          </Text>
+        )}
+        <View style={s.row}>
+          <Text style={s.section}>Food diary</Text>
+          <Text style={s.small}>{current?.entries.length || 0} logged</Text>
+        </View>
+        {current && (
+          <View style={s.box}>
+            {!current.entries.length && (
+              <Text style={s.body}>
+                Your first meal will show up here. Log it in chat or use Quick
+                add.
+              </Text>
+            )}
+            {current.entries.map((m, i) => (
+              <Pressable
+                key={m.id}
+                onPress={() => open(m, m)}
+                style={[s.row, i > 0 && s.line]}
+              >
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={s.bold}>{m.description}</Text>
+                  <Text style={s.small}>
+                    {time(m.eaten, current.zone)} · {m.serving}
+                  </Text>
+                </View>
+                <View style={{ alignItems: "flex-end", gap: 4 }}>
+                  <Text style={s.bold}>
+                    {m.estimated ? "≈ " : ""}
+                    {m.calories} kcal
+                  </Text>
+                  <Text style={s.small}>{m.protein} g protein</Text>
+                </View>
+                {icon("chevron.right", dim, 13)}
+              </Pressable>
+            ))}
+          </View>
+        )}
+      </ScrollView>
+      <View style={[s.row, { paddingHorizontal: 20, paddingVertical: 10 }]}>
+        <View style={{ flex: 1 }}>
+          <Button text="＋  Quick add" press={() => open()} />
+        </View>
+        {current?.chatEnabled && (
+          <Button muted text="Chat" press={() => setPanel("chat")} />
+        )}
+      </View>
+      <Modal
+        visible={!!panel}
+        presentationStyle="pageSheet"
+        animationType="slide"
+        onRequestClose={() => setPanel(null)}
+      >
+        <KeyboardAvoidingView style={s.screen} behavior="padding">
+          <ScrollView
+            contentContainerStyle={s.page}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={s.row}>
+              <Text style={s.section}>
+                {panel === "add"
+                  ? edit
+                    ? "Edit meal"
+                    : "Quick add"
+                  : panel === "settings"
+                    ? "Settings"
+                    : "Meal chat"}
+              </Text>
+              <Pressable
+                accessibilityLabel="Close"
+                style={s.circle}
+                onPress={() => setPanel(null)}
+              >
+                {icon("xmark")}
+              </Pressable>
+            </View>
+            {warning}
+            {panel === "add" && (
+              <>
+                {!edit && !!(data?.saved.length || data?.frequent.length) && (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 8 }}
+                  >
+                    {[...(data?.saved || []), ...(data?.frequent || [])].map(
+                      (f, i) => (
+                        <Button
+                          key={i}
+                          muted
+                          text={"name" in f ? String(f.name) : f.description}
+                          press={() => open(f)}
+                        />
+                      ),
+                    )}
+                  </ScrollView>
+                )}
+                <Field label="Food" value={desc} set={setDesc} />
+                <Field label="Portion" value={portion} set={setPortion} />
+                {fields}
+                <Toggle text="Estimated values" value={est} change={setEst} />
+                <Field
+                  label="Save as a favorite · optional"
+                  value={favorite}
+                  set={setFavorite}
+                />
+                <Button
+                  text={edit ? "Save changes" : "Log meal"}
+                  disabled={busy || !valid || !desc.trim() || !portion.trim()}
+                  press={save}
+                />
+                {edit && (
+                  <Button
+                    muted
+                    text="Remove meal"
+                    disabled={busy}
+                    press={() =>
+                      Alert.alert("Remove this meal?", edit.description, [
+                        { text: "Cancel" },
+                        {
+                          text: "Remove",
+                          style: "destructive",
+                          onPress: () =>
+                            run(() =>
+                              refresh(key, "remove_meal", {
+                                id: edit.id,
+                                revision: edit.revision,
+                              }),
+                            ),
+                        },
+                      ])
+                    }
+                  />
+                )}
+              </>
+            )}
+            {panel === "settings" && (
+              <>
+                <Text style={s.bold}>Fixed daily goals</Text>
+                {fields}
+                <Button
+                  text="Save goals"
+                  disabled={
+                    busy ||
+                    !valid ||
+                    !nutrients().calories ||
+                    !nutrients().protein
+                  }
+                  press={() =>
+                    run(() => refresh(key, "set_goals", nutrients()))
+                  }
+                />
+                <Text style={s.section}>Apple Health</Text>
+                <Toggle
+                  text="Show active energy"
+                  value={activity}
+                  change={(v) => toggle(v, false)}
+                />
+                <Text style={s.small}>
+                  Activity stays on your phone and never changes your goals.
+                </Text>
+                <Toggle
+                  text="Export food diary"
+                  value={write}
+                  change={(v) => toggle(v, true)}
+                />
+                <Text style={s.small}>
+                  Sync all recorded calories and protein, including past meals
+                  and corrections. Turning this off leaves existing samples in
+                  Health.
+                </Text>
+                <Button
+                  muted
+                  text="Disconnect"
+                  disabled={busy}
+                  press={() =>
+                    run(async () => {
+                      await disconnect();
+                      setData(null);
+                      setKey("");
+                      setWrite(false);
+                      setActivity(false);
+                      setActive(null);
+                      setMessages([]);
+                      setPhoto(undefined);
+                      setMessage("");
+                      setProposal(undefined);
+                      setNotice("");
+                      setPanel(null);
+                    })
+                  }
+                />
+              </>
+            )}
+            {panel === "chat" && (
+              <>
+                <Text style={s.small}>
+                  Send your message, selected photo and diary to OpenAI for an
+                  estimate. Use keyboard dictation for voice. Review before
+                  saving.
+                </Text>
+                {messages.map((m, i) => (
+                  <Text
+                    key={i}
+                    style={[
+                      s.body,
+                      s.box,
+                      m.role === "user" && { backgroundColor: "#d9eee1" },
+                    ]}
+                  >
+                    {m.content}
+                  </Text>
+                ))}
+                {proposal && (
+                  <Button
+                    text={
+                      "Review · " +
+                      proposal.calories +
+                      " kcal · " +
+                      proposal.protein +
+                      " g"
+                    }
+                    press={() => open(proposal)}
+                  />
+                )}
+                <Field
+                  label="Describe a meal or ask about today"
+                  value={message}
+                  set={setMessage}
+                />
+                <Button
+                  muted
+                  text={photo ? "Remove photo" : "Choose photo"}
+                  press={() =>
+                    run(async () => {
+                      if (photo) {
+                        setPhoto(undefined);
+                        return;
+                      }
+                      const p = await Picker.launchImageLibraryAsync({
+                        mediaTypes: ["images"],
+                        quality: 0.4,
+                        base64: true,
+                      });
+                      if (!p.canceled) {
+                        const b = p.assets[0].base64;
+                        if (!b || b.length > 4200000)
+                          throw Error("Choose a smaller photo.");
+                        setPhoto(b);
+                      }
+                    })
+                  }
+                />
+                <Button
+                  text={busy ? "Thinking…" : "Send"}
+                  disabled={busy || (!message.trim() && !photo)}
+                  press={send}
+                />
+              </>
+            )}
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+const s = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: paper },
+  page: { padding: 20, gap: 18, paddingBottom: 40 },
+  h: {
+    fontFamily: "Manrope_800ExtraBold",
+    fontSize: 38,
+    letterSpacing: -1.5,
+    color: ink,
+  },
+  section: {
+    fontFamily: "Manrope_800ExtraBold",
+    color: ink,
+    fontSize: 23,
+    letterSpacing: -0.7,
+  },
+  bold: { fontFamily: "Manrope_700Bold", fontSize: 16, color: ink },
+  body: {
+    fontFamily: "Manrope_500Medium",
+    fontSize: 16,
+    color: ink,
+    lineHeight: 24,
+  },
+  small: { fontFamily: "Manrope_500Medium", fontSize: 13, color: dim },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  circle: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#e6ece4",
+  },
+  card: { borderRadius: 28, padding: 23, gap: 18 },
+  track: { borderRadius: 6, height: 9, backgroundColor: "#ffffff25" },
+  box: { backgroundColor: "white", padding: 17, borderRadius: 20, gap: 15 },
+  line: { borderTopWidth: 1, borderColor: "#e9ede8", paddingTop: 15 },
+  btn: {
+    backgroundColor: green,
+    padding: 16,
+    borderRadius: 18,
+    alignItems: "center",
+  },
+  input: {
+    backgroundColor: "white",
+    borderRadius: 14,
+    fontSize: 17,
+    padding: 16,
+    color: ink,
+    borderWidth: 1,
+    borderColor: "#dce4de",
+  },
+  warn: {
+    color: "#8e431c",
+    backgroundColor: "#fff0dd",
+    padding: 12,
+    borderRadius: 14,
+  },
+});

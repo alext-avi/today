@@ -1,0 +1,17 @@
+node_modules/
+.wrangler/
+.env*
+!.env.example
+.dev.vars*
+*.local.*
+.expo/
+dist/
+mobile/ios/
+mobile/android/
+*.log
+.DS_Store
+*.sqlite*
+*.xcuserstate
+*.pem
+*.p8
+*.mobileprovision

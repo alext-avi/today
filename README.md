@@ -1,0 +1,43 @@
+# Today
+
+An iPhone calorie and protein diary for people who prefer logging in conversation. One screen shows today's meals and two fixed goals. Apple Health active energy stays separate. Two Home Screen widget sizes show what's left.
+
+The app and remote MCP server share one Cloudflare D1 database per deployment. A conversation can log food, correct a portion, save a favorite or check a hypothetical meal. Estimates are approximate. Choose your own targets. No target is inferred from your health data.
+
+## Run locally
+
+Use Node 22.18+ and npm. Install dependencies with `npm ci`. Create a private key with `umask 077 && echo "OWNER_KEY=$(openssl rand -hex 32)" > .dev.vars` once. Keep that file private. Run `npx wrangler d1 migrations apply DB --local` and `npm run dev`. Use http://localhost:8787 as the origin.
+
+Run `npm run check && npm test` for the Worker tests. With the local server running use `node --env-file=.dev.vars test/integration.mjs` for a local OAuth and MCP write test. It sets goals in the local database and logs, edits and removes a synthetic meal.
+
+## Host your own Worker
+
+1. Sign in with `npx wrangler login`. Copy wrangler.jsonc to wrangler.local.json. Choose a unique Worker name and set ORIGIN to its HTTPS URL without a trailing slash. Set ZONE to your IANA time zone. All clients use this zone for day boundaries, including daylight saving time.
+2. Create a dedicated D1 database and KV namespace using Wrangler. Set the database name and IDs in your local config. Keep DB and OAUTH_KV as the binding names.
+3. Run `npx wrangler d1 migrations apply DB -c wrangler.local.json --remote` then `npx wrangler deploy -c wrangler.local.json`. Use `npx wrangler secret put OWNER_KEY -c wrangler.local.json` to store a new random key of at least 32 characters. Use a password manager. Never put it in the client bundle or MCP URL.
+4. For GitHub login on MCP consent, register a dedicated GitHub OAuth app with callback URL ending in /callback. Set OWNER_GITHUB_ID to the allowed numeric ID in vars. Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET with Wrangler secret put. When configured, GitHub verifies identity without repo permissions. Otherwise consent requires the owner key. Mobile always uses the owner key.
+5. Check /health and confirm anonymous /v1/today and /mcp requests return 401. Use a separate deployment per person.
+
+## Connect a client
+
+For Claude Code use `claude mcp add --transport http today https://YOUR-HOST/mcp` then authenticate through /mcp. For ChatGPT, add the same remote MCP URL as a custom plugin with OAuth in a workspace that supports it. Check the client and return address before granting access. Keep your key out of conversations.
+
+Try “I had two eggs and sourdough. Log it as an estimate.” Then “Actually it was three eggs.” Use “How would a burrito fit?” for planning. Tools include get_today, log_meal, update_meal, remove_meal, set_goals, save_meal and log_saved. HealthKit activity is unavailable to remote tools.
+
+## iOS
+
+On a Mac with a configured Xcode, CocoaPods and Node, run `cd mobile && npm ci`. Set EXPO_PUBLIC_SERVER in mobile/.env.local to your Worker origin. This public URL is bundled into the app. Change bundle and App Group identifiers consistently in app.json, the widget config and both Swift sources when using your own team.
+
+Run `npx expo prebuild --clean -p ios` from mobile. This regenerates the ignored ios directory. Keep custom native code in modules and targets. Open ios/Today.xcworkspace, select your signing team for Today and TodayWidget and run on your iPhone. Use a Release build for standalone use away from Metro. Expo Go lacks these native extensions.
+
+Connect with the owner key and set goals. Enable Health access in Settings if desired. Add the Today widget from the iOS widget gallery. WidgetKit schedules refreshes. Open the app for the latest totals. Pull to refresh after remote edits. The app shows a cached diary offline and requires connectivity for writes.
+
+Optional in-app chat uses a separate, billable OpenAI API key. Configure OPENAI_API_KEY as a Worker secret to enable it. CHAT_MODEL can select a compatible multimodal Chat Completions model. Only sending a message shares the current diary, recent chat and an optional photo with OpenAI. Use iOS keyboard dictation for voice. Review meal drafts before logging. Remote MCP logging works without this key.
+
+## Privacy and sync
+
+Food, times, goals, saved meals and revisions are private to the deployment. Removed meals are retained as tombstones for sync. Disconnect clears local credentials and cache, leaving server and Apple Health records intact. Rotate compromised keys and revoke outstanding OAuth grants separately. Do not publish deployment config, credentials, health records or screenshots of personal data.
+
+Apple Health export is optional and includes historical meals. One phone should perform export. Stable sync identifiers and revisions handle repeated deliveries and corrections. Changes sync on app refresh. Test on a physical phone with read access denied, then enabled, and verify an added, corrected and removed meal in Health. Check both widget sizes, offline behavior, midnight rollover and reconnecting.
+
+MIT licensed. Dependencies retain their respective licenses.

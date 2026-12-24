@@ -1,0 +1,93 @@
+import ExpoModulesCore
+import HealthKit
+import WidgetKit
+
+private let group = "group.com.alexanderjthomas.today"
+private let active = HKQuantityType(.activeEnergyBurned)
+private let energy = HKQuantityType(.dietaryEnergyConsumed)
+private let protein = HKQuantityType(.dietaryProtein)
+
+public final class TodayModule: Module {
+  private let store = HKHealthStore()
+
+  public func definition() -> ModuleDefinition {
+    Name("TodayNative")
+
+    AsyncFunction("authorize") { (export: Bool) async throws in
+      guard HKHealthStore.isHealthDataAvailable() else { throw TodayError.unavailable }
+      let write: Set<HKSampleType> = export ? [energy, protein] : []
+      try await self.store.requestAuthorization(toShare: write, read: [active])
+      if export
+        && !write.allSatisfy({ self.store.authorizationStatus(for: $0) == .sharingAuthorized })
+      {
+        throw TodayError.unavailable
+      }
+    }
+
+    AsyncFunction("activity") { (zone: String) async throws -> Double? in
+      var calendar = Calendar(identifier: .gregorian)
+      calendar.timeZone = TimeZone(identifier: zone) ?? .current
+      let now = Date()
+      let range = HKQuery.predicateForSamples(withStart: calendar.startOfDay(for: now), end: now)
+      let query = HKStatisticsQueryDescriptor(
+        predicate: .quantitySample(type: active, predicate: range), options: .cumulativeSum)
+      let result = try await query.result(for: self.store)
+      return result?.sumQuantity()?.doubleValue(for: .kilocalorie())
+    }
+
+    AsyncFunction("exportMeal") {
+      (id: String, iso: String, kcal: Double, grams: Double, revision: Int, removed: Bool)
+        async throws in
+      let parser = ISO8601DateFormatter()
+      parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+      guard let date = parser.date(from: iso) else { throw TodayError.invalidDate }
+      var samples = [HKQuantitySample]()
+      for (type, unit, value) in [
+        (energy, HKUnit.kilocalorie(), kcal), (protein, HKUnit.gram(), grams),
+      ] {
+        guard self.store.authorizationStatus(for: type) == .sharingAuthorized else {
+          throw TodayError.unavailable
+        }
+        let identifier = "today." + id + "." + type.identifier
+        if removed {
+          let predicate = HKQuery.predicateForObjects(
+            withMetadataKey: HKMetadataKeySyncIdentifier, allowedValues: [identifier])
+          _ = try await self.store.deleteObjects(of: type, predicate: predicate)
+        } else {
+          // HealthKit replaces the prior version when the sync identifier is unchanged.
+          let meta: [String: Any] = [
+            HKMetadataKeySyncIdentifier: identifier, HKMetadataKeySyncVersion: revision,
+          ]
+          samples.append(
+            HKQuantitySample(
+              type: type, quantity: HKQuantity(unit: unit, doubleValue: value), start: date,
+              end: date, metadata: meta))
+        }
+      }
+      if !samples.isEmpty { try await self.store.save(samples) }
+    }
+
+    AsyncFunction("snapshot") { (json: String, endpoint: String, token: String) throws in
+      guard let defaults = UserDefaults(suiteName: group) else { throw TodayError.unavailable }
+      let query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword, kSecAttrAccessGroup as String: group,
+        kSecAttrService as String: "TodayWidget", kSecAttrAccount as String: "summary",
+      ]
+      SecItemDelete(query as CFDictionary)
+      defaults.removeObject(forKey: "today")
+      defaults.removeObject(forKey: "endpoint")
+      defer { WidgetCenter.shared.reloadAllTimelines() }
+      if !json.isEmpty {
+        defaults.set(json, forKey: "today")
+        defaults.set(endpoint, forKey: "endpoint")
+        var item = query
+        item[kSecValueData as String] = Data(token.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else {
+          throw TodayError.unavailable
+        }
+      }
+    }
+  }
+}
+private enum TodayError: Error { case unavailable, invalidDate }

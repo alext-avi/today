@@ -1,0 +1,43 @@
+{
+  "name": "today-mobile",
+  "private": true,
+  "main": "expo/AppEntry",
+  "scripts": {
+    "start": "expo start",
+    "ios": "expo run:ios",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@bacons/apple-targets": "4.0.7",
+    "@expo-google-fonts/manrope": "^0.4.3",
+    "@expo/plist": "^0.5.4",
+    "@expo/prebuild-config": "^55.0.22",
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "expo": "~55.0.32",
+    "expo-constants": "~55.0.17",
+    "expo-crypto": "~55.0.19",
+    "expo-font": "~55.0.8",
+    "expo-image-picker": "~55.0.24",
+    "expo-linear-gradient": "~55.0.18",
+    "expo-secure-store": "~55.0.18",
+    "expo-symbols": "~55.0.9",
+    "react": "19.2.0",
+    "react-native": "0.83.10",
+    "react-native-safe-area-context": "~5.6.2"
+  },
+  "devDependencies": {
+    "@types/react": "~19.2.0",
+    "typescript": "~5.9.3"
+  },
+  "overrides": {
+    "@bacons/xcode": {
+      "@expo/plist": "0.5.4",
+      "uuid": "11.1.1"
+    },
+    "glob@>=9": "^14.0.6",
+    "minimatch@>=7": "^11.0.8",
+    "@expo/cli": {
+      "zod": "^4.6.6"
+    }
+  }
+}

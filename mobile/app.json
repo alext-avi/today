@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "Today",
+    "slug": "today-nutrition",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "com.alexanderjthomas.today",
+      "supportsTablet": false,
+      "entitlements": {
+        "com.apple.developer.healthkit": true,
+        "com.apple.security.application-groups": [
+          "group.com.alexanderjthomas.today"
+        ]
+      },
+      "infoPlist": {
+        "NSHealthShareUsageDescription": "Show today's active energy separately from your nutrition goals.",
+        "NSHealthUpdateUsageDescription": "Save calories and protein from your Today diary to Apple Health."
+      }
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose a meal photo for a nutrition estimate.",
+          "cameraPermission": "Photograph a meal for a nutrition estimate.",
+          "microphonePermission": false
+        }
+      ],
+      "@bacons/apple-targets"
+    ]
+  }
+}

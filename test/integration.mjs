@@ -1,0 +1,153 @@
+import assert from "node:assert/strict";
+import { randomUUID, createHash } from "node:crypto";
+const base = process.env.TEST_ORIGIN || "http://localhost:8787";
+const key = process.env.OWNER_KEY;
+assert.ok(key?.length >= 32);
+const local = base === "http://localhost:8787";
+const hash = (s) => createHash("sha256").update(s);
+const auth = { Authorization: "Bearer " + key };
+async function request(path, options = {}, status = 200) {
+  const r = await fetch(base + path, { redirect: "manual", ...options });
+  assert.equal(r.status, status, path + " status " + r.status);
+  return r;
+}
+await request("/v1/today", {}, 401);
+await request("/mcp", {}, 401);
+const initial = await (await request("/v1/today", { headers: auth })).json();
+const widget = {
+  Authorization: "Bearer " + hash("widget:" + key).digest("hex"),
+};
+await request("/v1/today", { headers: widget }, 401);
+assert.ok(
+  !(
+    "entries" in
+    (await (await request("/v1/widget", { headers: widget })).json())
+  ),
+);
+console.log("Private REST and limited widget access passed");
+const json = (body) => ({
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(body),
+});
+const redirect_uri = "http://127.0.0.1:9031/callback";
+const { client_id } = await (
+  await request(
+    "/oauth/register",
+    json({
+      client_name: "Today integration check",
+      redirect_uris: [redirect_uri],
+      token_endpoint_auth_method: "none",
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+    }),
+    201,
+  )
+).json();
+const verifier = hash(randomUUID()).digest("base64url");
+const resource = base + "/mcp";
+const qs = new URLSearchParams({
+  response_type: "code",
+  redirect_uri,
+  client_id,
+  state: randomUUID(),
+  resource,
+  code_challenge_method: "S256",
+  code_challenge: hash(verifier).digest("base64url"),
+  scope: "diary:read diary:write offline_access",
+});
+const page = await request("/authorize?" + qs);
+const cookie = page.headers
+  .getSetCookie()
+  .map((v) => v.split(";")[0])
+  .join("; ");
+const handle = (await page.text()).match(/name="handle" value="([^"]+)"/)?.[1];
+assert.ok(handle);
+const approved = await request(
+  "/authorize",
+  {
+    method: "POST",
+    headers: { cookie, origin: base },
+    body: new URLSearchParams({ handle, decision: "allow", key }),
+  },
+  302,
+);
+const callback = new URL(approved.headers.get("location"));
+assert.equal(callback.searchParams.get("state"), qs.get("state"));
+const code = callback.searchParams.get("code");
+assert.ok(code);
+const token = await (
+  await request("/oauth/token", {
+    method: "POST",
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id,
+      code,
+      redirect_uri,
+      resource,
+      code_verifier: verifier,
+    }),
+  })
+).json();
+assert.ok(token.access_token);
+async function rpc(method, params) {
+  const data = json({ jsonrpc: "2.0", id: 1, method, params });
+  const response = await request("/mcp", {
+    ...data,
+    headers: {
+      ...data.headers,
+      Authorization: "Bearer " + token.access_token,
+      Accept: "application/json, text/event-stream",
+    },
+  });
+  const text = await response.text();
+  const msg = JSON.parse(
+    text.startsWith("{")
+      ? text
+      : text
+          .split("\n")
+          .find((x) => x.startsWith("data:"))
+          .slice(5),
+  );
+  assert.ok(!msg.error, method + " failed");
+  return msg.result;
+}
+await rpc("initialize", {
+  protocolVersion: "2025-11-25",
+  capabilities: {},
+  clientInfo: { name: "today-test", version: "1" },
+});
+assert.equal((await rpc("tools/list", {})).tools.length, 7);
+const call = async (name, args = {}) =>
+  (await rpc("tools/call", { name, arguments: args })).structuredContent;
+assert.equal((await call("get_today")).calories, initial.calories);
+console.log(
+  "OAuth PKCE, MCP initialization, seven tools and diary read passed",
+);
+if (local) {
+  const food = {
+    id: randomUUID(),
+    description: "Toast",
+    serving: "1 slice",
+    calories: 100,
+    protein: 4.5,
+    estimated: true,
+  };
+  await call("set_goals", { calories: 2000, protein: 125 });
+  for (let i = 0; i < 2; i++)
+    assert.equal(
+      (await call("log_meal", food)).calories,
+      initial.calories + 100,
+    );
+  const changed = await call("update_meal", {
+    ...food,
+    calories: 120,
+    revision: 1,
+  });
+  assert.equal(changed.remaining.calories, 1880 - initial.calories);
+  assert.equal(
+    (await call("remove_meal", { id: food.id, revision: 2 })).calories,
+    initial.calories,
+  );
+  console.log("Local MCP goal, write, retry, edit and undo passed");
+}
