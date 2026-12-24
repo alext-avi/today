@@ -17,7 +17,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "latest",
     "@modelcontextprotocol/client": "2.4.0",
-    "@types/node": "^22.20.8",
+    "@types/node": "^26.6.12",
     "prettier": "^3",
     "typescript": "~5.9.3",
     "wrangler": "4.154.0"
