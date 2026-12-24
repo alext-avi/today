@@ -42,7 +42,7 @@ export async function authorize(request, env, oauth, fetcher = fetch) {
         "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
       );
       return new Response(
-        `<!doctype html><meta name="viewport" content="width=device-width"><title>Connect Today</title><style>body{background:#f7f6ef;color:#153e34;font:17px/1.6 system-ui;margin:12vh auto;max-width:420px;padding:24px}input,button{box-sizing:border-box;width:100%;border:1px solid #b5c8bf;border-radius:16px;padding:15px;font:inherit;margin:5px 0}button{background:#174d40;color:white}code{overflow-wrap:anywhere}</style><h1>Connect Today</h1><p>Allow <strong>${escape(details.clientName)}</strong> to view your food diary, add, edit and remove meals, and change goals?</p><p>Check this return address before continuing.<br><code>${escape(auth.redirectUri)}</code></p><form method="post" action="/authorize"><input type="hidden" name="handle" value="${escape(consent.handle)}">${github ? "" : '<label>Private owner key<input type="password" name="key" autocomplete="current-password"></label>'}<button name="decision" value="allow">${github ? "Continue with GitHub" : "Allow access"}</button><button name="decision" value="deny">Cancel</button></form>`,
+        `<!doctype html><meta name="viewport" content="width=device-width"><title>Connect Today</title><style>body{background:#f7f6ef;color:#153e34;font:17px/1.6 system-ui;margin:12vh auto;max-width:420px;padding:24px}input,button{box-sizing:border-box;width:100%;border:1px solid #b5c8bf;border-radius:16px;padding:15px;font:inherit;margin:5px 0}button{background:#174d40;color:white}code{overflow-wrap:anywhere}</style><h1>Connect Today</h1><p>Allow <strong>${escape(details.clientName)}</strong> to view your food diary, add, edit and remove meals, and change goals?</p><p>Check this return address before continuing.<br><code>${escape(auth.redirectUri)}</code></p><p>Complete sign-in within 10 minutes in this browser. If the page expires, reconnect from your client.</p><form method="post" action="/authorize"><input type="hidden" name="handle" value="${escape(consent.handle)}">${github ? "" : '<label>Private owner key<input type="password" name="key" autocomplete="current-password"></label>'}<button name="decision" value="allow">${github ? "Continue with GitHub" : "Allow access"}</button><button name="decision" value="deny">Cancel</button></form>`,
         { headers },
       );
     }
@@ -131,8 +131,21 @@ export async function authorize(request, env, oauth, fetcher = fetch) {
   } catch (err) {
     if (err instanceof AuthorizationError && err.redirectTo)
       return Response.redirect(err.redirectTo, 302);
-    return new Response("Sign-in failed. Restart from your MCP client.", {
-      status: 400,
-    });
+    const stale =
+      request.method === "POST" &&
+      err instanceof AuthorizationError &&
+      err.code === "invalid_request";
+    return new Response(
+      stale
+        ? "This sign-in expired, was already used, or belongs to another browser. Reconnect to Today from your MCP client and approve within 10 minutes in the same browser. In ChatGPT, open Plugins, select Today, and connect again."
+        : "Sign-in failed. Restart from your MCP client.",
+      {
+        status: 400,
+        headers: {
+          "Cache-Control": "no-store",
+          "Content-Type": "text/plain; charset=utf-8",
+        },
+      },
+    );
   }
 }

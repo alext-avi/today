@@ -63,6 +63,16 @@ const cookie = page.headers
   .join("; ");
 const handle = (await page.text()).match(/name="handle" value="([^"]+)"/)?.[1];
 assert.ok(handle);
+const stale = await request(
+  "/authorize",
+  {
+    method: "POST",
+    headers: { origin: base },
+    body: new URLSearchParams({ handle, decision: "allow", key }),
+  },
+  400,
+);
+assert.match(await stale.text(), /approve within 10 minutes/);
 const approved = await request(
   "/authorize",
   {
