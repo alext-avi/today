@@ -41,7 +41,7 @@ export function Field({
   numeric?: boolean;
   secure?: boolean;
 }) {
-  const { s, dark } = useTheme();
+  const { s } = useTheme();
   return (
     <View style={{ gap: 7, flex: 1 }}>
       <Text style={s.small}>{label}</Text>
@@ -51,7 +51,6 @@ export function Field({
         accessibilityLabel={label}
         value={value}
         onChangeText={set}
-        keyboardAppearance={dark ? "dark" : "light"}
         keyboardType={numeric ? "decimal-pad" : "default"}
         secureTextEntry={secure}
         autoCapitalize={secure ? "none" : "sentences"}

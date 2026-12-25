@@ -93,44 +93,31 @@ const night = {
 } as const;
 type Palette = (typeof light | typeof night)[ThemeName];
 const names = Object.keys(light) as ThemeName[];
-const modes = ["System", "Light", "Night"] as const;
-type Mode = (typeof modes)[number];
-type Preference = { name: ThemeName; mode: Mode };
-function parse(value: string | null): Preference {
-  const [stored, mode] = (value ?? "").split(":");
-  const name = names.find((n) => n === stored) ?? "Coast";
-  return {
-    name,
-    mode:
-      modes.find((m) => m === mode) ??
-      (stored === "Midnight" ? "Night" : "System"),
-  };
-}
-const Theme = createContext<
-  (Preference & { dark: boolean; choose: (v: Preference) => void }) | null
->(null);
+const Theme = createContext<{
+  name: ThemeName;
+  dark: boolean;
+  choose: (value: ThemeName) => void;
+} | null>(null);
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [preference, choose] = useState<Preference>();
-  const system = useColorScheme();
+  const [name, choose] = useState<ThemeName>();
+  const dark = useColorScheme() === "dark";
   useEffect(() => {
     Storage.getItem("appearance")
-      .then((v) => choose(parse(v)))
-      .catch(() => choose(parse(null)));
+      .then((value) => {
+        // Earlier builds stored palette:mode. Keep only the palette.
+        const stored = value?.split(":")[0];
+        choose(names.find((n) => n === stored) ?? "Coast");
+      })
+      .catch(() => choose("Coast"));
   }, []);
   useEffect(() => {
-    if (!preference) return;
-    const value = preference.name + ":" + preference.mode;
-    Storage.setItem("appearance", value).catch(() =>
-      failure("app", "snapshot"),
-    );
-    native?.setTheme?.(value).catch(() => failure("widget", "snapshot"));
-  }, [preference]);
-  if (!preference) return null;
-  const dark =
-    preference.mode === "Night" ||
-    (preference.mode === "System" && system === "dark");
+    if (!name) return;
+    Storage.setItem("appearance", name).catch(() => failure("app", "snapshot"));
+    native?.setTheme?.(name).catch(() => failure("widget", "snapshot"));
+  }, [name]);
+  if (!name) return null;
   return (
-    <Theme.Provider value={{ ...preference, choose, dark }}>
+    <Theme.Provider value={{ name, choose, dark }}>
       <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
       {children}
     </Theme.Provider>
@@ -143,41 +130,10 @@ export function useTheme() {
   return { ...context, s, ...palette };
 }
 export function ThemePicker() {
-  const { name, mode, dark, choose, s, ink, soft, green } = useTheme();
+  const { name, dark, choose, s, ink } = useTheme();
   return (
     <View style={{ gap: 10 }}>
-      <Text style={s.bold}>Appearance</Text>
-      <View
-        style={{
-          flexDirection: "row",
-          backgroundColor: soft,
-          borderRadius: 15,
-          padding: 4,
-        }}
-      >
-        {modes.map((m) => (
-          <Pressable
-            key={m}
-            accessibilityRole="radio"
-            accessibilityLabel={m}
-            aria-checked={mode === m}
-            accessibilityState={{ checked: mode === m }}
-            onPress={() => choose({ name, mode: m })}
-            style={{
-              flex: 1,
-              alignItems: "center",
-              justifyContent: "center",
-              minHeight: 44,
-              borderRadius: 12,
-              backgroundColor: m === mode ? green : "transparent",
-            }}
-          >
-            <Text style={[s.bold, { color: m === mode ? "white" : ink }]}>
-              {m}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      <Text style={s.bold}>Color palette</Text>
       <View style={s.row}>
         {names.map((n) => {
           const p = (dark ? night : light)[n],
@@ -189,7 +145,7 @@ export function ThemePicker() {
               aria-checked={selected}
               accessibilityState={{ checked: selected }}
               accessibilityLabel={n}
-              onPress={() => choose({ name: n, mode })}
+              onPress={() => choose(n)}
               style={{ flex: 1, gap: 6 }}
             >
               <View

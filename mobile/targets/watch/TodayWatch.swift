@@ -61,8 +61,9 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
   }
 }
 @main struct TodayWatch: App {
-  @AppStorage("appearance", store: UserDefaults(suiteName: group)) private var appearance = "Forest"
-  private var palette: TodayPalette { TodayPalette(name: appearance) }
+  @AppStorage("appearance", store: UserDefaults(suiteName: group)) private var appearance = "Coast"
+  @Environment(\.colorScheme) private var scheme
+  private var palette: TodayPalette { TodayPalette(name: appearance, systemDark: scheme == .dark) }
   @StateObject var link = Link()
   @Environment(\.scenePhase) var phase
   var body: some Scene {

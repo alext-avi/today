@@ -110,14 +110,9 @@ func noteOutcome(_ source: String, _ operation: String, _ status: Int) {
 struct TodayPalette {
   let name: String
   let night: Bool
-  init(name preference: String, systemDark: Bool = true) {
-    let parts = preference.components(separatedBy: ":")
-    name = parts[0]
-    switch parts.last {
-    case "Night": night = true
-    case "Light": night = false
-    default: night = systemDark
-    }
+  init(name preference: String, systemDark: Bool) {
+    name = preference.components(separatedBy: ":")[0]
+    night = systemDark
   }
   var background: Color {
     if night { return .black }

@@ -38,7 +38,7 @@ struct Provider: TimelineProvider {
   }
 }
 struct TodayView: View {
-  @AppStorage("appearance", store: UserDefaults(suiteName: group)) private var appearance = "Forest"
+  @AppStorage("appearance", store: UserDefaults(suiteName: group)) private var appearance = "Coast"
   @Environment(\.colorScheme) private var scheme
   private var palette: TodayPalette { TodayPalette(name: appearance, systemDark: scheme == .dark) }
   let entry: Entry

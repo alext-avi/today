@@ -39,52 +39,38 @@ test("bad cache recovers and appearance persists independently of the diary", as
   await expect(page.getByRole("button", { name: "Log meal" })).toBeDisabled();
 });
 
-test("Coast follows the system and every palette can pin true black", async ({
-  page,
-}, info) => {
+test("all palettes follow live OS appearance changes", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/");
   const screen = page.getByTestId("today-screen");
   const black = "rgb(0, 0, 0)";
-  const coast = "rgb(238, 246, 251)";
-  const pick = (name: string) => page.getByRole("radio", { name, exact: true });
-  const settings = page.getByLabel("Settings", { exact: true });
-  const close = page.getByLabel("Close", { exact: true });
-  await expect(screen).toHaveCSS("background-color", coast);
-  await page.emulateMedia({ colorScheme: "dark" });
-  await expect(screen).toHaveCSS("background-color", black);
-  await settings.click();
-  await pick("Light").click();
-  await close.click();
-  await expect(screen).toHaveCSS("background-color", coast);
-  await page.emulateMedia({ colorScheme: "light" });
-  for (const name of ["Midnight", "Forest", "Coast"]) {
-    await settings.click();
-    await pick("Night").click();
-    await pick(name).click();
-    await close.click();
-    await page.reload();
+  await expect(screen).toHaveCSS("background-color", "rgb(238, 246, 251)");
+  for (const name of ["Forest", "Midnight", "Coast"]) {
+    await page.getByLabel("Settings", { exact: true }).click();
+    await expect(
+      page.getByRole("radio", { name: /^(System|Light|Night)$/ }),
+    ).toHaveCount(0);
+    await page.getByRole("radio", { name, exact: true }).click();
+    await page.getByLabel("Close", { exact: true }).click();
+    await page.emulateMedia({ colorScheme: "dark" });
     await expect(screen).toHaveCSS("background-color", black);
-    await expect(settings).toBeVisible();
-    await page.screenshot({ path: info.outputPath(name + "-night.png") });
-    await settings.click();
-    await expect(pick(name)).toBeChecked();
-    await expect(pick("Night")).toBeChecked();
-    await close.click();
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect(screen).not.toHaveCSS("background-color", black);
   }
 });
-
-test("legacy Midnight stays dark on a light device", async ({ page }) => {
+test("legacy overrides are discarded without losing the palette", async ({
+  page,
+}) => {
   await page.emulateMedia({ colorScheme: "light" });
   await page.addInitScript(() =>
-    localStorage.setItem("appearance", "Midnight"),
+    localStorage.setItem("appearance", "Midnight:Night"),
   );
   await page.goto("/");
   await expect(page.getByTestId("today-screen")).toHaveCSS(
     "background-color",
-    "rgb(0, 0, 0)",
+    "rgb(246, 243, 255)",
   );
-  await page.getByLabel("Settings", { exact: true }).click();
-  for (const name of ["Night", "Midnight"])
-    await expect(page.getByRole("radio", { name, exact: true })).toBeChecked();
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("appearance")))
+    .toBe("Midnight");
 });

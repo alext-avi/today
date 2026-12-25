@@ -8,7 +8,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
   private var context: [String: Any] {
     [
       "today": defaults?.string(forKey: "today") ?? "",
-      "appearance": defaults?.string(forKey: "appearance") ?? "Forest",
+      "appearance": defaults?.string(forKey: "appearance") ?? "Coast",
     ]
   }
   func publish() {

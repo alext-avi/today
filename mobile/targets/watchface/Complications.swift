@@ -29,8 +29,9 @@ struct Provider: TimelineProvider {
   }
 }
 struct Face: View {
-  @AppStorage("appearance", store: UserDefaults(suiteName: group)) private var appearance = "Forest"
-  private var palette: TodayPalette { TodayPalette(name: appearance) }
+  @AppStorage("appearance", store: UserDefaults(suiteName: group)) private var appearance = "Coast"
+  @Environment(\.colorScheme) private var scheme
+  private var palette: TodayPalette { TodayPalette(name: appearance, systemDark: scheme == .dark) }
   let item: Snapshot
   let protein: Bool
   var body: some View {

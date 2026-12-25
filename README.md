@@ -34,7 +34,7 @@ The read-only suggest_pantry tool ranks single portions and pairs by remaining p
 
 ## Appearance
 
-In Settings → Appearance, choose Forest, Coast or Midnight and select System, Light or Night. New installs start with Coast and System. Night uses a black background. The phone remembers both preferences and shares them with its widgets and paired Watch. System follows local appearance, so the Watch keeps its black background. The web sign-in page follows browser appearance. The watch face may apply its own tint. Appearance changes do not edit your diary, goals or Health data.
+In Settings → Color palette, choose Coast (default), Forest or Midnight. The phone shares the palette with its widgets and paired Watch. Each surface follows the operating system’s appearance automatically. Dark mode uses a black background. The web sign-in page follows browser appearance. The watch face may apply its own tint. Appearance changes do not edit your diary, goals or Health data.
 
 ## Pace, Apple Watch and Siri
 

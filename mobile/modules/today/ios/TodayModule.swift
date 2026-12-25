@@ -85,9 +85,7 @@ public final class TodayModule: Module {
       }
     }
     AsyncFunction("setTheme") { (name: String) in
-      let parts = name.components(separatedBy: ":")
-      guard parts.count == 2, ["Forest", "Coast", "Midnight"].contains(parts[0]),
-        ["System", "Night", "Light"].contains(parts[1]),
+      guard ["Forest", "Coast", "Midnight"].contains(name),
         let defaults = UserDefaults(suiteName: group), defaults.string(forKey: "appearance") != name
       else { return }
       defaults.set(name, forKey: "appearance")
