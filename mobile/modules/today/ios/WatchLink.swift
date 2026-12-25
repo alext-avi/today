@@ -54,6 +54,13 @@ final class WatchLink: NSObject, WCSessionDelegate {
     _ session: WCSession, didReceiveMessage message: [String: Any],
     replyHandler: @escaping ([String: Any]) -> Void
   ) {
-    replyHandler(context)
+    guard message["refresh"] as? Bool == true else { replyHandler(context); return }
+    Task {
+      let fresh = try? await SummaryStore().fetch(source: "watch")
+      var response = self.context
+      response["cached"] = fresh == nil
+      if fresh != nil { self.publish() }
+      replyHandler(response)
+    }
   }
 }

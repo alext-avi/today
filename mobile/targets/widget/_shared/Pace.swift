@@ -65,16 +65,20 @@ struct SummaryStore {
     guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
       let data = result as? Data
     else { return nil }
-    var req = URLRequest(url: url, timeoutInterval: 7)
+    let previous = defaults?.string(forKey: "today")
+    var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 7)
     req.setValue(source, forHTTPHeaderField: "X-Today-Source")
     req.setValue(
       "Bearer " + String(decoding: data, as: UTF8.self), forHTTPHeaderField: "Authorization")
     let (body, response) = try await URLSession.shared.data(for: req)
     guard (response as? HTTPURLResponse)?.statusCode == 200,
-      defaults?.string(forKey: "endpoint") == base
+      defaults?.string(forKey: "endpoint") == base,
+      defaults?.string(forKey: "today") == previous
     else { return nil }
     let summary = try JSONDecoder().decode(Summary.self, from: body)
-    defaults?.set(String(decoding: body, as: UTF8.self), forKey: "today")
+    guard summary.valid(Date()) else { return nil }
+    // Only forward decoded totals, even if the server adds other fields.
+    defaults?.set(String(decoding: try JSONEncoder().encode(summary), as: UTF8.self), forKey: "today")
     return summary
   }
 }

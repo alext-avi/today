@@ -15,7 +15,7 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
   ) {
     if state == .activated {
       receive(session.receivedApplicationContext)
-      relay()
+      DispatchQueue.main.async { self.refresh() }
     }
   }
   func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
@@ -26,11 +26,16 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
     DispatchQueue.main.async {
       let defaults = UserDefaults(suiteName: group)
       if let theme = context["appearance"] as? String { defaults?.set(theme, forKey: "appearance") }
+      if let data = json.data(using: .utf8),
+        let incoming = try? JSONDecoder().decode(Summary.self, from: data),
+        let current = self.summary, incoming.asOf < current.asOf { return }
       defaults?.set(json, forKey: "today")
       self.summary = SummaryStore().cached()
       if !json.isEmpty { noteOutcome("watch", "sync", self.summary == nil ? 503 : 200) }
       self.relay()
-      self.notice = ""
+      let cached = context["cached"] as? Bool == true
+      self.notice = cached ? "Couldn’t refresh. Showing last sync." : ""
+      if cached { noteOutcome("watch", "refresh", self.summary == nil ? 503 : 304) }
       WidgetCenter.shared.reloadAllTimelines()
     }
   }

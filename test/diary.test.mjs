@@ -187,3 +187,31 @@ test("Health export catches up once per changed meal over multiple pages", async
   assert.equal(all.at(-2).protein, 50);
   assert.deepEqual(await d.changes(all.at(-1).seq), []);
 });
+
+test("a new favorite commits with a meal, never on stale edits, duplicates or retries", async () => {
+  const a = diary(database(), zone, now);
+  const first = { ...entry, favorite: "Morning" };
+  await a.apply("log_meal", first);
+  await a.apply("save_meal", { ...food, name: "Morning", calories: 800 });
+  assert.equal((await a.apply("log_meal", first)).saved[0].calories, 800);
+  await assert.rejects(
+    a.apply("log_meal", { ...first, id: "other-entry", favorite: "morning" }),
+  );
+  assert.equal((await a.today()).entries.length, 1);
+  await a.apply("update_meal", { ...entry, revision: 1, calories: 200 });
+  await assert.rejects(
+    a.apply("update_meal", { ...entry, revision: 1, favorite: "Stale" }),
+  );
+  await assert.rejects(a.apply("update_meal", { ...first, revision: 2 }));
+  const d = await a.today();
+  assert.equal(d.entries[0].calories, 200);
+  assert.equal(d.saved.length, 1);
+  assert.equal(d.saved[0].calories, 800);
+  const updated = await a.apply("update_meal", {
+    ...entry,
+    revision: 2,
+    favorite: "Lunch",
+  });
+  assert.equal(updated.saved.length, 2);
+  assert.equal(updated.entries[0].revision, 3);
+});

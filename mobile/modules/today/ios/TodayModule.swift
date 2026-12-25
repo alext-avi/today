@@ -2,7 +2,6 @@ import ExpoModulesCore
 import HealthKit
 import WidgetKit
 
-private let group = "group.com.alexanderjthomas.today"
 private let active = HKQuantityType(.activeEnergyBurned)
 private let energy = HKQuantityType(.dietaryEnergyConsumed)
 private let protein = HKQuantityType(.dietaryProtein)
@@ -12,6 +11,7 @@ public final class TodayModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("TodayNative")
+    OnCreate { WatchLink.shared.publish() }
 
     AsyncFunction("authorize") { (export: Bool) async throws in
       guard HKHealthStore.isHealthDataAvailable() else { throw TodayError.unavailable }

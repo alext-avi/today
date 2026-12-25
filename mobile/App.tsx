@@ -214,7 +214,13 @@ function Dashboard() {
     }
     if (exp) {
       try {
-        await sync(k);
+        const pending = await sync(k);
+        if (pending) {
+          failure("health", "export");
+          setNotice(
+            `Diary saved. Apple Health has ${pending} pending ${pending === 1 ? "change" : "changes"}. Retrying on refresh.`,
+          );
+        }
       } catch {
         failure("health", "export");
         setNotice("Diary saved. Apple Health sync will retry on refresh.");
@@ -320,14 +326,13 @@ function Dashboard() {
         });
         return;
       }
-      if (favorite.trim())
-        await api(key, "save_meal", { name: favorite.trim(), ...food });
+      const entry = { ...food, favorite: favorite.trim() || undefined };
       await refresh(
         key,
         edit ? "update_meal" : "log_meal",
         edit
-          ? { id: edit.id, revision: edit.revision, ...food }
-          : { id: requestId.current, ...food },
+          ? { id: edit.id, revision: edit.revision, ...entry }
+          : { id: requestId.current, ...entry },
       );
       setProposal(undefined);
     });
@@ -776,6 +781,11 @@ function Dashboard() {
                   value={favorite}
                   set={setFavorite}
                 />
+                {!!favorite.trim() && (
+                  <Text style={s.small}>
+                    Use a new name. Edit existing favorites in Regulars.
+                  </Text>
+                )}
                 <Button
                   text={edit ? "Save changes" : "Log meal"}
                   disabled={busy || !valid || !desc.trim() || !portion.trim()}

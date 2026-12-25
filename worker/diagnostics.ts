@@ -110,8 +110,8 @@ export function begin(request: Request) {
         ? "claude"
         : "mcp"
     : path === "/v1/widget"
-      ? hint === "siri"
-        ? "siri"
+      ? hint === "siri" || hint === "watch"
+        ? hint
         : "widget"
       : path.startsWith("/v1/")
         ? hint === "app" || hint === "stdio"

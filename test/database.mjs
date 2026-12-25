@@ -33,6 +33,7 @@ export function database(path = ":memory:") {
         bind(...args) {
           const statement = db.prepare(q);
           return {
+            read: /^\s*(SELECT|WITH)/i.test(q),
             all: () => ({ results: statement.all(...args) }),
             run: () => ({ meta: statement.run(...args) }),
             first: (name) => statement.get(...args)?.[name],
@@ -40,6 +41,18 @@ export function database(path = ":memory:") {
         },
       };
     },
-    batch: (queries) => queries.map((stmt) => stmt.all()),
+    batch(queries) {
+      db.exec("BEGIN");
+      try {
+        const results = queries.map((stmt) =>
+          stmt.read ? stmt.all() : stmt.run(),
+        );
+        db.exec("COMMIT");
+        return results;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
   };
 }

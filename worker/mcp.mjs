@@ -30,7 +30,10 @@ export function server(diary, write, requestId = "") {
       action,
       {
         description: descriptions[action],
-        inputSchema,
+        inputSchema:
+          action === "log_meal" || action === "update_meal"
+            ? inputSchema.omit({ favorite: true })
+            : inputSchema,
         annotations: {
           readOnlyHint: read,
           destructiveHint: [

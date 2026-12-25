@@ -23,12 +23,15 @@ export const schemas = {
     })
     .strict(),
   log_meal: food.extend({
+    favorite: label.optional(),
     id: id.describe(
       "Fresh unique request ID. Reuse only when retrying the same log.",
     ),
     eaten: z.iso.datetime({ offset: true }).optional(),
   }),
-  update_meal: existing.extend(food.shape).strict(),
+  update_meal: existing
+    .extend({ ...food.shape, favorite: label.optional() })
+    .strict(),
   remove_meal: existing.strict(),
   save_meal: food.extend({ name: label }),
   remove_saved: z.object({ name: label }).strict(),
@@ -106,6 +109,34 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
   const day = localDay(now, zone);
   const sql = (q: string, ...values: unknown[]) =>
     db.prepare(q).bind(...values);
+  // D1 runs the batch in one transaction. Only a successful diary mutation
+  // can create a regular. Replays and stale revisions change zero rows.
+  const favoriteGuard =
+    "NOT EXISTS (SELECT 1 FROM saved WHERE name=?) AND (SELECT count(*) FROM saved)<100";
+  async function writeMeal(
+    statement: D1PreparedStatement,
+    favorite: string | undefined,
+    item: z.infer<typeof food> | null,
+  ) {
+    if (!favorite) return statement.run();
+    if (!item) throw new Conflict("Missing food");
+    const regular = food.parse({
+      description: item.description,
+      serving: item.serving,
+      calories: item.calories,
+      protein: item.protein,
+      estimated: item.estimated,
+    });
+    const [result] = await db.batch([
+      statement,
+      sql(
+        "INSERT INTO saved(name,food) SELECT ?,? WHERE changes()=1",
+        favorite,
+        JSON.stringify(regular),
+      ),
+    ]);
+    return result;
+  }
   async function today() {
     const [goals, meals, saved, frequent, pantryRows] = await db.batch<
       Record<string, unknown>
@@ -292,18 +323,26 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
           "eaten" in args && args.eaten ? new Date(args.eaten) : now;
         if (localDay(eaten, zone) !== day)
           throw new Conflict("Only meals from today can be logged");
-        const result = await sql(
-          "INSERT INTO meals (id,day,eaten,description,serving,calories,protein,estimated,original) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
-          args.id,
-          day,
-          eaten.toISOString(),
-          f.description,
-          f.serving,
-          f.calories,
-          f.protein,
-          +f.estimated,
-          original,
-        ).run();
+        const favorite = "favorite" in args ? args.favorite : undefined;
+        const result = await writeMeal(
+          sql(
+            "INSERT INTO meals (id,day,eaten,description,serving,calories,protein,estimated,original) SELECT ?,?,?,?,?,?,?,?,? WHERE " +
+              (favorite ? favoriteGuard : "1") +
+              " ON CONFLICT(id) DO NOTHING",
+            args.id,
+            day,
+            eaten.toISOString(),
+            f.description,
+            f.serving,
+            f.calories,
+            f.protein,
+            +f.estimated,
+            original,
+            ...(favorite ? [favorite] : []),
+          ),
+          favorite,
+          f,
+        );
         if (
           !result.meta.changes &&
           (await sql(
@@ -313,7 +352,9 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
           ).first("original")) !== original
         )
           throw new Conflict(
-            "ID already used. Check the diary before retrying.",
+            favorite
+              ? "Check the diary and use a new favorite name with space in Regulars."
+              : "ID already used. Check the diary before retrying.",
           );
         break;
       }
@@ -335,17 +376,28 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
               +replacement.estimated,
             ]
           : ["deleted=1"];
-        const result = await sql(
-          "UPDATE meals SET " +
-            update[0] +
-            ",revision=revision+1 WHERE id=? AND revision=? AND day=? AND deleted=0",
-          ...update.slice(1),
-          f.id,
-          f.revision,
-          day,
-        ).run();
+        const favorite = replacement?.favorite;
+        const result = await writeMeal(
+          sql(
+            "UPDATE meals SET " +
+              update[0] +
+              ",revision=revision+1 WHERE id=? AND revision=? AND day=? AND deleted=0" +
+              (favorite ? " AND " + favoriteGuard : ""),
+            ...update.slice(1),
+            f.id,
+            f.revision,
+            day,
+            ...(favorite ? [favorite] : []),
+          ),
+          favorite,
+          replacement,
+        );
         if (!result.meta.changes)
-          throw new Conflict("Entry changed. Refresh today before editing.");
+          throw new Conflict(
+            favorite
+              ? "Refresh today and check the favorite name and available space in Regulars."
+              : "Entry changed. Refresh today before editing.",
+          );
         break;
       }
       default:

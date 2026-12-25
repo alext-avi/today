@@ -208,5 +208,32 @@ if (local) {
     (await call("remove_meal", { id: food.id, revision: 2 })).calories,
     initial.calories,
   );
+  const post = async (action, data, status = 200) =>
+    request(
+      "/v1/" + action,
+      {
+        method: "POST",
+        headers: { ...auth, "content-type": "application/json" },
+        body: JSON.stringify(data),
+      },
+      status,
+    );
+  const meal = { ...food, id: randomUUID(), favorite: name };
+  const logged = await (await post("log_meal", meal)).json();
+  assert.ok(logged.saved.some((item) => item.name === name));
+  await post("log_meal", meal);
+  await post(
+    "update_meal",
+    { ...meal, revision: 2, favorite: "stale-" + id },
+    409,
+  );
+  const edited = await (
+    await post("update_meal", { ...meal, revision: 1, favorite: "new-" + id })
+  ).json();
+  assert.ok(edited.saved.some((item) => item.name === "new-" + id));
+  assert.ok(!edited.saved.some((item) => item.name === "stale-" + id));
+  await call("remove_meal", { id: meal.id, revision: 2 });
+  await call("remove_saved", { name });
+  await call("remove_saved", { name: "new-" + id });
   console.log("Local MCP goal, write, retry, edit and undo passed");
 }
