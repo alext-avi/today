@@ -13,6 +13,17 @@ public final class TodayModule: Module {
     Name("TodayNative")
     OnCreate { WatchLink.shared.publish() }
 
+    AsyncFunction("registerPush") { () async throws -> String in
+      try await TodayPushDelegate.register()
+    }
+    Function("slotAlertsEnabled") { MealReminders.enabled }
+    AsyncFunction("enableSlotAlerts") { (enabled: Bool) async throws -> Bool in
+      try await MealReminders.enable(enabled)
+    }
+    AsyncFunction("syncSlotAlerts") { (json: String) async throws in
+      if MealReminders.enabled { try await MealReminders.sync(json) }
+    }
+
     AsyncFunction("authorize") { (export: Bool) async throws in
       guard HKHealthStore.isHealthDataAvailable() else { throw TodayError.unavailable }
       let write: Set<HKSampleType> = export ? [energy, protein] : []

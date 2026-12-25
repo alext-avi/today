@@ -12,7 +12,23 @@ export type Food = {
   protein: number;
   estimated: boolean;
 };
-export type Entry = Food & { id: string; revision: number; eaten: string };
+export type MealSlot = {
+  id: string;
+  name: string;
+  time: string;
+  revision: number;
+  count: number;
+  remind: boolean;
+  remindAt: string;
+  customTime: boolean;
+  missing: boolean;
+};
+export type Entry = Food & {
+  slotId?: string | null;
+  id: string;
+  revision: number;
+  eaten: string;
+};
 export type Today = {
   day: string;
   zone: string;
@@ -25,6 +41,7 @@ export type Today = {
   } | null;
   calories: number;
   protein: number;
+  slots?: MealSlot[];
   entries: Entry[];
   saved: (Food & { name: string })[];
   pantry?: (Food & { name: string; available: boolean })[];
@@ -37,6 +54,7 @@ export type Today = {
   }[];
   frequent: Food[];
   chatEnabled: boolean;
+  pushAvailable?: boolean;
 };
 export type Message = { role: "user" | "assistant"; content: string };
 export type EventRow = {
@@ -79,6 +97,10 @@ export function flush(key: string) {
   return uploading;
 }
 export const native = requireOptionalNativeModule<{
+  registerPush: () => Promise<string>;
+  slotAlertsEnabled: () => boolean;
+  enableSlotAlerts: (value: boolean) => Promise<boolean>;
+  syncSlotAlerts: (json: string) => Promise<void>;
   setTheme: (name: string) => Promise<void>;
   outcomes: () => Promise<Outcome[]>;
   acknowledge: (through: number) => Promise<void>;
@@ -210,6 +232,7 @@ export function cachedToday(raw: string | null): Today | null {
         (e: Entry) =>
           food(e) &&
           text(e.id) &&
+          (e.slotId == null || text(e.slotId)) &&
           Number.isSafeInteger(e.revision) &&
           e.revision > 0 &&
           date(e.eaten),
@@ -233,10 +256,84 @@ export function cachedToday(raw: string | null): Today | null {
       )
     )
       return null;
+    if (
+      d.slots !== undefined &&
+      (!Array.isArray(d.slots) ||
+        !d.slots.every(
+          (x: MealSlot) =>
+            x &&
+            text(x.id) &&
+            text(x.name) &&
+            text(x.time) &&
+            clock(x.time) &&
+            text(x.remindAt) &&
+            clock(x.remindAt) &&
+            Number.isSafeInteger(x.count) &&
+            Number.isSafeInteger(x.revision) &&
+            typeof x.customTime === "boolean" &&
+            typeof x.missing === "boolean" &&
+            typeof x.remind === "boolean",
+        ))
+    )
+      return null;
     return d;
   } catch {
     return null;
   }
+}
+// Persist only the installation ID. APNs refreshes device tokens on launch.
+const installationKey = "today.pushInstallation";
+let registered: string | undefined;
+export async function alertsEnabled() {
+  return !!(
+    native?.slotAlertsEnabled?.() || (await Storage.getItem(installationKey))
+  );
+}
+export async function setAlerts(
+  key: string,
+  d: Today | null,
+  enabled: boolean,
+) {
+  if (!native) return;
+  const installation = await Storage.getItem(installationKey);
+  if (!enabled) {
+    if (installation) {
+      await api(key, "push", { installation, token: null });
+      await Storage.removeItem(installationKey);
+      registered = undefined;
+    }
+    await native.enableSlotAlerts(false);
+    return;
+  }
+  if (!d) throw Error("Refresh today before enabling reminders.");
+  if (d.pushAvailable === true) {
+    const token = await native.registerPush();
+    if (!token)
+      throw Error(
+        "Could not register with Apple. Check notifications and the Push Notifications capability.",
+      );
+    const id = installation ?? Crypto.randomUUID().toLowerCase();
+    await Storage.setItem(installationKey, id);
+    await native.enableSlotAlerts(false);
+    await api(key, "push", { installation: id, token });
+    registered = id;
+    return;
+  }
+  if (!(await native.enableSlotAlerts(true)))
+    throw Error("Allow Today notifications in iOS Settings.");
+  await scheduleSlots(d, key);
+}
+export async function scheduleSlots(d: Today, key: string) {
+  if (!native) return;
+  const installation = await Storage.getItem(installationKey);
+  if (installation) {
+    if (!d.pushAvailable) throw Error("Push delivery unavailable");
+    if (registered !== installation) await setAlerts(key, d, true);
+    return;
+  }
+  if (!native.slotAlertsEnabled?.()) return;
+  const { day, zone, slots = [] } = d;
+  await native.syncSlotAlerts(JSON.stringify({ day, zone, slots }));
 }
 export async function cache(d: Today, key: string) {
   const { day, zone, asOf, goals, calories, protein } = d;
@@ -252,6 +349,7 @@ export async function cache(d: Today, key: string) {
   );
 }
 export async function disconnect() {
+  if (native) await setAlerts((await secret.read()) ?? "", null, false);
   pending.clear();
   await native?.acknowledge(Date.now()).catch(() => {});
   if (!preview) await Secure.deleteItemAsync("today-key");

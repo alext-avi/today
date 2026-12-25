@@ -123,7 +123,7 @@ export function begin(request: Request) {
     ? "transport"
     : path.startsWith("/v1/")
       ? Object.hasOwn(schemas, name) ||
-        ["today", "widget", "chat", "changes"].includes(name)
+        ["today", "widget", "chat", "changes", "push"].includes(name)
         ? name
         : "other"
       : path === "/authorize"

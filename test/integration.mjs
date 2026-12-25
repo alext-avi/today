@@ -18,6 +18,7 @@ const widget = {
   Authorization: "Bearer " + hash("widget:" + key).digest("hex"),
 };
 await request("/v1/today", { headers: widget }, 401);
+await request("/v1/push", { method: "POST", headers: widget, body: "{}" }, 401);
 assert.ok(
   !(
     "entries" in
@@ -127,13 +128,21 @@ await rpc("initialize", {
   capabilities: {},
   clientInfo: { name: "today-test", version: "1" },
 });
-assert.equal((await rpc("tools/list", {})).tools.length, 11);
+const tools = (await rpc("tools/list", {})).tools.map((t) => t.name);
+for (const name of [
+  "save_slot",
+  "remove_slot",
+  "attribute_meal",
+  "log_meal",
+  "update_meal",
+  "log_saved",
+  "get_today",
+])
+  assert.ok(tools.includes(name));
 const call = async (name, args = {}) =>
   (await rpc("tools/call", { name, arguments: args })).structuredContent;
 assert.equal((await call("get_today")).calories, initial.calories);
-console.log(
-  "OAuth PKCE, MCP initialization, eleven tools and diary read passed",
-);
+console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
 if (local) {
   await request("/v1/diagnostics", {}, 401);
   await request("/v1/diagnostics", { headers: widget }, 401);
@@ -198,14 +207,31 @@ if (local) {
       (await call("log_meal", food)).calories,
       initial.calories + 100,
     );
+  const slots = await call("save_slot", {
+    name: "Brunch",
+    time: "10:30",
+    remind: true,
+  });
+  const brunch = slots.slots.find((s) => s.name === "Brunch");
+  const tagged = await call("attribute_meal", {
+    id: food.id,
+    revision: 1,
+    slotId: brunch.id,
+  });
+  assert.equal(tagged.slots.find((s) => s.id === brunch.id).count, 1);
+  const detached = await call("remove_slot", {
+    id: brunch.id,
+    revision: brunch.revision,
+  });
+  assert.equal(detached.entries.find((e) => e.id === food.id).slotId, null);
   const changed = await call("update_meal", {
     ...food,
     calories: 120,
-    revision: 1,
+    revision: 2,
   });
   assert.equal(changed.remaining.calories, 1880 - initial.calories);
   assert.equal(
-    (await call("remove_meal", { id: food.id, revision: 2 })).calories,
+    (await call("remove_meal", { id: food.id, revision: 3 })).calories,
     initial.calories,
   );
   const post = async (action, data, status = 200) =>

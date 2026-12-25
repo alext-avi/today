@@ -108,9 +108,12 @@ jobs:
           : "${CLOUDFLARE_ACCOUNT_ID:?Missing Cloudflare account ID}"
           umask 077
           trap 'rm -f wrangler.ci.local.json' EXIT
-          printf '%s' "$WRANGLER_CONFIG_JSON" > wrangler.ci.local.json
+          # Preserve deployment-specific bindings and include the checked-in reminder schedule.
+          printf '%s' "$WRANGLER_CONFIG_JSON" | jq -e --slurpfile repo wrangler.jsonc \
+            '.triggers.crons = (((.triggers.crons // []) + $repo[0].triggers.crons) | unique)' > wrangler.ci.local.json
           unset WRANGLER_CONFIG_JSON
           origin=$(jq -er '.vars.ORIGIN | select(startswith("https://"))' wrangler.ci.local.json)
+          ./node_modules/.bin/wrangler deploy --dry-run -c wrangler.ci.local.json
           ./node_modules/.bin/wrangler d1 migrations apply DB --remote -c wrangler.ci.local.json
           ./node_modules/.bin/wrangler deploy -c wrangler.ci.local.json --message "$GITHUB_SHA"
           curl --retry 4 -fsS "$origin/health" | jq -e '.service == "today" and .ready == true'

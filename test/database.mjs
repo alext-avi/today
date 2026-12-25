@@ -1,32 +1,30 @@
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 export function database(path = ":memory:") {
   const db = new DatabaseSync(path);
-  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='goals'").get())
-    db.exec(
-      readFileSync(
-        new URL("../worker/migrations/0001_today.sql", import.meta.url),
-        "utf8",
-      ),
-    );
   db.exec(
-    readFileSync(
-      new URL("../worker/migrations/0002_pantry.sql", import.meta.url),
-      "utf8",
-    ),
+    "PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS local_migrations (name TEXT PRIMARY KEY)",
   );
-  db.exec(
-    readFileSync(
-      new URL("../worker/migrations/0003_waking_hours.sql", import.meta.url),
-      "utf8",
-    ),
-  );
-  db.exec(
-    readFileSync(
-      new URL("../worker/migrations/0004_diagnostics.sql", import.meta.url),
-      "utf8",
-    ),
-  );
+  const dir = new URL("../worker/migrations/", import.meta.url);
+  for (const name of readdirSync(dir)
+    .filter((n) => /^\d+_.*\.sql$/.test(n))
+    .sort()) {
+    if (db.prepare("SELECT 1 FROM local_migrations WHERE name=?").get(name))
+      continue;
+    // Legacy preview databases predate the migration ledger. 0002–0004 are idempotent.
+    const baseline =
+      name.startsWith("0001_") &&
+      db.prepare("SELECT 1 FROM sqlite_schema WHERE name='goals'").get();
+    db.exec("BEGIN");
+    try {
+      if (!baseline) db.exec(readFileSync(new URL(name, dir), "utf8"));
+      db.prepare("INSERT INTO local_migrations VALUES(?)").run(name);
+      db.exec("COMMIT");
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+  }
   return {
     prepare(q) {
       return {

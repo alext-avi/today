@@ -10,6 +10,7 @@
       "bundleIdentifier": "com.alexanderjthomas.today",
       "supportsTablet": false,
       "entitlements": {
+        "aps-environment": "development",
         "com.apple.developer.healthkit": true,
         "com.apple.security.application-groups": [
           "group.com.alexanderjthomas.today"

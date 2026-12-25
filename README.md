@@ -32,6 +32,22 @@ Pantry tracks portions you keep on hand. Use save_pantry to add or replace an it
 
 The read-only suggest_pantry tool ranks single portions and pairs by remaining protein covered per calorie, applying optional maxCalories and minProtein filters. It returns up to five ideas. Once the protein goal is met it favors single portions. Without goals it uses only explicit limits. In the app, choose I’m hungry and review a portion before logging. The widget and HealthKit export exclude unlogged ideas.
 
+### Meal slots
+
+Slots are optional named times of day for grouping meals. Each deployment starts with Breakfast (08:00), Lunch (12:30), Afternoon snack (15:30) and Dinner (18:30). Keep up to 12 slots with unique names of at most 40 characters and HH:MM times in the diary time zone. Manage them in Settings → Meal slots.
+
+Pick a slot in Quick add or when editing a meal, or leave it as No slot. A slot can hold several meals. Renaming a slot keeps its meals. Removing a slot keeps the meals and their nutrition and clears only the attribution. Slot changes never change goals, totals or Apple Health samples.
+
+Turn on Remind if empty for a slot. Set a separate reminder time, or leave it blank for 30 minutes after the usual time, capped at 23:59. The dashboard prompt opens Quick Add with the slot selected. You can still choose No slot. An unassigned entry does not count toward a slot.
+
+Notifications are opt-in under Settings → Meal slots → Notify on this iPhone. Alerts show the slot name on the lock screen. With server push configured, the Worker checks for any matching non-deleted entry before sending. Without it, iOS schedules local alerts for five calendar dates based on the last refresh. Refresh Today after logging via MCP to cancel a local alert. If you provision push later, switch notifications off and on again to register. Turn them off while connected before retiring the device.
+
+For remote delivery, enable Push Notifications for the app identifier and signing profile. Configure Worker secrets `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY` (the multiline Apple signing key) and `APNS_ENVIRONMENT` (`sandbox` for development or `production` for distribution). Use a separate deployment for each environment. Keep the key outside Git. The Worker runs every minute and only sends during a five-minute window. Devices register through the owner-only REST endpoint. There is no MCP tool for registering devices. The Worker keeps device tokens in D1 until opt-out or expiration. A simulated notification does not validate Apple signing or network delivery.
+
+From a conversation, use save_slot to create or edit a slot, remove_slot to delete one and attribute_meal to assign or clear a meal's slot. log_meal, log_saved and update_meal accept an optional slotId from get_today. Omitting slotId on update_meal keeps the current slot and null clears it. Try “Make a 10:30 brunch slot and remind me if it's empty” then “Put my yogurt in brunch.” Meal chat does not see slots.
+
+See the [project structure review](docs/structure-review.md) for failure cases, deployment sequencing and test coverage.
+
 ## Appearance
 
 In Settings → Color palette, choose Coast (default), Forest or Midnight. The phone shares the palette with its widgets and paired Watch. Each surface follows the operating system’s appearance automatically. Dark mode uses a black background. The web sign-in page follows browser appearance. The watch face may apply its own tint. Appearance changes do not edit your diary, goals or Health data.
