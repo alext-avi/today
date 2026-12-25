@@ -1,7 +1,24 @@
 version: 2
 updates:
   - package-ecosystem: npm
-    directories: ["/", "/mobile"]
+    directory: "/"
+    # Match the Node major in verify.yml.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    groups:
+      compatible:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: "/mobile"
+    # Upgrade the compiler alongside Expo. Expo 55 export depends on TS 5 APIs.
+    ignore:
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     schedule:
       interval: weekly
       day: monday
