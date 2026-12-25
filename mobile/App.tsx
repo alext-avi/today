@@ -6,6 +6,7 @@ import {
   Pressable,
   ScrollView,
   Modal,
+  StatusBar,
   KeyboardAvoidingView,
   RefreshControl,
   AppState,
@@ -85,7 +86,7 @@ export default function App() {
   );
 }
 function Dashboard() {
-  const { s, ink, dim, green, card, soft } = useTheme();
+  const { s, ink, dim, green, card, soft, dark, amber, mint } = useTheme();
   const [loaded, fontError] = useFonts({
     Manrope_500Medium,
     Manrope_700Bold,
@@ -386,12 +387,12 @@ function Dashboard() {
     return <ActivityIndicator style={s.screen} color={green} />;
   if (!key)
     return (
-      <SafeAreaView style={s.screen}>
+      <SafeAreaView testID="today-screen" style={s.screen}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[s.page, { paddingTop: 80 }]}
         >
-          {icon("sun.max.fill", green, 48)}
+          {icon(dark ? "moon.fill" : "sun.max.fill", dark ? mint : green, 48)}
           <Text style={s.h}>{preview ? "Today · Demo" : "Today"}</Text>
           <Text style={s.body}>
             Your calories and protein, one day at a time.
@@ -413,10 +414,11 @@ function Dashboard() {
       </SafeAreaView>
     );
   return (
-    <SafeAreaView style={s.screen}>
+    <SafeAreaView testID="today-screen" style={s.screen}>
       <ScrollView
         refreshControl={
           <RefreshControl
+            tintColor={ink}
             refreshing={busy && !panel}
             onRefresh={() => run(() => refresh(key))}
           />
@@ -475,7 +477,7 @@ function Dashboard() {
         )}
         {activity && (
           <View style={[s.row, s.box]}>
-            {icon("flame.fill", "#bc622c")}
+            {icon("flame.fill", dark ? amber : "#bc622c")}
             <Text style={[s.bold, { flex: 1 }]}>Active energy</Text>
             <Text style={s.body}>
               {current && active != null
@@ -557,6 +559,9 @@ function Dashboard() {
       <Modal
         visible={!!panel}
         presentationStyle="pageSheet"
+        onDismiss={() =>
+          StatusBar.setBarStyle(dark ? "light-content" : "dark-content")
+        }
         animationType={preview ? "none" : "slide"}
         onRequestClose={() => setPanel(null)}
       >

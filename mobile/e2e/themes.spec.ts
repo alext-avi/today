@@ -38,3 +38,53 @@ test("bad cache recovers and appearance persists independently of the diary", as
   await page.getByLabel("Protein · g").fill("7");
   await expect(page.getByRole("button", { name: "Log meal" })).toBeDisabled();
 });
+
+test("Coast follows the system and every palette can pin true black", async ({
+  page,
+}, info) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/");
+  const screen = page.getByTestId("today-screen");
+  const black = "rgb(0, 0, 0)";
+  const coast = "rgb(238, 246, 251)";
+  const pick = (name: string) => page.getByRole("radio", { name, exact: true });
+  const settings = page.getByLabel("Settings", { exact: true });
+  const close = page.getByLabel("Close", { exact: true });
+  await expect(screen).toHaveCSS("background-color", coast);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(screen).toHaveCSS("background-color", black);
+  await settings.click();
+  await pick("Light").click();
+  await close.click();
+  await expect(screen).toHaveCSS("background-color", coast);
+  await page.emulateMedia({ colorScheme: "light" });
+  for (const name of ["Midnight", "Forest", "Coast"]) {
+    await settings.click();
+    await pick("Night").click();
+    await pick(name).click();
+    await close.click();
+    await page.reload();
+    await expect(screen).toHaveCSS("background-color", black);
+    await expect(settings).toBeVisible();
+    await page.screenshot({ path: info.outputPath(name + "-night.png") });
+    await settings.click();
+    await expect(pick(name)).toBeChecked();
+    await expect(pick("Night")).toBeChecked();
+    await close.click();
+  }
+});
+
+test("legacy Midnight stays dark on a light device", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.addInitScript(() =>
+    localStorage.setItem("appearance", "Midnight"),
+  );
+  await page.goto("/");
+  await expect(page.getByTestId("today-screen")).toHaveCSS(
+    "background-color",
+    "rgb(0, 0, 0)",
+  );
+  await page.getByLabel("Settings", { exact: true }).click();
+  for (const name of ["Night", "Midnight"])
+    await expect(page.getByRole("radio", { name, exact: true })).toBeChecked();
+});

@@ -1,9 +1,16 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { StyleSheet, Pressable, Text, View, StatusBar } from "react-native";
+import {
+  StyleSheet,
+  Pressable,
+  Text,
+  View,
+  StatusBar,
+  useColorScheme,
+} from "react-native";
 import Storage from "@react-native-async-storage/async-storage";
 import { native, failure } from "../diary";
 
-const palettes = {
+const light = {
   Forest: {
     green: "#143f35",
     ink: "#183e35",
@@ -34,67 +41,146 @@ const palettes = {
   },
   Midnight: {
     green: "#6750b7",
-    ink: "#f2efff",
-    dim: "#c3bbd9",
+    ink: "#302650",
+    dim: "#605574",
     amber: "#ffb486",
     mint: "#b5acff",
-    paper: "#121120",
-    surface: "#211f33",
-    soft: "#312d48",
-    border: "#443f5e",
+    paper: "#f6f3ff",
+    surface: "#ffffff",
+    soft: "#ede8fc",
+    border: "#d7cfee",
     card: ["#34295b", "#241e43"],
-    warning: "#ffca9c",
-    warnBg: "#4b302a",
+    warning: "#884217",
+    warnBg: "#fff0dd",
   },
 } as const;
-export type ThemeName = keyof typeof palettes;
-type Palette = (typeof palettes)[ThemeName];
-const names = Object.keys(palettes) as ThemeName[];
-const Theme = createContext<{
-  name: ThemeName;
-  choose: (v: ThemeName) => void;
-} | null>(null);
+export type ThemeName = keyof typeof light;
+const black = { paper: "#000000", warning: "#ffca9c", warnBg: "#42261b" };
+const night = {
+  Forest: {
+    ...light.Forest,
+    ...black,
+    green: "#17634f",
+    ink: "#e4faf1",
+    dim: "#a6c6b9",
+    surface: "#0d1915",
+    soft: "#1b3129",
+    border: "#365449",
+    card: ["#11382d", "#071712"],
+  },
+  Coast: {
+    ...light.Coast,
+    ...black,
+    green: "#095fab",
+    ink: "#eaf5ff",
+    dim: "#abc2d8",
+    mint: "#59bdff",
+    surface: "#0c141e",
+    soft: "#142a40",
+    border: "#354e66",
+    card: ["#0c3157", "#05111e"],
+  },
+  Midnight: {
+    ...light.Midnight,
+    ...black,
+    ink: "#f2efff",
+    dim: "#c3bbd9",
+    surface: "#171425",
+    soft: "#302a45",
+    border: "#494263",
+    card: ["#302654", "#100d20"],
+  },
+} as const;
+type Palette = (typeof light | typeof night)[ThemeName];
+const names = Object.keys(light) as ThemeName[];
+const modes = ["System", "Light", "Night"] as const;
+type Mode = (typeof modes)[number];
+type Preference = { name: ThemeName; mode: Mode };
+function parse(value: string | null): Preference {
+  const [stored, mode] = (value ?? "").split(":");
+  const name = names.find((n) => n === stored) ?? "Coast";
+  return {
+    name,
+    mode:
+      modes.find((m) => m === mode) ??
+      (stored === "Midnight" ? "Night" : "System"),
+  };
+}
+const Theme = createContext<
+  (Preference & { dark: boolean; choose: (v: Preference) => void }) | null
+>(null);
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [name, setName] = useState<ThemeName>();
+  const [preference, choose] = useState<Preference>();
+  const system = useColorScheme();
   useEffect(() => {
     Storage.getItem("appearance")
-      .then((v) => setName(names.find((n) => n === v) ?? "Forest"))
-      .catch(() => setName("Forest"));
+      .then((v) => choose(parse(v)))
+      .catch(() => choose(parse(null)));
   }, []);
   useEffect(() => {
-    if (!name) return;
-    Storage.setItem("appearance", name).catch(() => failure("app", "snapshot"));
-    native?.setTheme?.(name).catch(() => failure("widget", "snapshot"));
-  }, [name]);
-  if (!name) return null;
+    if (!preference) return;
+    const value = preference.name + ":" + preference.mode;
+    Storage.setItem("appearance", value).catch(() =>
+      failure("app", "snapshot"),
+    );
+    native?.setTheme?.(value).catch(() => failure("widget", "snapshot"));
+  }, [preference]);
+  if (!preference) return null;
+  const dark =
+    preference.mode === "Night" ||
+    (preference.mode === "System" && system === "dark");
   return (
-    <Theme.Provider value={{ name, choose: setName }}>
-      <StatusBar
-        barStyle={name === "Midnight" ? "light-content" : "dark-content"}
-      />
+    <Theme.Provider value={{ ...preference, choose, dark }}>
+      <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
       {children}
     </Theme.Provider>
   );
 }
-const styles = {
-  Forest: createStyles(palettes.Forest),
-  Coast: createStyles(palettes.Coast),
-  Midnight: createStyles(palettes.Midnight),
-};
 export function useTheme() {
-  const { name, choose } = useContext(Theme)!;
-  const palette = palettes[name];
-  const s = styles[name];
-  return { name, choose, s, ...palette };
+  const context = useContext(Theme)!;
+  const palette = (context.dark ? night : light)[context.name];
+  const s = React.useMemo(() => createStyles(palette), [palette]);
+  return { ...context, s, ...palette };
 }
 export function ThemePicker() {
-  const { name, choose, s, ink } = useTheme();
+  const { name, mode, dark, choose, s, ink, soft, green } = useTheme();
   return (
     <View style={{ gap: 10 }}>
       <Text style={s.bold}>Appearance</Text>
+      <View
+        style={{
+          flexDirection: "row",
+          backgroundColor: soft,
+          borderRadius: 15,
+          padding: 4,
+        }}
+      >
+        {modes.map((m) => (
+          <Pressable
+            key={m}
+            accessibilityRole="radio"
+            accessibilityLabel={m}
+            aria-checked={mode === m}
+            accessibilityState={{ checked: mode === m }}
+            onPress={() => choose({ name, mode: m })}
+            style={{
+              flex: 1,
+              alignItems: "center",
+              justifyContent: "center",
+              minHeight: 44,
+              borderRadius: 12,
+              backgroundColor: m === mode ? green : "transparent",
+            }}
+          >
+            <Text style={[s.bold, { color: m === mode ? "white" : ink }]}>
+              {m}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
       <View style={s.row}>
         {names.map((n) => {
-          const p = palettes[n],
+          const p = (dark ? night : light)[n],
             selected = name === n;
           return (
             <Pressable
@@ -103,7 +189,7 @@ export function ThemePicker() {
               aria-checked={selected}
               accessibilityState={{ checked: selected }}
               accessibilityLabel={n}
-              onPress={() => choose(n)}
+              onPress={() => choose({ name: n, mode })}
               style={{ flex: 1, gap: 6 }}
             >
               <View

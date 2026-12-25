@@ -109,7 +109,18 @@ func noteOutcome(_ source: String, _ operation: String, _ status: Int) {
 // The phone sends a preference name, never a server-supplied color.
 struct TodayPalette {
   let name: String
+  let night: Bool
+  init(name preference: String, systemDark: Bool = true) {
+    let parts = preference.components(separatedBy: ":")
+    name = parts[0]
+    switch parts.last {
+    case "Night": night = true
+    case "Light": night = false
+    default: night = systemDark
+    }
+  }
   var background: Color {
+    if night { return .black }
     switch name {
     case "Coast": return Color(red: 0.04, green: 0.2, blue: 0.35)
     case "Midnight": return Color(red: 0.14, green: 0.12, blue: 0.26)
@@ -125,7 +136,7 @@ struct TodayPalette {
   }
   var protein: Color {
     switch name {
-    case "Coast": return Color(red: 0.47, green: 0.9, blue: 1)
+    case "Coast": return night ? Color(red: 0.35, green: 0.74, blue: 1) : Color(red: 0.47, green: 0.9, blue: 1)
     case "Midnight": return Color(red: 0.71, green: 0.67, blue: 1)
     default: return Color(red: 0.55, green: 0.9, blue: 0.74)
     }

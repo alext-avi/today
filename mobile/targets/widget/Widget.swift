@@ -39,7 +39,8 @@ struct Provider: TimelineProvider {
 }
 struct TodayView: View {
   @AppStorage("appearance", store: UserDefaults(suiteName: group)) private var appearance = "Forest"
-  private var palette: TodayPalette { TodayPalette(name: appearance) }
+  @Environment(\.colorScheme) private var scheme
+  private var palette: TodayPalette { TodayPalette(name: appearance, systemDark: scheme == .dark) }
   let entry: Entry
   @Environment(\.widgetFamily) var family
   func metric(_ value: Double, _ goal: Double, _ label: String, _ tint: Color, _ marker: Double)
@@ -51,7 +52,7 @@ struct TodayView: View {
       ).minimumScaleFactor(0.65).lineLimit(1)
       PaceBar(fraction: value / goal, marker: marker, tint: tint)
       if family == .systemMedium {
-        Text("\(Int(value)) of \(Int(goal))").font(.caption).foregroundStyle(.secondary)
+        Text("\(Int(value)) of \(Int(goal))").font(.caption).foregroundStyle(.white.opacity(0.76))
       }
     }
   }
@@ -59,7 +60,7 @@ struct TodayView: View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(spacing: 2) {
         HStack(spacing: 4) {
-          Image(systemName: "sun.max.fill")
+          Image(systemName: palette.night ? "moon.fill" : "sun.max.fill").foregroundStyle(palette.protein)
           Text("Today")
         }.font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.75)
         Spacer(minLength: 2)
