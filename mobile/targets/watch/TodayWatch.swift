@@ -15,7 +15,7 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
   ) {
     if state == .activated {
       receive(session.receivedApplicationContext)
-      relay()
+      DispatchQueue.main.async { self.refresh() }
     }
   }
   func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
@@ -25,11 +25,17 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
     guard let json = context["today"] as? String else { return }
     DispatchQueue.main.async {
       let defaults = UserDefaults(suiteName: group)
+      if let theme = context["appearance"] as? String { defaults?.set(theme, forKey: "appearance") }
+      if let data = json.data(using: .utf8),
+        let incoming = try? JSONDecoder().decode(Summary.self, from: data),
+        let current = self.summary, incoming.asOf < current.asOf { return }
       defaults?.set(json, forKey: "today")
       self.summary = SummaryStore().cached()
       if !json.isEmpty { noteOutcome("watch", "sync", self.summary == nil ? 503 : 200) }
       self.relay()
-      self.notice = ""
+      let cached = context["cached"] as? Bool == true
+      self.notice = cached ? "Couldn’t refresh. Showing last sync." : ""
+      if cached { noteOutcome("watch", "refresh", self.summary == nil ? 503 : 304) }
       WidgetCenter.shared.reloadAllTimelines()
     }
   }
@@ -60,6 +66,9 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
   }
 }
 @main struct TodayWatch: App {
+  @AppStorage("appearance", store: UserDefaults(suiteName: group)) private var appearance = "Coast"
+  @Environment(\.colorScheme) private var scheme
+  private var palette: TodayPalette { TodayPalette(name: appearance, systemDark: scheme == .dark) }
   @StateObject var link = Link()
   @Environment(\.scenePhase) var phase
   var body: some Scene {
@@ -67,16 +76,16 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
       TimelineView(.everyMinute) { ctx in
         ScrollView {
           VStack(alignment: .leading, spacing: 10) {
-            Text("Today").font(.headline).foregroundStyle(.mint)
+            Text("Today").font(.headline).foregroundStyle(palette.protein)
             if let s = link.summary, s.valid(ctx.date), let g = s.goals {
               let pace = s.elapsed(ctx.date)
               let ratio = s.proteinFraction
-              metric(Double(s.calories), Double(g.calories), "kcal", pace, .orange)
-              metric(s.protein, g.protein, "g protein", ratio, .mint)
+              metric(Double(s.calories), Double(g.calories), "kcal", pace, palette.calories)
+              metric(s.protein, g.protein, "g protein", ratio, palette.protein)
               if let t = try? Date(
                 s.asOf, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
               {
-                Text("Updated \(t,style:.time)").font(.caption2).foregroundStyle(.secondary)
+                Text("Updated \(t,style:.time)").font(.caption2).foregroundStyle(.white.opacity(0.76))
               }
             } else {
               Text("Open Today on iPhone to sync your goals.").font(.caption)
@@ -94,10 +103,10 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
     VStack(alignment: .leading, spacing: 6) {
       Text("\(Int(abs(goal-value).rounded())) \(label) \(value>goal ? "over":"left")").font(
         .headline
-      ).lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(tint)
+      ).fixedSize(horizontal: false, vertical: true).foregroundStyle(tint)
       PaceBar(fraction: value / goal, marker: pace, tint: tint)
       Text("\(Int(value.rounded())) of \(Int(goal.rounded())) · pace \(Int((pace*goal).rounded()))")
-        .font(.caption2).foregroundStyle(.secondary).minimumScaleFactor(0.7).lineLimit(1)
+        .font(.caption2).foregroundStyle(.white.opacity(0.76)).fixedSize(horizontal: false, vertical: true)
     }
   }
 }

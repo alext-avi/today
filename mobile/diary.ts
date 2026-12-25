@@ -1,3 +1,4 @@
+import { exportChanges } from "./health";
 import { Platform } from "react-native";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import * as Crypto from "expo-crypto";
@@ -78,6 +79,7 @@ export function flush(key: string) {
   return uploading;
 }
 export const native = requireOptionalNativeModule<{
+  setTheme: (name: string) => Promise<void>;
   outcomes: () => Promise<Outcome[]>;
   acknowledge: (through: number) => Promise<void>;
   authorize: (write: boolean) => Promise<void>;
@@ -159,6 +161,83 @@ export async function api<T = Today>(
     clearTimeout(timeout);
   }
 }
+// Treat an interrupted or older cache write as a miss. Always try the live diary.
+export function cachedToday(raw: string | null): Today | null {
+  if (!raw) return null;
+  try {
+    const d = JSON.parse(raw);
+    const text = (v: unknown) => typeof v === "string" && v.trim().length > 0;
+    const date = (v: unknown) =>
+      typeof v === "string" && Number.isFinite(Date.parse(v));
+    const amounts = (v: { calories: number; protein: number }) =>
+      v && Number.isFinite(v.calories) && Number.isFinite(v.protein);
+    const food = (v: Food) =>
+      amounts(v) &&
+      text(v.description) &&
+      text(v.serving) &&
+      typeof v.estimated === "boolean";
+    const named = (v: Food & { name: string }) => food(v) && text(v.name);
+    const clock = (v: unknown) =>
+      v === undefined ||
+      (typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v));
+    if (
+      !d ||
+      !text(d.zone) ||
+      d.day !== day(d.zone) ||
+      !date(d.asOf) ||
+      !amounts(d) ||
+      (d.chatEnabled !== undefined && typeof d.chatEnabled !== "boolean") ||
+      (d.goals !== null &&
+        (!amounts(d.goals) ||
+          d.goals.calories <= 0 ||
+          d.goals.protein <= 0 ||
+          !clock(d.goals.wake) ||
+          !clock(d.goals.sleep)))
+    )
+      return null;
+    if (
+      ![
+        d.entries,
+        d.saved,
+        d.frequent,
+        d.pantry ?? [],
+        d.suggestions ?? [],
+      ].every(Array.isArray)
+    )
+      return null;
+    if (
+      !d.entries.every(
+        (e: Entry) =>
+          food(e) &&
+          text(e.id) &&
+          Number.isSafeInteger(e.revision) &&
+          e.revision > 0 &&
+          date(e.eaten),
+      ) ||
+      !d.saved.every(named) ||
+      !d.frequent.every(food) ||
+      d.pantry?.some(
+        (f: NonNullable<Today["pantry"]>[number]) =>
+          !named(f) || typeof f.available !== "boolean",
+      ) ||
+      d.suggestions?.some(
+        (idea: NonNullable<Today["suggestions"]>[number]) =>
+          !amounts(idea) ||
+          typeof idea.estimated !== "boolean" ||
+          (idea.after !== null && !amounts(idea.after)) ||
+          !Array.isArray(idea.names) ||
+          !idea.names.length ||
+          !idea.names.every((n) =>
+            d.pantry?.some((f: { name: string }) => f.name === n),
+          ),
+      )
+    )
+      return null;
+    return d;
+  } catch {
+    return null;
+  }
+}
 export async function cache(d: Today, key: string) {
   const { day, zone, asOf, goals, calories, protein } = d;
   await Storage.setItem("today", JSON.stringify(d));
@@ -180,25 +259,24 @@ export async function disconnect() {
   await native?.snapshot("", "", "");
 }
 export async function sync(key: string) {
-  if (!native) return;
-  let cursor = Number((await Storage.getItem("cursor")) || 0);
-  for (;;) {
-    const changes = await api<(Entry & { seq: number; deleted: number })[]>(
-      key,
-      "changes?after=" + cursor,
-    );
-    for (const m of changes) {
-      await native.exportMeal(
+  const bridge = native;
+  if (!bridge) return 0;
+  return exportChanges(
+    await Storage.getItem("cursor"),
+    (after) =>
+      api<(Entry & { seq: number; deleted: number })[]>(
+        key,
+        "changes?after=" + after,
+      ),
+    (m) =>
+      bridge.exportMeal(
         m.id,
         m.eaten,
         m.calories,
         m.protein,
         m.revision,
         !!m.deleted,
-      );
-      cursor = m.seq;
-      await Storage.setItem("cursor", String(cursor));
-    }
-    if (changes.length < 100) return;
-  }
+      ),
+    (json) => Storage.setItem("cursor", json),
+  );
 }

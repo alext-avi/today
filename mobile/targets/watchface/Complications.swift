@@ -29,6 +29,9 @@ struct Provider: TimelineProvider {
   }
 }
 struct Face: View {
+  @AppStorage("appearance", store: UserDefaults(suiteName: group)) private var appearance = "Coast"
+  @Environment(\.colorScheme) private var scheme
+  private var palette: TodayPalette { TodayPalette(name: appearance, systemDark: scheme == .dark) }
   let item: Snapshot
   let protein: Bool
   var body: some View {
@@ -40,7 +43,9 @@ struct Face: View {
         Text(
           "\(Int(abs(goal-value).rounded())) \(protein ? "g protein":"kcal") \(value>goal ? "over":"left")"
         ).font(.headline).lineLimit(1).minimumScaleFactor(0.6)
-        PaceBar(fraction: value / goal, marker: marker, tint: protein ? .mint : .orange)
+        PaceBar(
+          fraction: value / goal, marker: marker, tint: protein ? palette.protein : palette.calories
+        )
         Text(
           "\(Int(value.rounded())) of \(Int(goal.rounded())) · pace \(Int((marker*goal).rounded()))"
         ).font(.caption2).lineLimit(1).minimumScaleFactor(0.65)

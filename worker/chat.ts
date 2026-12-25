@@ -67,7 +67,9 @@ export async function chat(
   return z
     .object({
       reply: z.string().max(2000),
-      meal: schemas.log_meal.omit({ id: true, eaten: true }).nullish(),
+      meal: schemas.log_meal
+        .omit({ id: true, eaten: true, favorite: true })
+        .nullish(),
     })
     .parse(JSON.parse(result.choices[0].message.content));
 }

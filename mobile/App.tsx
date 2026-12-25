@@ -1,19 +1,17 @@
+import { Diagnostics } from "./ui/Diagnostics";
 import React, { useState, useEffect, useRef } from "react";
 import {
   View,
   Text,
-  TextInput,
   Pressable,
   ScrollView,
-  StyleSheet,
   Modal,
+  StatusBar,
   KeyboardAvoidingView,
   RefreshControl,
   AppState,
-  Switch,
   Alert,
   ActivityIndicator,
-  StatusBar,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import {
@@ -35,6 +33,7 @@ import {
   Message,
   api,
   cache,
+  cachedToday,
   day,
   disconnect,
   native,
@@ -45,14 +44,11 @@ import {
 } from "./diary";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
-const green = "#143f35",
-  ink = "#183e35",
-  dim = "#60756c",
-  amber = "#ffbd65",
-  mint = "#8be6bd",
-  paper = "#f6f6ef";
+import { ThemeProvider, ThemePicker, useTheme } from "./ui/Theme";
+import { Button, Toggle, Field } from "./ui/Controls";
+import { Metric, wakingFraction } from "./ui/Metric";
 type Icon = React.ComponentProps<typeof SymbolView>["name"];
-const icon = (name: Icon, color = ink, size = 20) =>
+const icon = (name: Icon, color: string, size = 20) =>
   preview ? (
     <Text style={{ color, fontSize: size }}>
       {name === "chevron.right"
@@ -66,7 +62,6 @@ const icon = (name: Icon, color = ink, size = 20) =>
   ) : (
     <SymbolView name={name} tintColor={color} size={size} />
   );
-const round = (x: number) => Math.round(x * 10) / 10;
 const time = (iso: string, zone: string) =>
   new Date(iso).toLocaleTimeString("en-US", {
     hour: "numeric",
@@ -79,173 +74,20 @@ const errorText = (e: unknown) =>
     : e instanceof Error
       ? e.message
       : "Could not refresh. Try again.";
-function Button({
-  text,
-  press,
-  muted = false,
-  disabled = false,
-}: {
-  text: string;
-  press: () => void;
-  muted?: boolean;
-  disabled?: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      disabled={disabled}
-      onPress={press}
-      style={({ pressed }) => [
-        s.btn,
-        muted && { backgroundColor: "#e6ede6" },
-        (pressed || disabled) && { opacity: 0.55 },
-      ]}
-    >
-      <Text style={[s.bold, { color: muted ? ink : "white" }]}>{text}</Text>
-    </Pressable>
-  );
-}
-function Field({
-  label,
-  value,
-  set,
-  numeric,
-  secure,
-}: {
-  label: string;
-  value: string;
-  set: (x: string) => void;
-  numeric?: boolean;
-  secure?: boolean;
-}) {
-  return (
-    <View style={{ gap: 7, flex: 1 }}>
-      <Text style={s.small}>{label}</Text>
-      <TextInput
-        style={s.input}
-        testID={label}
-        accessibilityLabel={label}
-        value={value}
-        onChangeText={set}
-        keyboardType={numeric ? "decimal-pad" : "default"}
-        secureTextEntry={secure}
-        autoCapitalize={secure ? "none" : "sentences"}
-        autoCorrect={!secure}
-      />
-    </View>
-  );
-}
-function Toggle({
-  text,
-  value,
-  change,
-}: {
-  text: string;
-  value: boolean;
-  change: (v: boolean) => void;
-}) {
-  return (
-    <View style={s.row}>
-      <Text style={[s.bold, { flex: 1 }]}>{text}</Text>
-      <Switch
-        value={value}
-        onValueChange={change}
-        trackColor={{ true: green }}
-      />
-    </View>
-  );
-}
-function wakingFraction(zone: string, wake = "07:00", sleep = "23:00") {
-  const time = new Intl.DateTimeFormat("en-GB", {
-    hourCycle: "h23",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: zone,
-  }).format(new Date());
-  const minutes = (v: string) =>
-    Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
-  return Math.max(
-    0,
-    Math.min(
-      1,
-      (minutes(time) - minutes(wake)) / (minutes(sleep) - minutes(wake)),
-    ),
-  );
-}
-function Metric({
-  marker,
-  value,
-  goal,
-  protein = false,
-}: {
-  value: number;
-  goal: number;
-  protein?: boolean;
-  marker: number;
-}) {
-  const color = protein ? mint : amber,
-    unit = protein ? "g" : "kcal",
-    diff = round(goal - value);
-  return (
-    <View style={{ gap: 9 }}>
-      <View style={s.row}>
-        <Text style={[s.bold, { color: "white" }]}>
-          {protein ? "Protein" : "Calories"}
-        </Text>
-        <Text style={[s.small, { color: "#d5e5dc" }]}>
-          {value} / {goal} {unit}
-        </Text>
-      </View>
-      <View style={s.track}>
-        <View
-          style={{
-            backgroundColor: color,
-            height: 9,
-            borderRadius: 6,
-            width: (Math.min(100, (value / goal) * 100) + "%") as `${number}%`,
-          }}
-        />
-        <View
-          style={{
-            position: "absolute",
-            height: 17,
-            width: 3,
-            top: -4,
-            borderRadius: 2,
-            backgroundColor: "white",
-            left: (marker * 100 + "%") as `${number}%`,
-            marginLeft: -1.5,
-          }}
-        />
-      </View>
-      <Text style={[s.small, { color: "#d5e5dc" }]}>
-        {protein ? "At this intake" : "By now"} ·{" "}
-        {protein ? round(goal * marker) : Math.round(goal * marker)} {unit}
-        {protein && round(goal * marker - value) > 0
-          ? " · " + round(goal * marker - value) + " g behind"
-          : ""}
-      </Text>
-      <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
-        <Text style={[s.h, { fontSize: protein ? 27 : 43, color }]}>
-          {Math.abs(diff).toLocaleString("en-US")}
-        </Text>
-        <Text style={[s.bold, { color }]}>
-          {unit} {diff < 0 ? "over" : "left"}
-        </Text>
-      </View>
-    </View>
-  );
-}
 type Panel =
   "diagnostics" | "add" | "settings" | "chat" | "library" | "template" | null;
 export default function App() {
   return (
     <SafeAreaProvider>
-      <Dashboard />
+      <ThemeProvider>
+        <Dashboard />
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }
 function Dashboard() {
+  const { s, ink, dim, green, card, soft, dark, amber, mint, stack } =
+    useTheme();
   const [loaded, fontError] = useFonts({
     Manrope_500Medium,
     Manrope_700Bold,
@@ -260,8 +102,7 @@ function Dashboard() {
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
   const [events, setEvents] = useState<EventRow[]>([]);
-  const [issues, setIssues] = useState(false);
-  const [source, setSource] = useState("All");
+
   function inspect() {
     setPanel("diagnostics");
     void run(async () => {
@@ -373,7 +214,13 @@ function Dashboard() {
     }
     if (exp) {
       try {
-        await sync(k);
+        const pending = await sync(k);
+        if (pending) {
+          failure("health", "export");
+          setNotice(
+            `Diary saved. Apple Health has ${pending} pending ${pending === 1 ? "change" : "changes"}. Retrying on refresh.`,
+          );
+        }
       } catch {
         failure("health", "export");
         setNotice("Diary saved. Apple Health sync will retry on refresh.");
@@ -394,7 +241,7 @@ function Dashboard() {
         setKey(k);
         setActivity(r === "1");
         setWrite(w === "1");
-        if (c) setData(JSON.parse(c));
+        setData(cachedToday(c));
         await refresh(k, "today", undefined, r === "1", w === "1");
       }
     }).finally(() => setReady(true));
@@ -412,6 +259,8 @@ function Dashboard() {
         setData(null);
         setActive(null);
         setMessages([]);
+        setMessage("");
+        setPhoto(undefined);
         setProposal(undefined);
         setPanel(null);
       }
@@ -454,6 +303,10 @@ function Dashboard() {
   const valid =
     !!cal.trim() &&
     !!pro.trim() &&
+    /^\d+$/.test(cal.trim()) &&
+    /^\d+(?:[.,]\d)?$/.test(pro.trim()) &&
+    Number(cal) <= 50000 &&
+    nutrients().protein <= 5000 &&
     Number.isInteger(Number(cal)) &&
     Number(cal) >= 0 &&
     nutrients().protein >= 0;
@@ -473,14 +326,13 @@ function Dashboard() {
         });
         return;
       }
-      if (favorite.trim())
-        await api(key, "save_meal", { name: favorite.trim(), ...food });
+      const entry = { ...food, favorite: favorite.trim() || undefined };
       await refresh(
         key,
         edit ? "update_meal" : "log_meal",
         edit
-          ? { id: edit.id, revision: edit.revision, ...food }
-          : { id: requestId.current, ...food },
+          ? { id: edit.id, revision: edit.revision, ...entry }
+          : { id: requestId.current, ...entry },
       );
       setProposal(undefined);
     });
@@ -532,7 +384,7 @@ function Dashboard() {
       </Text>
     ) : null;
   const fields = (
-    <View style={s.row}>
+    <View style={s.group}>
       <Field label="Calories · kcal" numeric value={cal} set={setCal} />
       <Field label="Protein · g" numeric value={pro} set={setPro} />
     </View>
@@ -541,12 +393,12 @@ function Dashboard() {
     return <ActivityIndicator style={s.screen} color={green} />;
   if (!key)
     return (
-      <SafeAreaView style={s.screen}>
+      <SafeAreaView testID="today-screen" style={s.screen}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[s.page, { paddingTop: 80 }]}
         >
-          {icon("sun.max.fill", green, 48)}
+          {icon(dark ? "moon.fill" : "sun.max.fill", dark ? mint : green, 48)}
           <Text style={s.h}>{preview ? "Today · Demo" : "Today"}</Text>
           <Text style={s.body}>
             Your calories and protein, one day at a time.
@@ -568,11 +420,11 @@ function Dashboard() {
       </SafeAreaView>
     );
   return (
-    <SafeAreaView style={s.screen}>
-      <StatusBar barStyle="dark-content" />
+    <SafeAreaView testID="today-screen" style={s.screen}>
       <ScrollView
         refreshControl={
           <RefreshControl
+            tintColor={ink}
             refreshing={busy && !panel}
             onRefresh={() => run(() => refresh(key))}
           />
@@ -580,7 +432,7 @@ function Dashboard() {
         contentContainerStyle={s.page}
       >
         <View style={s.row}>
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={s.small}>
               {new Date().toLocaleDateString("en-US", {
                 weekday: "long",
@@ -596,13 +448,13 @@ function Dashboard() {
             style={s.circle}
             onPress={settings}
           >
-            {icon("slider.horizontal.3")}
+            {icon("slider.horizontal.3", ink)}
           </Pressable>
         </View>
         {!panel && warning}
         {current?.goals ? (
           <LinearGradient
-            colors={["#174c3f", "#10372f"]}
+            colors={card}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={s.card}
@@ -630,9 +482,9 @@ function Dashboard() {
           <Button text="Refresh today" press={() => run(() => refresh(key))} />
         )}
         {activity && (
-          <View style={[s.row, s.box]}>
-            {icon("flame.fill", "#bc622c")}
-            <Text style={[s.bold, { flex: 1 }]}>Active energy</Text>
+          <View style={[s.group, s.box]}>
+            {icon("flame.fill", dark ? amber : "#bc622c")}
+            <Text style={[s.bold, s.fill]}>Active energy</Text>
             <Text style={s.body}>
               {current && active != null
                 ? Math.round(active) + " kcal"
@@ -681,29 +533,34 @@ function Dashboard() {
                 key={m.id}
                 testID={"meal-" + m.description}
                 onPress={() => open(m, m)}
-                style={[s.row, i > 0 && s.line]}
+                style={[s.group, i > 0 && s.line]}
               >
-                <View style={{ flex: 1, gap: 4 }}>
+                <View style={[s.fill, { gap: 4 }]}>
                   <Text style={s.bold}>{m.description}</Text>
                   <Text style={s.small}>
                     {time(m.eaten, current.zone)} · {m.serving}
                   </Text>
                 </View>
-                <View style={{ alignItems: "flex-end", gap: 4 }}>
+                <View
+                  style={{
+                    alignItems: stack ? "flex-start" : "flex-end",
+                    gap: 4,
+                  }}
+                >
                   <Text style={s.bold}>
                     {m.estimated ? "≈ " : ""}
                     {m.calories} kcal
                   </Text>
                   <Text style={s.small}>{m.protein} g protein</Text>
                 </View>
-                {icon("chevron.right", dim, 13)}
+                {!stack && icon("chevron.right", dim, 13)}
               </Pressable>
             ))}
           </View>
         )}
       </ScrollView>
-      <View style={[s.row, { paddingHorizontal: 20, paddingVertical: 10 }]}>
-        <View style={{ flex: 1 }}>
+      <View style={[s.group, { paddingHorizontal: 20, paddingVertical: 10 }]}>
+        <View style={s.fill}>
           <Button text="＋  Quick add" press={() => open()} />
         </View>
         {current?.chatEnabled && (
@@ -713,6 +570,9 @@ function Dashboard() {
       <Modal
         visible={!!panel}
         presentationStyle="pageSheet"
+        onDismiss={() =>
+          StatusBar.setBarStyle(dark ? "light-content" : "dark-content")
+        }
         animationType={preview ? "none" : "slide"}
         onRequestClose={() => setPanel(null)}
       >
@@ -722,7 +582,7 @@ function Dashboard() {
             keyboardShouldPersistTaps="handled"
           >
             <View style={s.row}>
-              <Text style={s.section}>
+              <Text style={[s.section, { flex: 1 }]}>
                 {panel === "diagnostics"
                   ? "Diagnostics"
                   : panel === "add"
@@ -749,75 +609,12 @@ function Dashboard() {
                 style={s.circle}
                 onPress={() => setPanel(null)}
               >
-                {icon("xmark")}
+                {icon("xmark", ink)}
               </Pressable>
             </View>
             {warning}
             {panel === "diagnostics" && (
-              <>
-                <Text style={s.small}>
-                  Latest 100 events · up to 7 days. No food, prompts or
-                  nutrition values.
-                </Text>
-                <ScrollView
-                  horizontal
-                  contentContainerStyle={{ gap: 8 }}
-                  showsHorizontalScrollIndicator={false}
-                >
-                  {["All", ...new Set(events.map((e) => e.source))].map((t) => (
-                    <Button
-                      key={t}
-                      text={t}
-                      muted={source !== t}
-                      press={() => setSource(t)}
-                    />
-                  ))}
-                </ScrollView>
-                <Toggle text="Issues only" value={issues} change={setIssues} />
-                <Button
-                  text="Refresh diagnostics"
-                  muted
-                  disabled={busy}
-                  press={inspect}
-                />
-                {!busy &&
-                  !events.some(
-                    (e) =>
-                      (source === "All" || source === e.source) &&
-                      (!issues || e.status >= 400 || e.status === 204),
-                  ) && <Text style={s.body}>No matching events.</Text>}
-                {events
-                  .filter(
-                    (e) =>
-                      (source === "All" || source === e.source) &&
-                      (!issues || e.status >= 400 || e.status === 204),
-                  )
-                  .map((e, i) => (
-                    <View style={[s.box, { gap: 6 }]} key={e.id + i}>
-                      <View style={s.row}>
-                        <Text style={[s.bold, { flex: 1 }]}>
-                          {e.source} · {e.operation}
-                        </Text>
-                        <Text
-                          style={[
-                            s.bold,
-                            { color: e.status >= 400 ? "#9a451d" : green },
-                          ]}
-                        >
-                          {e.status === 304
-                            ? "Cached"
-                            : e.status === 204
-                              ? "Unavailable"
-                              : e.status}
-                        </Text>
-                      </View>
-                      <Text style={s.small} selectable>
-                        {new Date(e.at).toLocaleString()} · {e.duration} ms ·{" "}
-                        {e.id.slice(0, 8)}
-                      </Text>
-                    </View>
-                  ))}
-              </>
+              <Diagnostics events={events} busy={busy} inspect={inspect} />
             )}
             {panel === "library" &&
               (tab === "Ideas" ? (
@@ -984,6 +781,11 @@ function Dashboard() {
                   value={favorite}
                   set={setFavorite}
                 />
+                {!!favorite.trim() && (
+                  <Text style={s.small}>
+                    Use a new name. Edit existing favorites in Regulars.
+                  </Text>
+                )}
                 <Button
                   text={edit ? "Save changes" : "Log meal"}
                   disabled={busy || !valid || !desc.trim() || !portion.trim()}
@@ -1027,7 +829,7 @@ function Dashboard() {
                 <Text style={s.bold}>Fixed daily goals</Text>
                 {fields}
                 <Text style={s.bold}>Waking hours</Text>
-                <View style={s.row}>
+                <View style={s.group}>
                   <Field label="Wake · 24h" value={wake} set={setWake} />
                   <Field label="Bedtime · 24h" value={sleep} set={setSleep} />
                 </View>
@@ -1057,6 +859,7 @@ function Dashboard() {
                     )
                   }
                 />
+                <ThemePicker />
                 <Button muted text="Diagnostics" press={inspect} />
                 {!preview && (
                   <>
@@ -1097,7 +900,7 @@ function Dashboard() {
                           setProposal(undefined);
                           setNotice("");
                           setEvents([]);
-                          setSource("All");
+
                           setPanel(null);
                         })
                       }
@@ -1119,7 +922,7 @@ function Dashboard() {
                     style={[
                       s.body,
                       s.box,
-                      m.role === "user" && { backgroundColor: "#d9eee1" },
+                      m.role === "user" && { backgroundColor: soft },
                     ]}
                   >
                     {m.content}
@@ -1178,66 +981,3 @@ function Dashboard() {
     </SafeAreaView>
   );
 }
-const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: paper },
-  page: { padding: 20, gap: 18, paddingBottom: 40 },
-  h: {
-    fontFamily: "Manrope_800ExtraBold",
-    fontSize: 38,
-    letterSpacing: -1.5,
-    color: ink,
-  },
-  section: {
-    fontFamily: "Manrope_800ExtraBold",
-    color: ink,
-    fontSize: 23,
-    letterSpacing: -0.7,
-  },
-  bold: { fontFamily: "Manrope_700Bold", fontSize: 16, color: ink },
-  body: {
-    fontFamily: "Manrope_500Medium",
-    fontSize: 16,
-    color: ink,
-    lineHeight: 24,
-  },
-  small: { fontFamily: "Manrope_500Medium", fontSize: 13, color: dim },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  circle: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#e6ece4",
-  },
-  card: { borderRadius: 28, padding: 23, gap: 18 },
-  track: { borderRadius: 6, height: 9, backgroundColor: "#ffffff25" },
-  box: { backgroundColor: "white", padding: 17, borderRadius: 20, gap: 15 },
-  line: { borderTopWidth: 1, borderColor: "#e9ede8", paddingTop: 15 },
-  btn: {
-    backgroundColor: green,
-    padding: 16,
-    borderRadius: 18,
-    alignItems: "center",
-  },
-  input: {
-    backgroundColor: "white",
-    borderRadius: 14,
-    fontSize: 17,
-    padding: 16,
-    color: ink,
-    borderWidth: 1,
-    borderColor: "#dce4de",
-  },
-  warn: {
-    color: "#8e431c",
-    backgroundColor: "#fff0dd",
-    padding: 12,
-    borderRadius: 14,
-  },
-});

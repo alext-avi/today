@@ -38,6 +38,9 @@ struct Provider: TimelineProvider {
   }
 }
 struct TodayView: View {
+  @AppStorage("appearance", store: UserDefaults(suiteName: group)) private var appearance = "Coast"
+  @Environment(\.colorScheme) private var scheme
+  private var palette: TodayPalette { TodayPalette(name: appearance, systemDark: scheme == .dark) }
   let entry: Entry
   @Environment(\.widgetFamily) var family
   func metric(_ value: Double, _ goal: Double, _ label: String, _ tint: Color, _ marker: Double)
@@ -49,7 +52,7 @@ struct TodayView: View {
       ).minimumScaleFactor(0.65).lineLimit(1)
       PaceBar(fraction: value / goal, marker: marker, tint: tint)
       if family == .systemMedium {
-        Text("\(Int(value)) of \(Int(goal))").font(.caption).foregroundStyle(.secondary)
+        Text("\(Int(value)) of \(Int(goal))").font(.caption).foregroundStyle(.white.opacity(0.76))
       }
     }
   }
@@ -57,15 +60,18 @@ struct TodayView: View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(spacing: 2) {
         HStack(spacing: 4) {
-          Image(systemName: "sun.max.fill")
-          Text("Today")
+          Image(systemName: palette.night ? "moon.fill" : "sun.max.fill").foregroundStyle(palette.protein)
+          ViewThatFits(in: .horizontal) {
+            Text("Today").fixedSize()
+            Color.clear.frame(width: 0, height: 0)
+          }
         }.font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.75)
         Spacer(minLength: 2)
         if let iso = entry.summary?.asOf,
           let time = try? Date(
             iso, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
         {
-          Text(time, style: .time).font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
+          Text(time, style: .time).font(.caption2).lineLimit(1).layoutPriority(1)
         }
       }
       if let s = entry.summary, s.day.isEmpty || s.valid(entry.date), let g = s.goals {
@@ -75,14 +81,14 @@ struct TodayView: View {
         layout {
           metric(
             Double(s.calories), Double(g.calories), "kcal",
-            Color(red: 0.94, green: 0.68, blue: 0.32), s.elapsed(entry.date))
-          metric(s.protein, g.protein, "g protein", .mint, s.proteinFraction)
+            palette.calories, s.elapsed(entry.date))
+          metric(s.protein, g.protein, "g protein", palette.protein, s.proteinFraction)
         }
       } else {
         Text("Open Today to refresh your goals.").font(.subheadline)
       }
     }.foregroundStyle(.white).privacySensitive().containerBackground(
-      Color(red: 0.06, green: 0.23, blue: 0.20), for: .widget)
+      palette.background, for: .widget)
   }
 }
 @main struct TodayWidget: Widget {

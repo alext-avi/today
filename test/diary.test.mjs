@@ -154,3 +154,64 @@ test("waking time and calorie share are independent, capped and persist", async 
     proteinGap: 0,
   });
 });
+test("retry after deleting a regular resolves the original, not the template", async () => {
+  const d = diary(database(), zone, now);
+  const log = { id: entry.id, name: "Breakfast" };
+  await d.apply("save_meal", { ...food, name: log.name });
+  await d.apply("log_saved", log);
+  await d.apply("remove_saved", { name: log.name });
+  assert.equal((await d.apply("log_saved", log)).calories, 160);
+  await assert.rejects(d.apply("log_saved", { ...log, id: "another-entry" }));
+  await d.apply("remove_meal", { id: log.id, revision: 1 });
+  await assert.rejects(d.apply("log_saved", log));
+});
+test("Health export catches up once per changed meal over multiple pages", async () => {
+  const db = database(),
+    d = diary(db, zone, now);
+  for (let i = 0; i < 102; i++)
+    await d.apply("log_meal", { ...entry, id: "portion-" + i });
+  await d.apply("update_meal", {
+    ...entry,
+    id: "portion-0",
+    revision: 1,
+    protein: 50,
+  });
+  await d.apply("remove_meal", { id: "portion-1", revision: 1 });
+  const page = await d.changes(0);
+  const next = await d.changes(page.at(-1).seq);
+  const all = page.concat(next);
+  assert.equal(page.length, 100);
+  assert.equal(all.length, 102);
+  assert.equal(new Set(all.map((r) => r.id)).size, 102);
+  assert.equal(all.at(-1).deleted, 1);
+  assert.equal(all.at(-2).protein, 50);
+  assert.deepEqual(await d.changes(all.at(-1).seq), []);
+});
+
+test("a new favorite commits with a meal, never on stale edits, duplicates or retries", async () => {
+  const a = diary(database(), zone, now);
+  const first = { ...entry, favorite: "Morning" };
+  await a.apply("log_meal", first);
+  await a.apply("save_meal", { ...food, name: "Morning", calories: 800 });
+  assert.equal((await a.apply("log_meal", first)).saved[0].calories, 800);
+  await assert.rejects(
+    a.apply("log_meal", { ...first, id: "other-entry", favorite: "morning" }),
+  );
+  assert.equal((await a.today()).entries.length, 1);
+  await a.apply("update_meal", { ...entry, revision: 1, calories: 200 });
+  await assert.rejects(
+    a.apply("update_meal", { ...entry, revision: 1, favorite: "Stale" }),
+  );
+  await assert.rejects(a.apply("update_meal", { ...first, revision: 2 }));
+  const d = await a.today();
+  assert.equal(d.entries[0].calories, 200);
+  assert.equal(d.saved.length, 1);
+  assert.equal(d.saved[0].calories, 800);
+  const updated = await a.apply("update_meal", {
+    ...entry,
+    revision: 2,
+    favorite: "Lunch",
+  });
+  assert.equal(updated.saved.length, 2);
+  assert.equal(updated.entries[0].revision, 3);
+});
