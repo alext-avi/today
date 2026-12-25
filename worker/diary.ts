@@ -277,7 +277,16 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
                 args.name,
               ).first<string>("food")
             : null;
-        if ("name" in args && !saved) throw new Conflict("Unknown saved meal");
+        if ("name" in args && !saved) {
+          // A lost acknowledgement can outlive the template. Never recreate a removed entry.
+          const prior = await sql(
+            "SELECT original FROM meals WHERE id=? AND day=? AND deleted=0",
+            args.id,
+            day,
+          ).first("original");
+          if (prior === original) break;
+          throw new Conflict("Unknown saved meal");
+        }
         const f = "name" in args ? food.parse(JSON.parse(saved!)) : args;
         const eaten =
           "eaten" in args && args.eaten ? new Date(args.eaten) : now;
@@ -350,9 +359,11 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
     changes: async (after: number) =>
       (
         await sql(
-          "SELECT seq," +
+          // Each event references current values. Paginate by the last change per meal
+          // so intermediate revisions don't export the same sample repeatedly.
+          "WITH latest AS (SELECT meal,MAX(seq) AS seq FROM changes WHERE seq>? GROUP BY meal ORDER BY seq LIMIT 100) SELECT latest.seq," +
             fields +
-            ",deleted FROM changes JOIN meals ON changes.meal=meals.id WHERE seq>? ORDER BY seq LIMIT 100",
+            ",deleted FROM latest JOIN meals ON latest.meal=meals.id ORDER BY latest.seq",
           after,
         ).all()
       ).results,

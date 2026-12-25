@@ -84,6 +84,15 @@ public final class TodayModule: Module {
         }
       }
     }
+    AsyncFunction("setTheme") { (name: String) in
+      guard ["Forest", "Coast", "Midnight"].contains(name),
+        let defaults = UserDefaults(suiteName: group), defaults.string(forKey: "appearance") != name
+      else { return }
+      defaults.set(name, forKey: "appearance")
+      WidgetCenter.shared.reloadAllTimelines()
+      WatchLink.shared.publish()
+    }
+
     AsyncFunction("snapshot") { (json: String, endpoint: String, token: String) throws in
       guard let defaults = UserDefaults(suiteName: group) else { throw TodayError.unavailable }
       let query: [String: Any] = [

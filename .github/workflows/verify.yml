@@ -16,6 +16,17 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm run check && npm test
+      - name: Exercise OAuth, MCP and diagnostics on local D1
+        run: |
+          set -euo pipefail
+          umask 077
+          echo "OWNER_KEY=$(openssl rand -hex 32)" > .dev.vars
+          npx wrangler d1 migrations apply DB --local
+          ./node_modules/.bin/wrangler dev --local --port 8787 > "$RUNNER_TEMP/worker.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; rm -f .dev.vars' EXIT
+          curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://localhost:8787/health
+          TEST_ORIGIN=http://localhost:8787 node --env-file=.dev.vars test/integration.mjs
       - run: npx wrangler deploy --dry-run
   browser:
     runs-on: ubuntu-latest

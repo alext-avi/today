@@ -78,6 +78,7 @@ export function flush(key: string) {
   return uploading;
 }
 export const native = requireOptionalNativeModule<{
+  setTheme: (name: string) => Promise<void>;
   outcomes: () => Promise<Outcome[]>;
   acknowledge: (through: number) => Promise<void>;
   authorize: (write: boolean) => Promise<void>;
@@ -157,6 +158,39 @@ export async function api<T = Today>(
     throw e;
   } finally {
     clearTimeout(timeout);
+  }
+}
+// Treat an interrupted or older cache write as a miss. Always try the live diary.
+export function cachedToday(raw: string | null): Today | null {
+  if (!raw) return null;
+  try {
+    const d = JSON.parse(raw);
+    if (
+      !d ||
+      typeof d.zone !== "string" ||
+      d.day !== day(d.zone) ||
+      !Number.isFinite(d.calories) ||
+      !Number.isFinite(d.protein) ||
+      (d.goals && !(d.goals.calories > 0 && d.goals.protein > 0))
+    )
+      return null;
+    if (![d.entries, d.saved, d.frequent].every(Array.isArray)) return null;
+    if (
+      d.entries.some((e: Entry) => !e || !Number.isFinite(Date.parse(e.eaten)))
+    )
+      return null;
+    if (
+      d.suggestions?.some(
+        (idea: { names: string[] }) =>
+          !idea.names.every((n) =>
+            d.pantry?.some((f: { name: string }) => f.name === n),
+          ),
+      )
+    )
+      return null;
+    return d;
+  } catch {
+    return null;
   }
 }
 export async function cache(d: Today, key: string) {

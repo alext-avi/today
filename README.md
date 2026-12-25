@@ -32,6 +32,10 @@ Pantry tracks portions you keep on hand. Use save_pantry to add or replace an it
 
 The read-only suggest_pantry tool ranks single portions and pairs by remaining protein covered per calorie, applying optional maxCalories and minProtein filters. It returns up to five ideas. Once the protein goal is met it favors single portions. Without goals it uses only explicit limits. In the app, choose I’m hungry and review a portion before logging. The widget and HealthKit export exclude unlogged ideas.
 
+## Appearance
+
+Choose Forest, Coast or Midnight in Settings → Appearance. The device remembers the selection immediately. The iPhone shares the palette name with its widgets and paired Watch. The watch face may apply its own tint. Appearance changes do not edit your diary, goals or Health data.
+
 ## Pace, Apple Watch and Siri
 
 Under Settings, set wake time and bedtime in 24-hour HH:MM format on the same calendar day, in the diary time zone. The default is 07:00 to 23:00. The white calorie marker moves linearly from wake time to bedtime. The protein marker tracks the fraction of daily calories eaten, capped at the protein goal. For example, 1,000 of 2,000 kcal puts the marker at 75 g of a 150 g goal, independent of the clock. Activity never shifts the markers. These are visual reference points. The MCP get_today result includes pace and the grams behind protein pace. To change hours through set_goals send both wake and sleep with the goals. Omitting both preserves existing hours.

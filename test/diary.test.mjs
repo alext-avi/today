@@ -154,3 +154,36 @@ test("waking time and calorie share are independent, capped and persist", async 
     proteinGap: 0,
   });
 });
+test("retry after deleting a regular resolves the original, not the template", async () => {
+  const d = diary(database(), zone, now);
+  const log = { id: entry.id, name: "Breakfast" };
+  await d.apply("save_meal", { ...food, name: log.name });
+  await d.apply("log_saved", log);
+  await d.apply("remove_saved", { name: log.name });
+  assert.equal((await d.apply("log_saved", log)).calories, 160);
+  await assert.rejects(d.apply("log_saved", { ...log, id: "another-entry" }));
+  await d.apply("remove_meal", { id: log.id, revision: 1 });
+  await assert.rejects(d.apply("log_saved", log));
+});
+test("Health export catches up once per changed meal over multiple pages", async () => {
+  const db = database(),
+    d = diary(db, zone, now);
+  for (let i = 0; i < 102; i++)
+    await d.apply("log_meal", { ...entry, id: "portion-" + i });
+  await d.apply("update_meal", {
+    ...entry,
+    id: "portion-0",
+    revision: 1,
+    protein: 50,
+  });
+  await d.apply("remove_meal", { id: "portion-1", revision: 1 });
+  const page = await d.changes(0);
+  const next = await d.changes(page.at(-1).seq);
+  const all = page.concat(next);
+  assert.equal(page.length, 100);
+  assert.equal(all.length, 102);
+  assert.equal(new Set(all.map((r) => r.id)).size, 102);
+  assert.equal(all.at(-1).deleted, 1);
+  assert.equal(all.at(-2).protein, 50);
+  assert.deepEqual(await d.changes(all.at(-1).seq), []);
+});

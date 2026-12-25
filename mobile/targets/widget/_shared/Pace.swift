@@ -105,3 +105,29 @@ func noteOutcome(_ source: String, _ operation: String, _ status: Int) {
   UserDefaults(suiteName: group)?.set(
     event, forKey: "diag." + source + "." + operation + "." + String(status))
 }
+
+// The phone sends a preference name, never a server-supplied color.
+struct TodayPalette {
+  let name: String
+  var background: Color {
+    switch name {
+    case "Coast": return Color(red: 0.04, green: 0.2, blue: 0.35)
+    case "Midnight": return Color(red: 0.14, green: 0.12, blue: 0.26)
+    default: return Color(red: 0.06, green: 0.23, blue: 0.20)
+    }
+  }
+  var calories: Color {
+    switch name {
+    case "Coast": return Color(red: 1, green: 0.82, blue: 0.51)
+    case "Midnight": return Color(red: 1, green: 0.71, blue: 0.53)
+    default: return Color(red: 1, green: 0.74, blue: 0.40)
+    }
+  }
+  var protein: Color {
+    switch name {
+    case "Coast": return Color(red: 0.47, green: 0.9, blue: 1)
+    case "Midnight": return Color(red: 0.71, green: 0.67, blue: 1)
+    default: return Color(red: 0.55, green: 0.9, blue: 0.74)
+    }
+  }
+}

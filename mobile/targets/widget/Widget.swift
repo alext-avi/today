@@ -38,6 +38,8 @@ struct Provider: TimelineProvider {
   }
 }
 struct TodayView: View {
+  @AppStorage("appearance", store: UserDefaults(suiteName: group)) private var appearance = "Forest"
+  private var palette: TodayPalette { TodayPalette(name: appearance) }
   let entry: Entry
   @Environment(\.widgetFamily) var family
   func metric(_ value: Double, _ goal: Double, _ label: String, _ tint: Color, _ marker: Double)
@@ -75,14 +77,14 @@ struct TodayView: View {
         layout {
           metric(
             Double(s.calories), Double(g.calories), "kcal",
-            Color(red: 0.94, green: 0.68, blue: 0.32), s.elapsed(entry.date))
-          metric(s.protein, g.protein, "g protein", .mint, s.proteinFraction)
+            palette.calories, s.elapsed(entry.date))
+          metric(s.protein, g.protein, "g protein", palette.protein, s.proteinFraction)
         }
       } else {
         Text("Open Today to refresh your goals.").font(.subheadline)
       }
     }.foregroundStyle(.white).privacySensitive().containerBackground(
-      Color(red: 0.06, green: 0.23, blue: 0.20), for: .widget)
+      palette.background, for: .widget)
   }
 }
 @main struct TodayWidget: Widget {

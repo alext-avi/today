@@ -25,6 +25,7 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
     guard let json = context["today"] as? String else { return }
     DispatchQueue.main.async {
       let defaults = UserDefaults(suiteName: group)
+      if let theme = context["appearance"] as? String { defaults?.set(theme, forKey: "appearance") }
       defaults?.set(json, forKey: "today")
       self.summary = SummaryStore().cached()
       if !json.isEmpty { noteOutcome("watch", "sync", self.summary == nil ? 503 : 200) }
@@ -60,6 +61,8 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
   }
 }
 @main struct TodayWatch: App {
+  @AppStorage("appearance", store: UserDefaults(suiteName: group)) private var appearance = "Forest"
+  private var palette: TodayPalette { TodayPalette(name: appearance) }
   @StateObject var link = Link()
   @Environment(\.scenePhase) var phase
   var body: some Scene {
@@ -67,12 +70,12 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
       TimelineView(.everyMinute) { ctx in
         ScrollView {
           VStack(alignment: .leading, spacing: 10) {
-            Text("Today").font(.headline).foregroundStyle(.mint)
+            Text("Today").font(.headline).foregroundStyle(palette.protein)
             if let s = link.summary, s.valid(ctx.date), let g = s.goals {
               let pace = s.elapsed(ctx.date)
               let ratio = s.proteinFraction
-              metric(Double(s.calories), Double(g.calories), "kcal", pace, .orange)
-              metric(s.protein, g.protein, "g protein", ratio, .mint)
+              metric(Double(s.calories), Double(g.calories), "kcal", pace, palette.calories)
+              metric(s.protein, g.protein, "g protein", ratio, palette.protein)
               if let t = try? Date(
                 s.asOf, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
               {

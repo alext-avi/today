@@ -5,7 +5,12 @@ import WatchConnectivity
 final class WatchLink: NSObject, WCSessionDelegate {
   static let shared = WatchLink()
   private let defaults = UserDefaults(suiteName: "group.com.alexanderjthomas.today")
-  private var context: [String: Any] { ["today": defaults?.string(forKey: "today") ?? ""] }
+  private var context: [String: Any] {
+    [
+      "today": defaults?.string(forKey: "today") ?? "",
+      "appearance": defaults?.string(forKey: "appearance") ?? "Forest",
+    ]
+  }
   func publish() {
     guard WCSession.isSupported() else { return }
     let session = WCSession.default
