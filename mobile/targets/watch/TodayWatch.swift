@@ -98,10 +98,10 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
     VStack(alignment: .leading, spacing: 6) {
       Text("\(Int(abs(goal-value).rounded())) \(label) \(value>goal ? "over":"left")").font(
         .headline
-      ).lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(tint)
+      ).fixedSize(horizontal: false, vertical: true).foregroundStyle(tint)
       PaceBar(fraction: value / goal, marker: pace, tint: tint)
       Text("\(Int(value.rounded())) of \(Int(goal.rounded())) · pace \(Int((pace*goal).rounded()))")
-        .font(.caption2).foregroundStyle(.white.opacity(0.76)).minimumScaleFactor(0.7).lineLimit(1)
+        .font(.caption2).foregroundStyle(.white.opacity(0.76)).fixedSize(horizontal: false, vertical: true)
     }
   }
 }

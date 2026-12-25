@@ -61,14 +61,17 @@ struct TodayView: View {
       HStack(spacing: 2) {
         HStack(spacing: 4) {
           Image(systemName: palette.night ? "moon.fill" : "sun.max.fill").foregroundStyle(palette.protein)
-          Text("Today")
+          ViewThatFits(in: .horizontal) {
+            Text("Today").fixedSize()
+            Color.clear.frame(width: 0, height: 0)
+          }
         }.font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.75)
         Spacer(minLength: 2)
         if let iso = entry.summary?.asOf,
           let time = try? Date(
             iso, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
         {
-          Text(time, style: .time).font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
+          Text(time, style: .time).font(.caption2).lineLimit(1).layoutPriority(1)
         }
       }
       if let s = entry.summary, s.day.isEmpty || s.valid(entry.date), let g = s.goals {

@@ -6,91 +6,12 @@ import {
   View,
   StatusBar,
   useColorScheme,
+  useWindowDimensions,
 } from "react-native";
 import Storage from "@react-native-async-storage/async-storage";
 import { native, failure } from "../diary";
 
-const light = {
-  Forest: {
-    green: "#143f35",
-    ink: "#183e35",
-    dim: "#52685f",
-    amber: "#ffbd65",
-    mint: "#8be6bd",
-    paper: "#f6f6ef",
-    surface: "#ffffff",
-    soft: "#e6ede6",
-    border: "#dce4de",
-    card: ["#174c3f", "#10372f"],
-    warning: "#8e431c",
-    warnBg: "#fff0dd",
-  },
-  Coast: {
-    green: "#13567a",
-    ink: "#14354e",
-    dim: "#4b6476",
-    amber: "#ffd081",
-    mint: "#79e5ff",
-    paper: "#eef6fb",
-    surface: "#ffffff",
-    soft: "#dcecf7",
-    border: "#c5dae8",
-    card: ["#125779", "#0a3359"],
-    warning: "#884217",
-    warnBg: "#fff0dd",
-  },
-  Midnight: {
-    green: "#6750b7",
-    ink: "#302650",
-    dim: "#605574",
-    amber: "#ffb486",
-    mint: "#b5acff",
-    paper: "#f6f3ff",
-    surface: "#ffffff",
-    soft: "#ede8fc",
-    border: "#d7cfee",
-    card: ["#34295b", "#241e43"],
-    warning: "#884217",
-    warnBg: "#fff0dd",
-  },
-} as const;
-export type ThemeName = keyof typeof light;
-const black = { paper: "#000000", warning: "#ffca9c", warnBg: "#42261b" };
-const night = {
-  Forest: {
-    ...light.Forest,
-    ...black,
-    green: "#17634f",
-    ink: "#e4faf1",
-    dim: "#a6c6b9",
-    surface: "#0d1915",
-    soft: "#1b3129",
-    border: "#365449",
-    card: ["#11382d", "#071712"],
-  },
-  Coast: {
-    ...light.Coast,
-    ...black,
-    green: "#095fab",
-    ink: "#eaf5ff",
-    dim: "#abc2d8",
-    mint: "#59bdff",
-    surface: "#0c141e",
-    soft: "#142a40",
-    border: "#354e66",
-    card: ["#0c3157", "#05111e"],
-  },
-  Midnight: {
-    ...light.Midnight,
-    ...black,
-    ink: "#f2efff",
-    dim: "#c3bbd9",
-    surface: "#171425",
-    soft: "#302a45",
-    border: "#494263",
-    card: ["#302654", "#100d20"],
-  },
-} as const;
+import { light, night, type ThemeName } from "./palettes";
 type Palette = (typeof light | typeof night)[ThemeName];
 const names = Object.keys(light) as ThemeName[];
 const Theme = createContext<{
@@ -126,8 +47,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 export function useTheme() {
   const context = useContext(Theme)!;
   const palette = (context.dark ? night : light)[context.name];
-  const s = React.useMemo(() => createStyles(palette), [palette]);
-  return { ...context, s, ...palette };
+  const { width, fontScale } = useWindowDimensions();
+  const stack = width / fontScale < 330;
+  const s = React.useMemo(() => createStyles(palette, stack), [palette, stack]);
+  return { ...context, stack, s, ...palette };
 }
 export function ThemePicker() {
   const { name, dark, choose, s, ink } = useTheme();
@@ -146,7 +69,7 @@ export function ThemePicker() {
               accessibilityState={{ checked: selected }}
               accessibilityLabel={n}
               onPress={() => choose(n)}
-              style={{ flex: 1, gap: 6 }}
+              style={[s.fill, { gap: 6 }]}
             >
               <View
                 style={{
@@ -193,17 +116,10 @@ export function ThemePicker() {
     </View>
   );
 }
-function createStyles({
-  paper,
-  ink,
-  dim,
-  green,
-  surface,
-  border,
-  soft,
-  warning,
-  warnBg,
-}: Palette) {
+function createStyles(
+  { paper, ink, dim, green, surface, border, soft, warning, warnBg }: Palette,
+  stack: boolean,
+) {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: paper },
     page: { padding: 20, gap: 18, paddingBottom: 40 },
@@ -226,8 +142,18 @@ function createStyles({
       color: ink,
       lineHeight: 24,
     },
-    small: { fontFamily: "Manrope_500Medium", fontSize: 13, color: dim },
+    small: { fontFamily: "Manrope_500Medium", fontSize: 14, color: dim },
+    group: stack
+      ? { gap: 12 }
+      : {
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+        },
+    fill: stack ? { width: "100%" } : { flex: 1 },
     row: {
+      flexWrap: "wrap",
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
@@ -241,11 +167,12 @@ function createStyles({
       justifyContent: "center",
       backgroundColor: soft,
     },
-    card: { borderRadius: 28, padding: 23, gap: 18 },
+    card: { borderRadius: 28, padding: stack ? 14 : 23, gap: 18 },
     track: { borderRadius: 6, height: 9, backgroundColor: "#ffffff25" },
     box: { backgroundColor: surface, padding: 17, borderRadius: 20, gap: 15 },
     line: { borderTopWidth: 1, borderColor: border, paddingTop: 15 },
     btn: {
+      maxWidth: "100%",
       backgroundColor: green,
       padding: 16,
       borderRadius: 18,

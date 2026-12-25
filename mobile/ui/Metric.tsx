@@ -30,13 +30,13 @@ export function Metric({
   protein?: boolean;
   marker: number;
 }) {
-  const { s, amber, mint } = useTheme();
+  const { s, amber, mint, stack } = useTheme();
   const color = protein ? mint : amber,
     unit = protein ? "g" : "kcal",
     diff = round(goal - value);
   return (
     <View style={{ gap: 9 }}>
-      <View style={s.row}>
+      <View style={s.group}>
         <Text style={[s.bold, { color: "white" }]}>
           {protein ? "Protein" : "Calories"}
         </Text>
@@ -73,8 +73,17 @@ export function Metric({
           ? " · " + round(goal * marker - value) + " g behind"
           : ""}
       </Text>
-      <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
-        <Text style={[s.h, { fontSize: protein ? 27 : 43, color }]}>
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "baseline",
+          gap: 6,
+        }}
+      >
+        <Text
+          style={[s.h, { fontSize: protein ? 27 : stack ? 30 : 43, color }]}
+        >
           {Math.abs(diff).toLocaleString("en-US")}
         </Text>
         <Text style={[s.bold, { color }]}>

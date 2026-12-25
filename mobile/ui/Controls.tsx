@@ -12,7 +12,7 @@ export function Button({
   muted?: boolean;
   disabled?: boolean;
 }) {
-  const { s, ink, soft } = useTheme();
+  const { s, ink, soft, dim } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
@@ -20,11 +20,21 @@ export function Button({
       onPress={press}
       style={({ pressed }) => [
         s.btn,
-        muted && { backgroundColor: soft },
-        (pressed || disabled) && { opacity: 0.55 },
+        (muted || disabled) && { backgroundColor: soft },
+        pressed && { transform: [{ scale: 0.98 }] },
       ]}
     >
-      <Text style={[s.bold, { color: muted ? ink : "white" }]}>{text}</Text>
+      <Text
+        style={[
+          s.bold,
+          {
+            textAlign: "center",
+            color: disabled ? dim : muted ? ink : "white",
+          },
+        ]}
+      >
+        {text}
+      </Text>
     </Pressable>
   );
 }
@@ -43,7 +53,7 @@ export function Field({
 }) {
   const { s } = useTheme();
   return (
-    <View style={{ gap: 7, flex: 1 }}>
+    <View style={[s.fill, { gap: 7 }]}>
       <Text style={s.small}>{label}</Text>
       <TextInput
         style={s.input}

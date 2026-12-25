@@ -86,7 +86,8 @@ export default function App() {
   );
 }
 function Dashboard() {
-  const { s, ink, dim, green, card, soft, dark, amber, mint } = useTheme();
+  const { s, ink, dim, green, card, soft, dark, amber, mint, stack } =
+    useTheme();
   const [loaded, fontError] = useFonts({
     Manrope_500Medium,
     Manrope_700Bold,
@@ -378,7 +379,7 @@ function Dashboard() {
       </Text>
     ) : null;
   const fields = (
-    <View style={s.row}>
+    <View style={s.group}>
       <Field label="Calories · kcal" numeric value={cal} set={setCal} />
       <Field label="Protein · g" numeric value={pro} set={setPro} />
     </View>
@@ -426,7 +427,7 @@ function Dashboard() {
         contentContainerStyle={s.page}
       >
         <View style={s.row}>
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={s.small}>
               {new Date().toLocaleDateString("en-US", {
                 weekday: "long",
@@ -476,9 +477,9 @@ function Dashboard() {
           <Button text="Refresh today" press={() => run(() => refresh(key))} />
         )}
         {activity && (
-          <View style={[s.row, s.box]}>
+          <View style={[s.group, s.box]}>
             {icon("flame.fill", dark ? amber : "#bc622c")}
-            <Text style={[s.bold, { flex: 1 }]}>Active energy</Text>
+            <Text style={[s.bold, s.fill]}>Active energy</Text>
             <Text style={s.body}>
               {current && active != null
                 ? Math.round(active) + " kcal"
@@ -527,29 +528,34 @@ function Dashboard() {
                 key={m.id}
                 testID={"meal-" + m.description}
                 onPress={() => open(m, m)}
-                style={[s.row, i > 0 && s.line]}
+                style={[s.group, i > 0 && s.line]}
               >
-                <View style={{ flex: 1, gap: 4 }}>
+                <View style={[s.fill, { gap: 4 }]}>
                   <Text style={s.bold}>{m.description}</Text>
                   <Text style={s.small}>
                     {time(m.eaten, current.zone)} · {m.serving}
                   </Text>
                 </View>
-                <View style={{ alignItems: "flex-end", gap: 4 }}>
+                <View
+                  style={{
+                    alignItems: stack ? "flex-start" : "flex-end",
+                    gap: 4,
+                  }}
+                >
                   <Text style={s.bold}>
                     {m.estimated ? "≈ " : ""}
                     {m.calories} kcal
                   </Text>
                   <Text style={s.small}>{m.protein} g protein</Text>
                 </View>
-                {icon("chevron.right", dim, 13)}
+                {!stack && icon("chevron.right", dim, 13)}
               </Pressable>
             ))}
           </View>
         )}
       </ScrollView>
-      <View style={[s.row, { paddingHorizontal: 20, paddingVertical: 10 }]}>
-        <View style={{ flex: 1 }}>
+      <View style={[s.group, { paddingHorizontal: 20, paddingVertical: 10 }]}>
+        <View style={s.fill}>
           <Button text="＋  Quick add" press={() => open()} />
         </View>
         {current?.chatEnabled && (
@@ -571,7 +577,7 @@ function Dashboard() {
             keyboardShouldPersistTaps="handled"
           >
             <View style={s.row}>
-              <Text style={s.section}>
+              <Text style={[s.section, { flex: 1 }]}>
                 {panel === "diagnostics"
                   ? "Diagnostics"
                   : panel === "add"
@@ -813,7 +819,7 @@ function Dashboard() {
                 <Text style={s.bold}>Fixed daily goals</Text>
                 {fields}
                 <Text style={s.bold}>Waking hours</Text>
-                <View style={s.row}>
+                <View style={s.group}>
                   <Field label="Wake · 24h" value={wake} set={setWake} />
                   <Field label="Bedtime · 24h" value={sleep} set={setSleep} />
                 </View>
