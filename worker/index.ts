@@ -25,6 +25,32 @@ const json = (data: unknown, status = 200) =>
     status,
     headers: { "Cache-Control": "private, no-store" },
   });
+class TooLarge extends Error {}
+// Enforce limits on the bytes received, not a client-supplied Content-Length.
+async function readJson(request: Request, limit: number): Promise<unknown> {
+  if (Number(request.headers.get("content-length")) > limit)
+    throw new TooLarge();
+  const reader = request.body?.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const next = await reader?.read();
+    if (!next || next.done) break;
+    size += next.value.byteLength;
+    if (size > limit) {
+      await reader!.cancel();
+      throw new TooLarge();
+    }
+    chunks.push(next.value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
 // A fixed set of source/operation labels bounds the per-isolate sampling map.
 const sampled = new Map<string, number>();
 type Trace = ReturnType<typeof begin>;
@@ -75,7 +101,11 @@ const routes = {
       path = url.pathname;
     if (url.origin !== env.ORIGIN) return json({ error: "Invalid host" }, 421);
     if (path === "/health")
-      return json({ service: "today", ready: !!env.OWNER_KEY });
+      // matches() rejects keys under 32 characters, so readiness must too.
+      return json({
+        service: "today",
+        ready: (env.OWNER_KEY?.length ?? 0) >= 32,
+      });
     const origin = request.headers.get("origin");
     if (
       path === "/mcp" &&
@@ -116,9 +146,7 @@ const routes = {
               ),
             });
           if (request.method === "POST") {
-            if (Number(request.headers.get("content-length")) > 8192)
-              return json({ error: "Too large" }, 413);
-            await diagnostics(env.DB).receive(await request.json());
+            await diagnostics(env.DB).receive(await readJson(request, 8192));
             return json({ ok: true });
           }
           return json({ error: "Invalid method" }, 405);
@@ -140,12 +168,10 @@ const routes = {
           );
         if (request.method === "POST") {
           const action = path.slice(4);
-          if (
-            Number(request.headers.get("content-length")) >
-            (action === "chat" ? 4500000 : 16000)
-          )
-            return json({ error: "Request too large" }, 413);
-          const input = await request.json();
+          const input = await readJson(
+            request,
+            action === "chat" ? 4500000 : 16000,
+          );
           if (action === "chat")
             return json(await chat(env, input, await store.today()));
           if (Object.hasOwn(schemas, action))
@@ -237,6 +263,8 @@ const routes = {
         return await oauth.fetch(request, env, ctx);
       return json({ error: "Not found" }, 404);
     } catch (e) {
+      if (e instanceof TooLarge)
+        return json({ error: "Request too large" }, 413);
       if (e instanceof Conflict) return json({ error: e.message }, 409);
       if (e instanceof z.ZodError || e instanceof SyntaxError)
         return json({ error: "Check the fields and portion amounts." }, 400);

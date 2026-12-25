@@ -6,7 +6,7 @@
     "test": "node --experimental-strip-types --test test/*.test.mjs",
     "dev": "wrangler dev",
     "check": "tsc --noEmit",
-    "format": "prettier --write 'worker/*.{mjs,ts}' 'test/*.mjs' 'mobile/*.{ts,tsx}'",
+    "format": "prettier --write 'worker/*.{mjs,ts}' 'test/*.mjs' 'scripts/*.mjs' 'mobile/*.{ts,tsx}' 'mobile/ui/*.{ts,tsx}' 'mobile/e2e/*.ts'",
     "diagnostics": "node scripts/diagnostics.mjs"
   },
   "dependencies": {

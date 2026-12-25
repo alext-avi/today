@@ -1,0 +1,48 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { chat } from "../worker/chat.ts";
+import { Conflict } from "../worker/diary.ts";
+const env = { OPENAI_API_KEY: "test-key" };
+const summary = { entries: [] };
+async function reply(respond, message = "Two eggs") {
+  const original = globalThis.fetch;
+  globalThis.fetch = respond;
+  try {
+    return await chat(env, { message }, summary);
+  } finally {
+    globalThis.fetch = original;
+  }
+}
+const completion = (content) => async () =>
+  Response.json({ choices: [{ message: { content } }] });
+test("valid model output becomes a reviewable draft", async () => {
+  const meal = {
+    description: "Eggs",
+    serving: "2 large",
+    calories: 140,
+    protein: 12,
+    estimated: true,
+  };
+  const result = await reply(
+    completion(JSON.stringify({ reply: "About 140 kcal.", meal })),
+  );
+  assert.deepEqual(result.meal, meal);
+});
+test("provider and model failures never look like a bad request", async () => {
+  for (const respond of [
+    async () => new Response("busy", { status: 429 }),
+    async () => {
+      throw new TypeError("network down");
+    },
+    completion("not json"),
+    completion(JSON.stringify({ reply: "ok", meal: { calories: -5 } })),
+    async () => Response.json({ choices: [] }),
+  ])
+    await assert.rejects(reply(respond), Conflict);
+});
+test("invalid client input is still a validation error", async () => {
+  await assert.rejects(
+    reply(completion("{}"), "x".repeat(2001)),
+    (e) => e.name === "ZodError",
+  );
+});
