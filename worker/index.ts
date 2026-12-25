@@ -8,6 +8,7 @@ import { z } from "zod";
 import { authorize, matches } from "./auth.mjs";
 import { server } from "./mcp.mjs";
 import { diary, Conflict, schemas, type Action } from "./diary.ts";
+import { begin, diagnostics } from "./diagnostics.ts";
 import { chat } from "./chat.ts";
 type Env = {
   DB: D1Database;
@@ -24,11 +25,51 @@ const json = (data: unknown, status = 200) =>
     status,
     headers: { "Cache-Control": "private, no-store" },
   });
+// A fixed set of source/operation labels bounds the per-isolate sampling map.
+const sampled = new Map<string, number>();
+type Trace = ReturnType<typeof begin>;
 export default {
   async fetch(
     request: Request,
     env: Env,
     ctx: ExecutionContext,
+  ): Promise<Response> {
+    const trace = begin(request);
+    const response = await routes.fetch(request, env, ctx, trace);
+    const duration = Date.now() - trace.started;
+    const bucket = trace.source + "/" + trace.operation;
+    const sampledFailure =
+      !trace.authenticated &&
+      response.status >= 400 &&
+      Date.now() - (sampled.get(bucket) ?? 0) >= 300000;
+    if (sampledFailure) sampled.set(bucket, Date.now());
+    if (
+      (trace.authenticated || sampledFailure) &&
+      trace.operation !== "other"
+    ) {
+      ctx.waitUntil(
+        diagnostics(env.DB)
+          .record(
+            trace.id,
+            trace.source,
+            trace.operation,
+            response.status,
+            duration,
+          )
+          .catch(() => console.warn("diagnostic write failed")),
+      );
+    }
+    const out = new Response(response.body, response);
+    out.headers.set("X-Today-Request-Id", trace.id);
+    return out;
+  },
+};
+const routes = {
+  async fetch(
+    request: Request,
+    env: Env,
+    ctx: ExecutionContext,
+    trace: Trace,
   ): Promise<Response> {
     const url = new URL(request.url),
       path = url.pathname;
@@ -58,12 +99,30 @@ export default {
             key,
           )
         ) {
+          trace.authenticated = true;
           const { day, zone, asOf, goals, calories, protein } =
             await store.today();
           return json({ day, zone, asOf, goals, calories, protein });
         }
         if (!matches(env.OWNER_KEY, key))
           return json({ error: "Check your owner key." }, 401);
+        trace.authenticated = true;
+        if (path === "/v1/diagnostics") {
+          if (request.method === "GET")
+            return json({
+              events: await diagnostics(env.DB).recent(
+                url.searchParams.get("ref") ?? "",
+                url.searchParams.get("issues") === "1",
+              ),
+            });
+          if (request.method === "POST") {
+            if (Number(request.headers.get("content-length")) > 8192)
+              return json({ error: "Too large" }, 413);
+            await diagnostics(env.DB).receive(await request.json());
+            return json({ ok: true });
+          }
+          return json({ error: "Invalid method" }, 405);
+        }
         if (request.method === "GET" && path === "/v1/today")
           return json({
             ...(await store.today()),
@@ -126,8 +185,47 @@ export default {
                 !context.auth.scope.includes("diary:read")
               )
                 return json({ error: "Forbidden" }, 403);
+              trace.authenticated = true;
+              const client = (context.props as { source?: string } | undefined)
+                ?.source;
+              if (client === "chatgpt" || client === "claude")
+                trace.source = client;
+              const measured = {
+                async apply(action: Action, args: unknown) {
+                  const started = Date.now();
+                  let status = 200;
+                  try {
+                    return await store.apply(action, args);
+                  } catch (e) {
+                    status =
+                      e instanceof Conflict
+                        ? 409
+                        : e instanceof z.ZodError
+                          ? 400
+                          : 503;
+                    throw e;
+                  } finally {
+                    ctx.waitUntil(
+                      diagnostics(env.DB)
+                        .record(
+                          trace.id,
+                          trace.source,
+                          action,
+                          status,
+                          Date.now() - started,
+                        )
+                        .catch(() => console.warn("diagnostic write failed")),
+                    );
+                  }
+                },
+              };
               return createMcpHandler(
-                () => server(store, context.auth.scope.includes("diary:write")),
+                () =>
+                  server(
+                    measured,
+                    context.auth.scope.includes("diary:write"),
+                    trace.id,
+                  ),
                 { route: "/mcp" },
               )(req, env, context);
             },

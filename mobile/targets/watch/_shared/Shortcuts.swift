@@ -4,10 +4,19 @@ import Foundation
 @available(iOS 16.0, *)
 private func report(proteinOnly: Bool) async -> String {
   let store = SummaryStore()
-  let live = try? await store.fetch()
+  #if os(watchOS)
+    let source = "watch-siri"
+    let live: Summary? = nil
+  #else
+    let source = "siri"
+    let live = try? await store.fetch(source: source)
+  #endif
+  let operation = proteinOnly ? "protein" : "budget"
   guard let s = live ?? store.cached(), s.valid(Date()), let g = s.goals else {
+    noteOutcome(source, operation, 503)
     return "Open Today to refresh your goals."
   }
+  noteOutcome(source, operation, live == nil ? 304 : 200)
   let pace = Int((Double(g.calories) * s.elapsed(Date())).rounded())
   let protein = g.protein * s.proteinFraction
   let gap = Int((protein - s.protein).rounded())

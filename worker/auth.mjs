@@ -19,12 +19,19 @@ export async function authorize(request, env, oauth, fetcher = fetch) {
   );
   async function finish(auth, headers) {
     const userId = env.OWNER_GITHUB_ID || "owner";
+    // Keep only a coarse client label, never a callback URL or account identifier in telemetry.
+    const host = new URL(auth.redirectUri).hostname;
+    const source = /(^|\.)chatgpt\.com$/.test(host)
+      ? "chatgpt"
+      : /(^|\.)claude\.(ai|com)$/.test(host)
+        ? "claude"
+        : "mcp";
     const result = await oauth.completeAuthorization({
       request: auth,
       userId,
       metadata: { label: "Today" },
       scope: auth.scope,
-      props: { userId },
+      props: { userId, source },
     });
     headers.set("Location", result.redirectTo);
     return new Response(null, { headers, status: 302 });

@@ -38,7 +38,48 @@ export type Today = {
   chatEnabled: boolean;
 };
 export type Message = { role: "user" | "assistant"; content: string };
+export type EventRow = {
+  source: string;
+  operation: string;
+  at: number;
+  status: number;
+  duration: number;
+  id: string;
+};
+type Outcome = Pick<EventRow, "source" | "operation" | "at" | "status">;
+const pending = new Map<string, Outcome>();
+export function failure(source: string, operation: string, status = 503) {
+  pending.set(source + operation, {
+    source,
+    operation,
+    status,
+    at: Date.now(),
+  });
+}
+let uploading: Promise<void> | undefined;
+export function flush(key: string) {
+  if (uploading) return uploading;
+  uploading = (async () => {
+    const through = Date.now();
+    const queued = [...pending.values()];
+    const device = (await native?.outcomes()) ?? [];
+    const events = [...queued, ...device.filter((e) => e.at <= through)];
+    for (let i = 0; i < events.length; i += 20)
+      await api(key, "diagnostics", { events: events.slice(i, i + 20) });
+    if (device.length) await native?.acknowledge(through);
+    for (const item of queued)
+      if (pending.get(item.source + item.operation) === item)
+        pending.delete(item.source + item.operation);
+  })()
+    .catch(() => {})
+    .finally(() => {
+      uploading = undefined;
+    });
+  return uploading;
+}
 export const native = requireOptionalNativeModule<{
+  outcomes: () => Promise<Outcome[]>;
+  acknowledge: (through: number) => Promise<void>;
   authorize: (write: boolean) => Promise<void>;
   activity: (zone: string) => Promise<number | null>;
   snapshot: (json: string, url: string, token: string) => Promise<void>;
@@ -87,9 +128,11 @@ export async function api<T = Today>(
     () => controller.abort(),
     route === "chat" ? 45000 : 12000,
   );
+  let connected = false;
   try {
     const response = await fetch(endpoint + "/v1/" + route, {
       headers: {
+        "X-Today-Source": "app",
         Authorization: "Bearer " + key,
         "content-type": "application/json",
       },
@@ -98,9 +141,20 @@ export async function api<T = Today>(
       signal: controller.signal,
     });
     const data = await response.json();
+    connected = true;
     if (!response.ok)
-      throw new Error(data.error || "Refresh to check your diary.");
+      throw new Error(
+        (data.error || "Refresh to check your diary.") +
+          (response.headers.get("X-Today-Request-Id")
+            ? " · Ref " +
+              response.headers.get("X-Today-Request-Id")!.slice(0, 8)
+            : ""),
+      );
     return data;
+  } catch (e) {
+    if (!connected && route !== "diagnostics")
+      failure("app", "network", controller.signal.aborted ? 408 : 503);
+    throw e;
   } finally {
     clearTimeout(timeout);
   }
@@ -119,6 +173,8 @@ export async function cache(d: Today, key: string) {
   );
 }
 export async function disconnect() {
+  pending.clear();
+  await native?.acknowledge(Date.now()).catch(() => {});
   if (!preview) await Secure.deleteItemAsync("today-key");
   await Storage.multiRemove(["today", "activity", "export", "cursor"]);
   await native?.snapshot("", "", "");

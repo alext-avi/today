@@ -51,7 +51,7 @@ struct SummaryStore {
     #endif
     return url.scheme == "https"
   }
-  func fetch() async throws -> Summary? {
+  func fetch(source: String = "widget") async throws -> Summary? {
     let defaults = UserDefaults(suiteName: group)
     guard let base = defaults?.string(forKey: "endpoint"),
       let url = URL(string: base + "/v1/widget"), allowsEndpoint(url)
@@ -66,6 +66,7 @@ struct SummaryStore {
       let data = result as? Data
     else { return nil }
     var req = URLRequest(url: url, timeoutInterval: 7)
+    req.setValue(source, forHTTPHeaderField: "X-Today-Source")
     req.setValue(
       "Bearer " + String(decoding: data, as: UTF8.self), forHTTPHeaderField: "Authorization")
     let (body, response) = try await URLSession.shared.data(for: req)
@@ -93,4 +94,14 @@ struct PaceBar: View {
     }.frame(height: 6).accessibilityLabel(
       "Progress \(Int(fraction*100)) percent, pace \(Int(marker*100)) percent")
   }
+}
+
+// Coalesce offline outcomes per source and operation. No nutrition or identity fields.
+func noteOutcome(_ source: String, _ operation: String, _ status: Int) {
+  let event: [String: Any] = [
+    "source": source, "operation": operation, "status": status,
+    "at": Int(Date().timeIntervalSince1970 * 1000),
+  ]
+  UserDefaults(suiteName: group)?.set(
+    event, forKey: "diag." + source + "." + operation + "." + String(status))
 }

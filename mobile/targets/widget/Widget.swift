@@ -23,6 +23,7 @@ struct Provider: TimelineProvider {
     Task {
       let fresh = try? await SummaryStore().fetch()
       let s = fresh ?? SummaryStore().cached()
+      if fresh == nil { noteOutcome("widget", "refresh", s?.valid(Date()) == true ? 304 : 503) }
       let now = Date()
       let calendar = s?.calendar ?? .current
       let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!

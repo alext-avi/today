@@ -22,6 +22,7 @@ const mcp = server(
         redirect: "error",
         signal: AbortSignal.timeout(15000),
         headers: {
+          "X-Today-Source": "stdio",
           Authorization: "Bearer " + OWNER_KEY,
           "content-type": "application/json",
         },
@@ -29,7 +30,12 @@ const mcp = server(
         body: read ? undefined : JSON.stringify(args),
       });
       const result = await res.json();
-      if (!res.ok) throw new Conflict(result.error || "Today is unavailable");
+      if (!res.ok)
+        throw new Conflict(
+          (result.error || "Today is unavailable") +
+            " · Ref " +
+            (res.headers.get("x-today-request-id") || "").slice(0, 8),
+        );
       return result;
     },
   },

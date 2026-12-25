@@ -21,7 +21,7 @@ const descriptions = {
   log_saved:
     "Log a named regular meal once, with a unique ID reused only for retries.",
 };
-export function server(diary, write) {
+export function server(diary, write, requestId = "") {
   const mcp = new McpServer({ name: "today-nutrition", version: "1.0.0" });
   for (const [action, inputSchema] of Object.entries(schemas)) {
     const read = action === "get_today" || action === "suggest_pantry";
@@ -60,9 +60,10 @@ export function server(diary, write) {
               {
                 type: "text",
                 text:
-                  e instanceof Conflict
+                  (e instanceof Conflict
                     ? e.message
-                    : "Unable to process entry. Check today before retrying.",
+                    : "Unable to process entry. Check today before retrying.") +
+                  (requestId ? " · Ref " + requestId.slice(0, 8) : ""),
               },
             ],
           };

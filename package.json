@@ -6,7 +6,8 @@
     "test": "node --experimental-strip-types --test test/*.test.mjs",
     "dev": "wrangler dev",
     "check": "tsc --noEmit",
-    "format": "prettier --write 'worker/*.{mjs,ts}' 'test/*.mjs' 'mobile/*.{ts,tsx}'"
+    "format": "prettier --write 'worker/*.{mjs,ts}' 'test/*.mjs' 'mobile/*.{ts,tsx}'",
+    "diagnostics": "node scripts/diagnostics.mjs"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.2.4",

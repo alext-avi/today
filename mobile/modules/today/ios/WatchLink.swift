@@ -1,7 +1,7 @@
 import Foundation
 import WatchConnectivity
 
-// Only the same daily totals displayed by the widget cross the device boundary.
+// The phone sends daily totals and accepts only fixed Watch diagnostic fields.
 final class WatchLink: NSObject, WCSessionDelegate {
   static let shared = WatchLink()
   private let defaults = UserDefaults(suiteName: "group.com.alexanderjthomas.today")
@@ -13,7 +13,13 @@ final class WatchLink: NSObject, WCSessionDelegate {
       session.delegate = self
       session.activate()
     } else if session.isPaired && session.isWatchAppInstalled {
-      try? session.updateApplicationContext(context)
+      do { try session.updateApplicationContext(context) } catch {
+        defaults?.set(
+          [
+            "source": "watch", "operation": "sync", "status": 503,
+            "at": Int(Date().timeIntervalSince1970 * 1000),
+          ], forKey: "diag.watch.sync.503")
+      }
     }
   }
   func session(
@@ -22,6 +28,21 @@ final class WatchLink: NSObject, WCSessionDelegate {
     if state == .activated { publish() }
   }
   func sessionWatchStateDidChange(_ session: WCSession) { publish() }
+  func session(_ session: WCSession, didReceiveApplicationContext userInfo: [String: Any]) {
+    guard let values = userInfo["outcomes"] as? [String: [String: Any]] else { return }
+    for event in values.values {
+      guard let source = event["source"] as? String,
+        ["watch", "watch-face", "watch-siri"].contains(source),
+        let op = event["operation"] as? String,
+        ["refresh", "sync", "connection", "protein", "budget"].contains(op),
+        let status = event["status"] as? Int, [200, 204, 304, 503].contains(status),
+        let at = event["at"] as? Int
+      else { continue }
+      defaults?.set(
+        ["source": source, "operation": op, "status": status, "at": at],
+        forKey: "diag." + source + "." + op + "." + String(status))
+    }
+  }
   func sessionDidBecomeInactive(_ session: WCSession) {}
   func sessionDidDeactivate(_ session: WCSession) { session.activate() }
   func session(

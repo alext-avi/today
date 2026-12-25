@@ -27,6 +27,9 @@ import * as Picker from "expo-image-picker";
 import Storage from "@react-native-async-storage/async-storage";
 import {
   Today,
+  EventRow,
+  failure,
+  flush,
   Entry,
   Food,
   Message,
@@ -233,7 +236,8 @@ function Metric({
     </View>
   );
 }
-type Panel = "add" | "settings" | "chat" | "library" | "template" | null;
+type Panel =
+  "diagnostics" | "add" | "settings" | "chat" | "library" | "template" | null;
 export default function App() {
   return (
     <SafeAreaProvider>
@@ -255,6 +259,17 @@ function Dashboard() {
     lock = useRef(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
+  const [events, setEvents] = useState<EventRow[]>([]);
+  const [issues, setIssues] = useState(false);
+  const [source, setSource] = useState("All");
+  function inspect() {
+    setPanel("diagnostics");
+    void run(async () => {
+      await flush(key);
+      const result = await api<{ events: EventRow[] }>(key, "diagnostics");
+      setEvents(result.events);
+    });
+  }
   const [panel, setPanel] = useState<Panel>(null),
     [activity, setActivity] = useState(false),
     [write, setWrite] = useState(false),
@@ -345,12 +360,14 @@ function Dashboard() {
     try {
       await cache(d, k);
     } catch {
+      failure("widget", "snapshot");
       setNotice("Widget cache unavailable. Check App Groups signing.");
     }
     if (read && native) {
       try {
         setActive(await native.activity(d.zone));
       } catch {
+        failure("health", "activity");
         setActive(null);
       }
     }
@@ -358,9 +375,11 @@ function Dashboard() {
       try {
         await sync(k);
       } catch {
+        failure("health", "export");
         setNotice("Diary saved. Apple Health sync will retry on refresh.");
       }
     }
+    void flush(k);
   }
   useEffect(() => {
     void run(async () => {
@@ -470,7 +489,12 @@ function Dashboard() {
     void run(async () => {
       if (v) {
         if (!native) throw Error("Install a native iOS build to use Health.");
-        await native.authorize(exporting);
+        try {
+          await native.authorize(exporting);
+        } catch (e) {
+          failure("health", "authorize");
+          throw e;
+        }
       }
       await Storage.setItem(exporting ? "export" : "activity", v ? "1" : "0");
       if (exporting) setWrite(v);
@@ -699,24 +723,26 @@ function Dashboard() {
           >
             <View style={s.row}>
               <Text style={s.section}>
-                {panel === "add"
-                  ? edit
-                    ? "Edit meal"
-                    : "Quick add"
-                  : panel === "settings"
-                    ? "Settings"
-                    : panel === "chat"
-                      ? "Meal chat"
-                      : panel === "library"
-                        ? tab === "Ideas"
-                          ? "I’m hungry"
-                          : tab === "Regulars"
-                            ? "Regular meals"
-                            : "Pantry"
-                        : panel === "template"
-                          ? (originalName ? "Edit " : "New ") +
-                            (isPantry ? "pantry item" : "regular meal")
-                          : ""}
+                {panel === "diagnostics"
+                  ? "Diagnostics"
+                  : panel === "add"
+                    ? edit
+                      ? "Edit meal"
+                      : "Quick add"
+                    : panel === "settings"
+                      ? "Settings"
+                      : panel === "chat"
+                        ? "Meal chat"
+                        : panel === "library"
+                          ? tab === "Ideas"
+                            ? "I’m hungry"
+                            : tab === "Regulars"
+                              ? "Regular meals"
+                              : "Pantry"
+                          : panel === "template"
+                            ? (originalName ? "Edit " : "New ") +
+                              (isPantry ? "pantry item" : "regular meal")
+                            : ""}
               </Text>
               <Pressable
                 accessibilityLabel="Close"
@@ -727,6 +753,72 @@ function Dashboard() {
               </Pressable>
             </View>
             {warning}
+            {panel === "diagnostics" && (
+              <>
+                <Text style={s.small}>
+                  Latest 100 events · up to 7 days. No food, prompts or
+                  nutrition values.
+                </Text>
+                <ScrollView
+                  horizontal
+                  contentContainerStyle={{ gap: 8 }}
+                  showsHorizontalScrollIndicator={false}
+                >
+                  {["All", ...new Set(events.map((e) => e.source))].map((t) => (
+                    <Button
+                      key={t}
+                      text={t}
+                      muted={source !== t}
+                      press={() => setSource(t)}
+                    />
+                  ))}
+                </ScrollView>
+                <Toggle text="Issues only" value={issues} change={setIssues} />
+                <Button
+                  text="Refresh diagnostics"
+                  muted
+                  disabled={busy}
+                  press={inspect}
+                />
+                {!busy &&
+                  !events.some(
+                    (e) =>
+                      (source === "All" || source === e.source) &&
+                      (!issues || e.status >= 400 || e.status === 204),
+                  ) && <Text style={s.body}>No matching events.</Text>}
+                {events
+                  .filter(
+                    (e) =>
+                      (source === "All" || source === e.source) &&
+                      (!issues || e.status >= 400 || e.status === 204),
+                  )
+                  .map((e, i) => (
+                    <View style={[s.box, { gap: 6 }]} key={e.id + i}>
+                      <View style={s.row}>
+                        <Text style={[s.bold, { flex: 1 }]}>
+                          {e.source} · {e.operation}
+                        </Text>
+                        <Text
+                          style={[
+                            s.bold,
+                            { color: e.status >= 400 ? "#9a451d" : green },
+                          ]}
+                        >
+                          {e.status === 304
+                            ? "Cached"
+                            : e.status === 204
+                              ? "Unavailable"
+                              : e.status}
+                        </Text>
+                      </View>
+                      <Text style={s.small} selectable>
+                        {new Date(e.at).toLocaleString()} · {e.duration} ms ·{" "}
+                        {e.id.slice(0, 8)}
+                      </Text>
+                    </View>
+                  ))}
+              </>
+            )}
             {panel === "library" &&
               (tab === "Ideas" ? (
                 <>
@@ -965,6 +1057,7 @@ function Dashboard() {
                     )
                   }
                 />
+                <Button muted text="Diagnostics" press={inspect} />
                 {!preview && (
                   <>
                     <Text style={s.section}>Apple Health</Text>
@@ -1003,6 +1096,8 @@ function Dashboard() {
                           setMessage("");
                           setProposal(undefined);
                           setNotice("");
+                          setEvents([]);
+                          setSource("All");
                           setPanel(null);
                         })
                       }

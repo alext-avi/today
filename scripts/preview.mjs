@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { database } from "../test/database.mjs";
+import { diagnostics } from "../worker/diagnostics.ts";
 import { diary, schemas } from "../worker/diary.ts";
 const persistent = process.argv.includes("--simulator");
 const port = persistent ? 4189 : 4187;
@@ -38,7 +39,28 @@ const mime = {
 };
 createServer(async (req, res) => {
   const path = new URL(req.url, "http://127.0.0.1:4187").pathname;
+  const started = Date.now();
   const send = (status, data, type = "application/json") => {
+    const op = path.slice(4);
+    if (
+      status === 200 &&
+      (["widget", "today", "changes"].includes(op) ||
+        Object.hasOwn(schemas, op))
+    ) {
+      const source =
+        op === "widget"
+          ? req.headers["x-today-source"] === "siri"
+            ? "siri"
+            : "widget"
+          : "app";
+      void diagnostics(db).record(
+        crypto.randomUUID(),
+        source,
+        op,
+        status,
+        Date.now() - started,
+      );
+    }
     res.writeHead(status, {
       "Content-Type": type,
       "Cache-Control": "no-store",
@@ -58,6 +80,8 @@ createServer(async (req, res) => {
       }
       if (req.headers.authorization !== "Bearer demo")
         return send(401, { error: "Use demo in the simulator." });
+      if (path === "/v1/diagnostics" && req.method === "GET")
+        return send(200, { events: await diagnostics(db).recent() });
       if (path === "/v1/today") return send(200, await service().today());
       if (path === "/v1/changes") {
         const after = Number(
@@ -67,12 +91,19 @@ createServer(async (req, res) => {
         return send(200, await service().changes(after));
       }
       const action = path.slice(4);
-      if (req.method !== "POST" || !Object.hasOwn(schemas, action))
+      if (
+        req.method !== "POST" ||
+        (action !== "diagnostics" && !Object.hasOwn(schemas, action))
+      )
         return send(404, {});
       let body = "";
       for await (const chunk of req) {
         body += chunk;
         if (body.length > 16384) return send(413, {});
+      }
+      if (action === "diagnostics") {
+        await diagnostics(db).receive(JSON.parse(body));
+        return send(200, { ok: true });
       }
       return send(200, await service().apply(action, JSON.parse(body)));
     }

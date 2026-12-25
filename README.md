@@ -98,3 +98,13 @@ gh workflow run verify.yml --ref main
 ```
 
 Install the CodeRabbit GitHub App for your repository to activate automatic reviews. Dependabot checks both npm projects and GitHub Actions weekly.
+
+## Diagnostics
+
+Open Settings → Diagnostics for the latest 100 events. Filter by client or turn on Issues only to see failures and unavailable device operations. A short reference on app or MCP errors links related events. HTTP 200 on an MCP transport can accompany a tool-level 409 for a stale edit. An unavailable connection is shown as 204 and a cached response as 304 for device outcomes. Durations measure Worker handling time. Device observations have no measured duration.
+
+With the private .env.owner file configured, run `npm run diagnostics` from the repository root, `npm run diagnostics -- --issues` to query issues across the retained rows, or `npm run diagnostics -- ab12cd34` with the eight-character reference. GET /v1/diagnostics requires the owner key. Neither OAuth diary tools nor the widget credential can read the feed.
+
+The Worker records a random request ID, timestamp, fixed source and operation labels, status and elapsed milliseconds. Source labels are diagnostic hints. Clients without a recognizable callback, user agent or origin appear as mcp. Pre-auth failures are sampled once per source and operation per five minutes per running Worker isolate. The event table never receives meal content, photos, health values, credentials, raw URLs, exception text or chat transcripts. Reads exclude events older than seven days. Each insert prunes expired rows and caps the table at 1,000 rows.
+
+Phone and Watch outcomes are best effort. The Watch sends the latest batch via WatchConnectivity. Open Today on both devices after a failed sync. The iPhone coalesces native outcomes until a successful upload. In-memory app network failures require a subsequent refresh in the same process. A crash, Siri recognition failure before the intent starts, or a request blocked before it reaches the Worker may leave no event. The simulator uses its own local event database.

@@ -68,6 +68,22 @@ public final class TodayModule: Module {
       if !samples.isEmpty { try await self.store.save(samples) }
     }
 
+    AsyncFunction("outcomes") { () -> [[String: Any]] in
+      let defaults = UserDefaults(suiteName: group)
+      return defaults?.dictionaryRepresentation().compactMap { key, value in
+        key.hasPrefix("diag.") ? value as? [String: Any] : nil
+      } ?? []
+    }
+    AsyncFunction("acknowledge") { (through: Double) in
+      guard let defaults = UserDefaults(suiteName: group) else { return }
+      for (key, value) in defaults.dictionaryRepresentation() where key.hasPrefix("diag.") {
+        if let event = value as? [String: Any], let at = event["at"] as? NSNumber,
+          at.doubleValue <= through
+        {
+          defaults.removeObject(forKey: key)
+        }
+      }
+    }
     AsyncFunction("snapshot") { (json: String, endpoint: String, token: String) throws in
       guard let defaults = UserDefaults(suiteName: group) else { throw TodayError.unavailable }
       let query: [String: Any] = [
@@ -77,7 +93,10 @@ public final class TodayModule: Module {
       SecItemDelete(query as CFDictionary)
       defaults.removeObject(forKey: "today")
       defaults.removeObject(forKey: "endpoint")
-      defer { WidgetCenter.shared.reloadAllTimelines(); WatchLink.shared.publish() }
+      defer {
+        WidgetCenter.shared.reloadAllTimelines()
+        WatchLink.shared.publish()
+      }
       if !json.isEmpty {
         defaults.set(json, forKey: "today")
         defaults.set(endpoint, forKey: "endpoint")

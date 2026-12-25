@@ -135,6 +135,45 @@ console.log(
   "OAuth PKCE, MCP initialization, eleven tools and diary read passed",
 );
 if (local) {
+  await request("/v1/diagnostics", {}, 401);
+  await request("/v1/diagnostics", { headers: widget }, 401);
+  const fail = await rpc("tools/call", {
+    name: "log_saved",
+    arguments: { name: "sensitive-unknown-" + randomUUID(), id: randomUUID() },
+  });
+  assert.ok(fail.isError);
+  const ref = fail.content[0].text.match(/Ref ([0-9a-f]{8})/)[1];
+  const body = json({
+    events: [
+      { source: "watch", operation: "sync", status: 503, at: Date.now() },
+    ],
+  });
+  await request("/v1/diagnostics", {
+    ...body,
+    headers: { ...body.headers, ...auth },
+  });
+  const read = async () =>
+    (await (await request("/v1/diagnostics", { headers: auth })).json()).events;
+  let rows = await read();
+  for (let i = 0; i < 10 && !rows.some((e) => e.id.startsWith(ref)); i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    rows = await read();
+  }
+  assert.ok(
+    rows.some(
+      (e) =>
+        e.id.startsWith(ref) && e.operation === "log_saved" && e.status === 409,
+    ),
+  );
+  assert.ok(
+    rows.some(
+      (e) =>
+        e.id.startsWith(ref) && e.operation === "transport" && e.status === 200,
+    ),
+  );
+  assert.ok(rows.some((e) => e.source === "watch" && e.status === 503));
+  assert.ok(!JSON.stringify(rows).includes("sensitive-unknown-"));
+  console.log("Owner-only diagnostics and tool conflict correlation passed");
   const food = {
     id: randomUUID(),
     description: "Toast",

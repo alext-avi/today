@@ -21,6 +21,7 @@ struct Provider: TimelineProvider {
   func getTimeline(in context: Context, completion: @escaping (Timeline<Snapshot>) -> Void) {
     let s = SummaryStore().cached()
     let now = Date()
+    noteOutcome("watch-face", "refresh", s?.valid(now) == true ? 200 : 204)
     let entries = stride(from: 0, through: 60, by: 5).map {
       Snapshot(date: now.addingTimeInterval(Double($0) * 60), summary: s)
     }
