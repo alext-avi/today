@@ -223,6 +223,8 @@ test("frequent foods cover today and the 29 days before it", async () => {
   await at("2026-01-02").apply("log_meal", { ...entry, id: "portion-2" });
   assert.deepEqual((await at("2026-01-30").today()).frequent, [food]);
   assert.deepEqual((await at("2026-01-31").today()).frequent, []);
+  // A later diary day must not count toward an earlier snapshot.
+  assert.deepEqual((await at("2026-01-01").today()).frequent, []);
 });
 test("widget totals match the full diary", async () => {
   const d = diary(database(), zone, now);

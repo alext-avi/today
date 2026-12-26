@@ -206,8 +206,9 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
         ),
         sql("SELECT name,food FROM saved ORDER BY name LIMIT 100"),
         sql(
-          "SELECT description,serving,calories,protein,estimated FROM meals WHERE day>=? AND deleted=0 GROUP BY description,serving,calories,protein,estimated HAVING count(*)>=2 ORDER BY count(*) DESC,max(eaten) DESC LIMIT 5",
+          "SELECT description,serving,calories,protein,estimated FROM meals WHERE day BETWEEN ? AND ? AND deleted=0 GROUP BY description,serving,calories,protein,estimated HAVING count(*)>=2 ORDER BY count(*) DESC,max(eaten) DESC LIMIT 5",
           recent,
+          day,
         ),
         sql("SELECT name,food FROM pantry ORDER BY name LIMIT 100"),
         sql(
