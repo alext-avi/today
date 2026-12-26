@@ -4,7 +4,7 @@ import WatchConnectivity
 // The phone sends daily totals and accepts only fixed Watch diagnostic fields.
 final class WatchLink: NSObject, WCSessionDelegate {
   static let shared = WatchLink()
-  private let defaults = UserDefaults(suiteName: "group.com.alexanderjthomas.today")
+  private let defaults = UserDefaults(suiteName: group)
   private var context: [String: Any] {
     [
       "today": defaults?.string(forKey: "today") ?? "",

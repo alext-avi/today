@@ -5,12 +5,14 @@ import { Conflict } from "../worker/diary.ts";
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 
-const { OWNER_KEY, TODAY_URL } = parseEnv(
+const { OWNER_KEY, TODAY_URL: configured = "" } = parseEnv(
   readFileSync(new URL("../.env.owner", import.meta.url), "utf8"),
 );
+const TODAY_URL = configured.replace(/\/+$/, "");
 if (
   !OWNER_KEY ||
   OWNER_KEY.length < 32 ||
+  !URL.canParse(TODAY_URL) ||
   new URL(TODAY_URL).protocol !== "https:"
 )
   throw Error("Configure TODAY_URL and OWNER_KEY in .env.owner");
