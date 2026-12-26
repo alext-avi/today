@@ -9,7 +9,7 @@ A single-owner calorie and protein diary. One Cloudflare Worker serves a private
 | `worker/index.ts` | Routing, owner-key and widget auth, body limits, OAuth server and MCP resource server, error-to-status mapping |
 | `worker/diary.ts` | All diary rules: zod `schemas` (one per action), `today()` summary, `apply()` writes, `changes()` HealthKit feed, pace math |
 | `worker/mcp.mjs` | Registers every key of `schemas` as an MCP tool with a description and annotations |
-| `worker/auth.mjs` | Consent page, owner-key check (`matches`), optional GitHub identity check |
+| `worker/auth.mjs`, `worker/credentials.mjs` | Consent page, owner-key check (`matches`), optional GitHub identity check |
 | `worker/diagnostics.ts` | Allowlisted request telemetry (no diary content), client event intake |
 | `worker/chat.ts` | Optional OpenAI meal-draft chat; returns drafts only, never writes |
 | `worker/migrations/` | D1 migrations, applied in filename order by Wrangler and by `test/database.mjs` |

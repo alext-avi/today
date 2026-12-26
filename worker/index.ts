@@ -1,11 +1,11 @@
-import { createHash } from "node:crypto";
 import {
   OAuthAuthorizationServer,
   OAuthResourceServer,
 } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "agents/mcp/server";
 import { z } from "zod";
-import { authorize, matches } from "./auth.mjs";
+import { authorize } from "./auth.mjs";
+import { matches, matchesWidget, validOwnerKey } from "./credentials.mjs";
 import { server } from "./mcp.mjs";
 import { diary, Conflict, schemas, type Action } from "./diary.ts";
 import { begin, diagnostics } from "./diagnostics.ts";
@@ -104,7 +104,7 @@ const routes = {
       // matches() rejects keys under 32 characters, so readiness must too.
       return json({
         service: "today",
-        ready: (env.OWNER_KEY?.length ?? 0) >= 32,
+        ready: validOwnerKey(env.OWNER_KEY),
       });
     const origin = request.headers.get("origin");
     if (
@@ -119,16 +119,7 @@ const routes = {
         const key = request.headers
           .get("Authorization")
           ?.match(/^Bearer (.+)$/)?.[1];
-        if (
-          path === "/v1/widget" &&
-          env.OWNER_KEY &&
-          matches(
-            createHash("sha256")
-              .update("widget:" + env.OWNER_KEY)
-              .digest("hex"),
-            key,
-          )
-        ) {
+        if (path === "/v1/widget" && matchesWidget(env.OWNER_KEY, key)) {
           trace.authenticated = true;
           const { day, zone, asOf, goals, calories, protein } =
             await store.today();
