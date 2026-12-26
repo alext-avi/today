@@ -83,6 +83,7 @@ export function Toggle({
     <View style={s.row}>
       <Text style={[s.bold, { flex: 1 }]}>{text}</Text>
       <Switch
+        accessibilityLabel={text}
         value={value}
         onValueChange={change}
         trackColor={{ true: green }}

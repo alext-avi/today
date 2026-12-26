@@ -1,3 +1,4 @@
+import { type PushEnv, configured, dispatch, register } from "./push.ts";
 import {
   OAuthAuthorizationServer,
   OAuthResourceServer,
@@ -10,7 +11,7 @@ import { server } from "./mcp.mjs";
 import { diary, Conflict, schemas, type Action } from "./diary.ts";
 import { begin, diagnostics } from "./diagnostics.ts";
 import { chat } from "./chat.ts";
-type Env = {
+type Env = PushEnv & {
   DB: D1Database;
   OAUTH_KV: KVNamespace;
   ORIGIN: string;
@@ -55,6 +56,9 @@ async function readJson(request: Request, limit: number): Promise<unknown> {
 const sampled = new Map<string, number>();
 type Trace = ReturnType<typeof begin>;
 export default {
+  async scheduled(_controller: ScheduledController, env: Env) {
+    await dispatch(env, new Date());
+  },
   async fetch(
     request: Request,
     env: Env,
@@ -128,6 +132,11 @@ const routes = {
         if (!matches(env.OWNER_KEY, key))
           return json({ error: "Check your owner key." }, 401);
         trace.authenticated = true;
+        if (path === "/v1/push" && request.method === "POST") {
+          return (await register(env, await readJson(request, 1024)))
+            ? json({ ok: true })
+            : json({ error: "Remote notifications are not configured." }, 503);
+        }
         if (path === "/v1/diagnostics") {
           if (request.method === "GET")
             return json({
@@ -146,6 +155,7 @@ const routes = {
           return json({
             ...(await store.today()),
             chatEnabled: !!env.OPENAI_API_KEY,
+            pushAvailable: configured(env),
           });
         if (request.method === "GET" && path === "/v1/changes")
           return json(
@@ -169,6 +179,7 @@ const routes = {
             return json({
               ...(await store.apply(action as Action, input)),
               chatEnabled: !!env.OPENAI_API_KEY,
+              pushAvailable: configured(env),
             });
         }
         return json({ error: "Unknown operation" }, 404);

@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { chat } from "../worker/chat.ts";
 import { Conflict } from "../worker/diary.ts";
 const env = { OPENAI_API_KEY: "test-key" };
-const summary = { entries: [] };
+const summary = {
+  slots: [{ name: "private-slot" }],
+  entries: [{ slotId: "private-id" }],
+};
 async function reply(respond, message = "Two eggs") {
   const original = globalThis.fetch;
   globalThis.fetch = respond;
@@ -23,9 +26,17 @@ test("valid model output becomes a reviewable draft", async () => {
     protein: 12,
     estimated: true,
   };
-  const result = await reply(
-    completion(JSON.stringify({ reply: "About 140 kcal.", meal })),
-  );
+  let sent;
+  const result = await reply(async (_, options) => {
+    sent = options.body;
+    return completion(
+      JSON.stringify({
+        reply: "About 140 kcal.",
+        meal,
+      }),
+    )();
+  });
+  assert.doesNotMatch(sent, /private-slot|private-id/);
   assert.deepEqual(result.meal, meal);
 });
 test("provider and model failures never look like a bad request", async () => {
@@ -35,6 +46,19 @@ test("provider and model failures never look like a bad request", async () => {
       throw new TypeError("network down");
     },
     completion("not json"),
+    completion(
+      JSON.stringify({
+        reply: "ok",
+        meal: {
+          description: "Eggs",
+          serving: "2",
+          calories: 140,
+          protein: 12,
+          estimated: true,
+          slotId: "invented",
+        },
+      }),
+    ),
     completion(JSON.stringify({ reply: "ok", meal: { calories: -5 } })),
     async () => Response.json({ choices: [] }),
   ])

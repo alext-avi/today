@@ -1,3 +1,4 @@
+import { MealSlots, SlotPicker, SlotReminders } from "./ui/MealSlots";
 import { Diagnostics } from "./ui/Diagnostics";
 import React, { useState, useEffect, useRef } from "react";
 import {
@@ -34,6 +35,8 @@ import {
   api,
   cache,
   cachedToday,
+  scheduleSlots,
+  setAlerts,
   day,
   disconnect,
   native,
@@ -75,7 +78,14 @@ const errorText = (e: unknown) =>
       ? e.message
       : "Could not refresh. Try again.";
 type Panel =
-  "diagnostics" | "add" | "settings" | "chat" | "library" | "template" | null;
+  | "slots"
+  | "diagnostics"
+  | "add"
+  | "settings"
+  | "chat"
+  | "library"
+  | "template"
+  | null;
 export default function App() {
   return (
     <SafeAreaProvider>
@@ -115,6 +125,7 @@ function Dashboard() {
     [activity, setActivity] = useState(false),
     [write, setWrite] = useState(false),
     [active, setActive] = useState<number | null>(null);
+  const [slotId, setSlotId] = useState<string | null>(null);
   const [edit, setEdit] = useState<Entry>(),
     [desc, setDesc] = useState(""),
     [portion, setPortion] = useState(""),
@@ -204,6 +215,13 @@ function Dashboard() {
       failure("widget", "snapshot");
       setNotice("Widget cache unavailable. Check App Groups signing.");
     }
+    try {
+      await scheduleSlots(d, k);
+    } catch {
+      setNotice(
+        "Could not schedule meal reminders. Check notification settings.",
+      );
+    }
     if (read && native) {
       try {
         setActive(await native.activity(d.zone));
@@ -271,7 +289,8 @@ function Dashboard() {
       clearInterval(interval);
     };
   }, [key, data, activity, write]);
-  function open(food?: Food, entry?: Entry) {
+  function open(food?: Food, entry?: Entry, selected: string | null = null) {
+    setSlotId(entry?.slotId ?? selected);
     setEdit(entry);
     requestId.current = Crypto.randomUUID();
     setDesc(food?.description || "");
@@ -326,7 +345,11 @@ function Dashboard() {
         });
         return;
       }
-      const entry = { ...food, favorite: favorite.trim() || undefined };
+      const entry = {
+        ...food,
+        ...(data?.slots && (slotId || edit?.slotId) ? { slotId } : {}),
+        favorite: favorite.trim() || undefined,
+      };
       await refresh(
         key,
         edit ? "update_meal" : "log_meal",
@@ -481,6 +504,12 @@ function Dashboard() {
         ) : (
           <Button text="Refresh today" press={() => run(() => refresh(key))} />
         )}
+        {current?.slots && (
+          <SlotReminders
+            slots={current.slots}
+            add={(id) => open(undefined, undefined, id)}
+          />
+        )}
         {activity && (
           <View style={[s.group, s.box]}>
             {icon("flame.fill", dark ? amber : "#bc622c")}
@@ -538,6 +567,10 @@ function Dashboard() {
                 <View style={[s.fill, { gap: 4 }]}>
                   <Text style={s.bold}>{m.description}</Text>
                   <Text style={s.small}>
+                    {m.slotId
+                      ? (current.slots?.find((slot) => slot.id === m.slotId)
+                          ?.name ?? "") + " · "
+                      : ""}
                     {time(m.eaten, current.zone)} · {m.serving}
                   </Text>
                 </View>
@@ -583,26 +616,28 @@ function Dashboard() {
           >
             <View style={s.row}>
               <Text style={[s.section, { flex: 1 }]}>
-                {panel === "diagnostics"
-                  ? "Diagnostics"
-                  : panel === "add"
-                    ? edit
-                      ? "Edit meal"
-                      : "Quick add"
-                    : panel === "settings"
-                      ? "Settings"
-                      : panel === "chat"
-                        ? "Meal chat"
-                        : panel === "library"
-                          ? tab === "Ideas"
-                            ? "I’m hungry"
-                            : tab === "Regulars"
-                              ? "Regular meals"
-                              : "Pantry"
-                          : panel === "template"
-                            ? (originalName ? "Edit " : "New ") +
-                              (isPantry ? "pantry item" : "regular meal")
-                            : ""}
+                {panel === "slots"
+                  ? "Meal slots"
+                  : panel === "diagnostics"
+                    ? "Diagnostics"
+                    : panel === "add"
+                      ? edit
+                        ? "Edit meal"
+                        : "Quick add"
+                      : panel === "settings"
+                        ? "Settings"
+                        : panel === "chat"
+                          ? "Meal chat"
+                          : panel === "library"
+                            ? tab === "Ideas"
+                              ? "I’m hungry"
+                              : tab === "Regulars"
+                                ? "Regular meals"
+                                : "Pantry"
+                            : panel === "template"
+                              ? (originalName ? "Edit " : "New ") +
+                                (isPantry ? "pantry item" : "regular meal")
+                              : ""}
               </Text>
               <Pressable
                 accessibilityLabel="Close"
@@ -613,6 +648,16 @@ function Dashboard() {
               </Pressable>
             </View>
             {warning}
+            {panel === "slots" && current?.slots && (
+              <MealSlots
+                slots={current.slots}
+                zone={current.zone}
+                busy={busy}
+                save={(action, body) => run(() => refresh(key, action, body))}
+                pushAvailable={!!current.pushAvailable}
+                toggle={(value) => run(() => setAlerts(key, current, value))}
+              />
+            )}
             {panel === "diagnostics" && (
               <Diagnostics events={events} busy={busy} inspect={inspect} />
             )}
@@ -766,12 +811,17 @@ function Dashboard() {
                           key={i}
                           muted
                           text={"name" in f ? String(f.name) : f.description}
-                          press={() => open(f)}
+                          press={() => open(f, undefined, slotId)}
                         />
                       ),
                     )}
                   </ScrollView>
                 )}
+                <SlotPicker
+                  slots={current?.slots ?? []}
+                  value={slotId}
+                  change={setSlotId}
+                />
                 <Field label="Food" value={desc} set={setDesc} />
                 <Field label="Portion" value={portion} set={setPortion} />
                 {fields}
@@ -859,6 +909,16 @@ function Dashboard() {
                     )
                   }
                 />
+                {current?.slots && (
+                  <Button
+                    muted
+                    text="Meal slots"
+                    press={() => {
+                      setError("");
+                      setPanel("slots");
+                    }}
+                  />
+                )}
                 <ThemePicker />
                 <Button muted text="Diagnostics" press={inspect} />
                 {!preview && (

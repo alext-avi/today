@@ -1,3 +1,11 @@
+import {
+  clockTime,
+  slotId,
+  saveSlot,
+  removeSlot,
+  save as saveMealSlot,
+  summarize,
+} from "./slots.ts";
 import { z } from "zod";
 const label = z.string().trim().min(1).max(160);
 const id = z.string().regex(/^[A-Za-z0-9_-]{8,80}$/);
@@ -11,8 +19,10 @@ const food = z
   })
   .strict();
 const existing = z.object({ id, revision: z.int().positive() });
-const clockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const schemas = {
+  save_slot: saveSlot,
+  remove_slot: removeSlot,
+  attribute_meal: existing.extend({ slotId: slotId.nullable() }).strict(),
   get_today: z.object({}).strict(),
   set_goals: z
     .object({
@@ -23,6 +33,7 @@ export const schemas = {
     })
     .strict(),
   log_meal: food.extend({
+    slotId: slotId.nullish(),
     favorite: label.optional(),
     id: id.describe(
       "Fresh unique request ID. Reuse only when retrying the same log.",
@@ -30,7 +41,11 @@ export const schemas = {
     eaten: z.iso.datetime({ offset: true }).optional(),
   }),
   update_meal: existing
-    .extend({ ...food.shape, favorite: label.optional() })
+    .extend({
+      ...food.shape,
+      slotId: slotId.nullish(),
+      favorite: label.optional(),
+    })
     .strict(),
   remove_meal: existing.strict(),
   save_meal: food.extend({ name: label }),
@@ -43,7 +58,7 @@ export const schemas = {
       minProtein: z.number().nonnegative().optional(),
     })
     .strict(),
-  log_saved: z.object({ name: label, id }).strict(),
+  log_saved: z.object({ name: label, id, slotId: slotId.nullish() }).strict(),
 };
 export type Action = keyof typeof schemas;
 export class Conflict extends Error {}
@@ -138,24 +153,26 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
     return result;
   }
   async function today() {
-    const [goals, meals, saved, frequent, pantryRows] = await db.batch<
-      Record<string, unknown>
-    >([
-      sql(
-        "SELECT calories,protein,coalesce(wake,'07:00') AS wake,coalesce(sleep,'23:00') AS sleep FROM goals LEFT JOIN waking_hours USING(id) WHERE id=1",
-      ),
-      sql(
-        "SELECT " +
-          fields +
-          " FROM meals WHERE day=? AND deleted=0 ORDER BY eaten,id",
-        day,
-      ),
-      sql("SELECT name,food FROM saved ORDER BY name LIMIT 100"),
-      sql(
-        "SELECT description,serving,calories,protein,estimated FROM meals WHERE deleted=0 GROUP BY description,serving,calories,protein,estimated HAVING count(*)>=2 ORDER BY count(*) DESC,max(eaten) DESC LIMIT 5",
-      ),
-      sql("SELECT name,food FROM pantry ORDER BY name LIMIT 100"),
-    ]);
+    const [goals, meals, saved, frequent, pantryRows, slotRows] =
+      await db.batch<Record<string, unknown>>([
+        sql(
+          "SELECT calories,protein,coalesce(wake,'07:00') AS wake,coalesce(sleep,'23:00') AS sleep FROM goals LEFT JOIN waking_hours USING(id) WHERE id=1",
+        ),
+        sql(
+          "SELECT " +
+            fields +
+            ",slot_id AS slotId FROM meals WHERE day=? AND deleted=0 ORDER BY eaten,id",
+          day,
+        ),
+        sql("SELECT name,food FROM saved ORDER BY name LIMIT 100"),
+        sql(
+          "SELECT description,serving,calories,protein,estimated FROM meals WHERE deleted=0 GROUP BY description,serving,calories,protein,estimated HAVING count(*)>=2 ORDER BY count(*) DESC,max(eaten) DESC LIMIT 5",
+        ),
+        sql("SELECT name,food FROM pantry ORDER BY name LIMIT 100"),
+        sql(
+          "SELECT id,name,time,remind,revision,remind_at FROM meal_slots ORDER BY time,name",
+        ),
+      ]);
     const target = goals.results[0] as
       | { calories: number; protein: number; wake: string; sleep: string }
       | undefined;
@@ -212,6 +229,7 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
       day,
       zone,
       asOf: now.toISOString(),
+      slots: summarize(slotRows.results, entries, minutes(parts)),
       goals: target ?? null,
       calories,
       protein,
@@ -234,6 +252,47 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
       case "get_today":
         schemas.get_today.parse(input);
         break;
+      case "save_slot": {
+        if (!(await saveMealSlot(db, saveSlot.parse(input))))
+          throw new Conflict(
+            "Refresh your slots. Use a unique name and up to 12 slots.",
+          );
+        break;
+      }
+      case "remove_slot": {
+        const { id, revision } = removeSlot.parse(input);
+        if (
+          !(
+            await sql(
+              "DELETE FROM meal_slots WHERE id=? AND revision=?",
+              id,
+              revision,
+            ).run()
+          ).meta.changes
+        )
+          throw new Conflict("Slot changed. Refresh before removing.");
+        break;
+      }
+      case "attribute_meal": {
+        const f = schemas.attribute_meal.parse(input);
+        if (
+          !(
+            await sql(
+              "UPDATE meals SET slot_id=?,revision=revision+1 WHERE id=? AND revision=? AND day=? AND deleted=0 AND (? IS NULL OR EXISTS(SELECT 1 FROM meal_slots WHERE id=?))",
+              f.slotId,
+              f.id,
+              f.revision,
+              day,
+              f.slotId,
+              f.slotId,
+            ).run()
+          ).meta.changes
+        )
+          throw new Conflict(
+            "Check the slot and refresh the meal before retrying.",
+          );
+        break;
+      }
       case "set_goals": {
         const g = schemas.set_goals.parse(input);
         if ((g.wake || g.sleep) && (!g.wake || !g.sleep || g.wake >= g.sleep))
@@ -326,7 +385,7 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
         const favorite = "favorite" in args ? args.favorite : undefined;
         const result = await writeMeal(
           sql(
-            "INSERT INTO meals (id,day,eaten,description,serving,calories,protein,estimated,original) SELECT ?,?,?,?,?,?,?,?,? WHERE " +
+            "INSERT INTO meals (id,day,eaten,description,serving,calories,protein,estimated,original,slot_id) SELECT ?,?,?,?,?,?,?,?, ?,? WHERE (? IS NULL OR EXISTS(SELECT 1 FROM meal_slots WHERE id=?)) AND " +
               (favorite ? favoriteGuard : "1") +
               " ON CONFLICT(id) DO NOTHING",
             args.id,
@@ -338,6 +397,9 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
             f.protein,
             +f.estimated,
             original,
+            args.slotId ?? null,
+            args.slotId ?? null,
+            args.slotId ?? null,
             ...(favorite ? [favorite] : []),
           ),
           favorite,
@@ -354,7 +416,7 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
           throw new Conflict(
             favorite
               ? "Check the diary and use a new favorite name with space in Regulars."
-              : "ID already used. Check the diary before retrying.",
+              : "ID already used or slot unavailable. Check the diary before retrying.",
           );
         break;
       }
@@ -377,16 +439,23 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
             ]
           : ["deleted=1"];
         const favorite = replacement?.favorite;
+        const slot = replacement?.slotId;
+        if (slot !== undefined) {
+          update[0] += ",slot_id=?";
+        }
         const result = await writeMeal(
           sql(
             "UPDATE meals SET " +
               update[0] +
-              ",revision=revision+1 WHERE id=? AND revision=? AND day=? AND deleted=0" +
+              ",revision=revision+1 WHERE id=? AND revision=? AND day=? AND deleted=0 AND (? IS NULL OR EXISTS(SELECT 1 FROM meal_slots WHERE id=?))" +
               (favorite ? " AND " + favoriteGuard : ""),
             ...update.slice(1),
+            ...(slot === undefined ? [] : [slot]),
             f.id,
             f.revision,
             day,
+            slot ?? null,
+            slot ?? null,
             ...(favorite ? [favorite] : []),
           ),
           favorite,

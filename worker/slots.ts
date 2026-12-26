@@ -1,0 +1,78 @@
+import { z } from "zod";
+export const slotId = z.string().regex(/^[a-z0-9-]{1,64}$/);
+export const clockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const revision = z.int().positive();
+export const saveSlot = z
+  .object({
+    id: slotId.optional(),
+    revision: revision.optional(),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(40)
+      .regex(/^[^\x00-\x1f\x7f]+$/),
+    time: clockTime,
+    remind: z.boolean(),
+    remindAt: clockTime.nullish(),
+  })
+  .strict();
+export const removeSlot = z.object({ id: slotId, revision }).strict();
+type Slot = z.infer<typeof saveSlot>;
+export async function save(db: D1Database, slot: Slot) {
+  const { id, revision, name, time, remind } = slot;
+  if ((id === undefined) !== (revision === undefined)) return false;
+  const statement = id
+    ? db
+        .prepare(
+          "UPDATE OR IGNORE meal_slots SET name=?,time=?,remind=?,remind_at=CASE WHEN ? THEN ? ELSE remind_at END,revision=revision+1 WHERE id=? AND revision=?",
+        )
+        .bind(
+          name,
+          time,
+          +remind,
+          +(slot.remindAt !== undefined),
+          slot.remindAt ?? null,
+          id,
+          revision,
+        )
+    : db
+        .prepare(
+          "INSERT OR IGNORE INTO meal_slots(name,time,remind,remind_at,id) SELECT ?,?,?,?,? WHERE (SELECT count(*) FROM meal_slots)<12",
+        )
+        .bind(name, time, +remind, slot.remindAt ?? null, crypto.randomUUID());
+  return (await statement.run()).meta.changes > 0;
+}
+export function reminderTime(time: string, override: unknown) {
+  if (typeof override === "string") return override;
+  const [h, m] = time.split(":").map(Number);
+  const due = Math.min(1439, h * 60 + m + 30);
+  return (
+    String(Math.floor(due / 60)).padStart(2, "0") +
+    ":" +
+    String(due % 60).padStart(2, "0")
+  );
+}
+export function summarize(
+  rows: Record<string, unknown>[],
+  entries: { slotId?: string | null }[],
+  minutes: number,
+) {
+  return rows.map((row) => {
+    const count = entries.filter((e) => e.slotId === row.id).length;
+    const remindAt = reminderTime(String(row.time), row.remind_at);
+    const [h, m] = remindAt.split(":").map(Number);
+    const due = h * 60 + m;
+    return {
+      id: row.id,
+      name: row.name,
+      time: row.time,
+      revision: row.revision,
+      customTime: row.remind_at !== null,
+      remind: !!row.remind,
+      count,
+      remindAt,
+      missing: !!row.remind && count === 0 && minutes >= due,
+    };
+  });
+}
