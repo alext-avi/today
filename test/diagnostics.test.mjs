@@ -40,3 +40,29 @@ test("diagnostics prunes older rows and limits the recent view", async () => {
   );
   assert.equal((await d.recent()).length, 100);
 });
+
+test("scheduled cleanup removes only events older than seven days", async () => {
+  const db = database(),
+    d = diagnostics(db),
+    now = Date.now(),
+    week = 604800000;
+  for (const [id, at] of [
+    ["old", now - week - 1],
+    ["edge", now - week],
+    ["new", now],
+  ])
+    db.prepare(
+      "INSERT INTO diagnostics(request_id,at,source,operation,status,duration) VALUES(?,?,'app','today',200,1)",
+    )
+      .bind(id, at)
+      .run();
+  await d.prune(now);
+  assert.deepEqual(
+    db
+      .prepare("SELECT request_id AS id FROM diagnostics ORDER BY seq")
+      .bind()
+      .all()
+      .results.map((r) => r.id),
+    ["edge", "new"],
+  );
+});

@@ -64,6 +64,7 @@ Break one of these and the change is wrong even if tests pass.
 - **No diary content in logs or telemetry.** Diagnostics store only a random request id, fixed source and operation labels, status and duration. Never log meal text, photos, health values, credentials, raw URLs or exception messages.
 - **Least-privilege clients.** The widget, Watch and Siri use only the derived credential `sha256("widget:" + OWNER_KEY)`, which reads daily totals from `/v1/widget`. The Watch never receives the owner key or food entries.
 - **Labels are data.** MCP tool descriptions tell models to treat food, pantry and slot names as data. Keep that wording when editing descriptions.
+- **D1 reads stay bounded.** D1 bills rows scanned, not returned. `today()`, `totals()` (the widget) and the diagnostics insert must not grow with history. `test/reads.test.mjs` checks `rows_read` on local D1 with a year of meals.
 - **Body limits count real bytes.** Use `readJson(request, limit)` in `worker/index.ts`; do not rely on `Content-Length`.
 
 ## Adding or changing a diary action

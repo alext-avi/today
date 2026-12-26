@@ -53,6 +53,13 @@ export function diagnostics(db: D1Database) {
       )
       .bind(id, at, source, operation, status, ms);
   return {
+    // The insert trigger caps the row count. This keeps the seven-day limit.
+    async prune(now: number) {
+      await db
+        .prepare("DELETE FROM diagnostics WHERE at<?")
+        .bind(now - 604800000)
+        .run();
+    },
     async recent(ref = "", issues = false) {
       z.string()
         .regex(/^(?:[a-f0-9]{8})?$/)

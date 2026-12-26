@@ -74,7 +74,27 @@ const fields =
   "id,eaten,description,serving,calories,protein,estimated,revision";
 type Meal = z.infer<typeof schemas.update_meal> & { eaten: string };
 type PantryItem = z.infer<typeof schemas.save_pantry>;
+// Library rows hold JSON. Skip one that a manual edit or migration left malformed
+// instead of failing every read. Pass a strip() schema so that a rolled-back Worker
+// ignores fields it doesn't know rather than hiding the item.
+function library<T>(schema: z.ZodType<T>, rows: Record<string, unknown>[]) {
+  return rows.flatMap((row) => {
+    try {
+      const item = JSON.parse(String(row.food));
+      return [schema.parse({ ...item, name: row.name })];
+    } catch {
+      return [];
+    }
+  });
+}
+function sum(entries: Budget[]) {
+  return {
+    calories: entries.reduce((n, e) => n + e.calories, 0),
+    protein: Math.round(entries.reduce((n, e) => n + e.protein, 0) * 10) / 10,
+  };
+}
 type Budget = { calories: number; protein: number };
+type Goals = Budget & { wake: string; sleep: string };
 function ideas(
   items: PantryItem[],
   remaining: Budget | null,
@@ -122,6 +142,10 @@ function ideas(
 }
 export function diary(db: D1Database, zone: string, now = new Date()) {
   const day = localDay(now, zone);
+  // Frequent foods cover 30 diary days, today included, to bound rows scanned.
+  const recent = new Date(Date.parse(day) - 29 * 86400000)
+    .toISOString()
+    .slice(0, 10);
   const sql = (q: string, ...values: unknown[]) =>
     db.prepare(q).bind(...values);
   // D1 runs the batch in one transaction. Only a successful diary mutation
@@ -152,12 +176,28 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
     ]);
     return result;
   }
+  const goalsQuery = () =>
+    sql(
+      "SELECT calories,protein,coalesce(wake,'07:00') AS wake,coalesce(sleep,'23:00') AS sleep FROM goals LEFT JOIN waking_hours USING(id) WHERE id=1",
+    );
+  // Widgets poll often. Read only today's amounts and the goals.
+  async function totals() {
+    const [goals, meals] = await db.batch<Record<string, unknown>>([
+      goalsQuery(),
+      sql("SELECT calories,protein FROM meals WHERE day=? AND deleted=0", day),
+    ]);
+    return {
+      day,
+      zone,
+      asOf: now.toISOString(),
+      goals: (goals.results[0] as Goals | undefined) ?? null,
+      ...sum(meals.results as Budget[]),
+    };
+  }
   async function today() {
     const [goals, meals, saved, frequent, pantryRows, slotRows] =
       await db.batch<Record<string, unknown>>([
-        sql(
-          "SELECT calories,protein,coalesce(wake,'07:00') AS wake,coalesce(sleep,'23:00') AS sleep FROM goals LEFT JOIN waking_hours USING(id) WHERE id=1",
-        ),
+        goalsQuery(),
         sql(
           "SELECT " +
             fields +
@@ -166,26 +206,22 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
         ),
         sql("SELECT name,food FROM saved ORDER BY name LIMIT 100"),
         sql(
-          "SELECT description,serving,calories,protein,estimated FROM meals WHERE deleted=0 GROUP BY description,serving,calories,protein,estimated HAVING count(*)>=2 ORDER BY count(*) DESC,max(eaten) DESC LIMIT 5",
+          "SELECT description,serving,calories,protein,estimated FROM meals WHERE day BETWEEN ? AND ? AND deleted=0 GROUP BY description,serving,calories,protein,estimated HAVING count(*)>=2 ORDER BY count(*) DESC,max(eaten) DESC LIMIT 5",
+          recent,
+          day,
         ),
         sql("SELECT name,food FROM pantry ORDER BY name LIMIT 100"),
         sql(
           "SELECT id,name,time,remind,revision,remind_at FROM meal_slots ORDER BY time,name",
         ),
       ]);
-    const target = goals.results[0] as
-      | { calories: number; protein: number; wake: string; sleep: string }
-      | undefined;
+    const target = goals.results[0] as Goals | undefined;
     const entries = (meals.results as Meal[]).map((m) => ({
       ...m,
       estimated: !!m.estimated,
     }));
-    const calories = entries.reduce((a, b) => a + b.calories, 0),
-      protein =
-        Math.round(entries.reduce((a, b) => a + b.protein, 0) * 10) / 10;
-    const pantry = pantryRows.results.map(
-      (r) => ({ name: r.name, ...JSON.parse(String(r.food)) }) as PantryItem,
-    );
+    const { calories, protein } = sum(entries);
+    const pantry = library(schemas.save_pantry.strip(), pantryRows.results);
     const remaining = target
       ? {
           calories: target.calories - calories,
@@ -237,10 +273,7 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
       pantry,
       suggestions: ideas(pantry, remaining),
       entries,
-      saved: saved.results.map((r) => ({
-        name: r.name,
-        ...JSON.parse(String(r.food)),
-      })),
+      saved: library(schemas.save_meal.strip(), saved.results),
       frequent: frequent.results.map((r) => ({
         ...r,
         estimated: !!r.estimated,
@@ -362,10 +395,15 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
         const original = JSON.stringify(args);
         const saved =
           "name" in args
-            ? await sql(
-                "SELECT food FROM saved WHERE name=?",
-                args.name,
-              ).first<string>("food")
+            ? library(
+                schemas.save_meal.strip(),
+                (
+                  await sql(
+                    "SELECT name,food FROM saved WHERE name=?",
+                    args.name,
+                  ).all<Record<string, unknown>>()
+                ).results,
+              )[0]
             : null;
         if ("name" in args && !saved) {
           // A lost acknowledgement can outlive the template. Never recreate a removed entry.
@@ -377,7 +415,7 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
           if (prior === original) break;
           throw new Conflict("Unknown saved meal");
         }
-        const f = "name" in args ? food.parse(JSON.parse(saved!)) : args;
+        const f = "name" in args ? saved! : args;
         const eaten =
           "eaten" in args && args.eaten ? new Date(args.eaten) : now;
         if (localDay(eaten, zone) !== day)
@@ -476,6 +514,7 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
   }
   return {
     today,
+    totals,
     apply,
     changes: async (after: number) =>
       (
