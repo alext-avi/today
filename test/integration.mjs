@@ -26,6 +26,31 @@ assert.ok(
   ),
 );
 console.log("Private REST and limited widget access passed");
+// Body limits must hold when a client streams without Content-Length.
+async function streamedPost(path, data, status) {
+  const bytes = new TextEncoder().encode(data);
+  await request(
+    path,
+    {
+      method: "POST",
+      headers: { ...auth, "content-type": "application/json" },
+      body: new ReadableStream({
+        start(c) {
+          c.enqueue(bytes.subarray(0, 512));
+          c.enqueue(bytes.subarray(512));
+          c.close();
+        },
+      }),
+      duplex: "half",
+    },
+    status,
+  );
+}
+await streamedPost("/v1/set_goals", "{}".padEnd(16001), 413);
+const removal = JSON.stringify({ installation: randomUUID(), token: null });
+await streamedPost("/v1/push", removal.padEnd(1025), 413);
+if (local) await streamedPost("/v1/push", removal.padEnd(1024), 200);
+console.log("Streamed body limit passed");
 const json = (body) => ({
   method: "POST",
   headers: { "content-type": "application/json" },

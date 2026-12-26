@@ -8,7 +8,7 @@ The app and remote MCP server share one Cloudflare D1 database per deployment. A
 
 Use Node 22.18+ and npm. Install dependencies with `npm ci`. Create a private key with `umask 077 && echo "OWNER_KEY=$(openssl rand -hex 32)" > .dev.vars` once. Keep that file private. Run `npx wrangler d1 migrations apply DB --local` and `npm run dev`. Use http://localhost:8787 as the origin.
 
-Run `npm run check && npm test` for the Worker tests. With the local server running use `node --env-file=.dev.vars test/integration.mjs` for a local OAuth and MCP write test. It sets goals in the local database and logs, edits and removes a synthetic meal.
+Run `npm run check && npm test` for the Worker tests. With the local server running use `node --env-file=.dev.vars test/integration.mjs` for a local OAuth and MCP write test. It sets goals in the local database and logs, edits and removes a synthetic meal. To keep your local diary untouched, pass the same `--persist-to` directory to both the migrations command and `wrangler dev`.
 
 ## Host your own Worker
 
@@ -64,7 +64,7 @@ For simulator testing, install the iOS and watchOS runtimes in Xcode. Pair an Ap
 
 ## iOS
 
-On a Mac with a configured Xcode, CocoaPods and Node, run `cd mobile && npm ci`. Set EXPO_PUBLIC_SERVER in mobile/.env.local to your Worker origin. This public URL is bundled into the app. Change bundle and App Group identifiers consistently in app.json, the widget config and both Swift sources when using your own team.
+On a Mac with a configured Xcode, CocoaPods and Node, run `cd mobile && npm ci`. Set EXPO_PUBLIC_SERVER in mobile/.env.local to your Worker origin. This public URL is bundled into the app. Change the bundle and App Group identifiers consistently when using your own team: app.json, the three expo-target.config.js files under mobile/targets, the `group` constant in mobile/targets/widget/_shared/Pace.swift, mobile/.maestro/diary.yaml, scripts/test-ios.sh and the generated.entitlements file in each target folder.
 
 Run `npx expo prebuild --clean -p ios` from mobile. This regenerates the ignored ios directory. Keep custom native code in modules and targets. Open ios/Today.xcworkspace, select your signing team for Today, TodayWidget, TodayWatch and TodayComplications and run on your iPhone. Use a Release build for standalone use away from Metro. Expo Go lacks these native extensions.
 
@@ -101,7 +101,7 @@ Run `npm ci` in the repo root and `npm ci` inside mobile. Run the following comm
 | `npm run test:ui` | Tests goals, validation, logging, editing, deletion, favorites, lost responses, offline cache and small screens. Saves a dashboard screenshot and failure traces in test-results. |
 | `npm run test:ios` | Builds the iOS app and widget against the local demo, runs Maestro on a new iPhone 16 simulator and deletes only that simulator on exit. |
 
-Stop the preview before running either UI suite because they share the same port. The preview always uses fake data. Web tests use the same React Native components, with substitutes for Keychain, native icons and deletion confirmation. Use the iOS build for HealthKit, widget and permission testing.
+Stop the preview before running either UI suite because they share the same port. When a Maestro step fails, check the screenshot and UI hierarchy saved under mobile/test-results/native before rerunning. The preview always uses fake data. Web tests use the same React Native components, with substitutes for Keychain, native icons and deletion confirmation. Use the iOS build for HealthKit, widget and permission testing.
 
 On a Mac, finish Xcode setup and install an iOS simulator runtime. Install Maestro with `brew tap mobile-dev-inc/tap` and `brew install mobile-dev-inc/tap/maestro openjdk@21`. The test script finds Homebrew Java without editing your shell profile. It saves native build output and screenshots under mobile/test-results/native.
 

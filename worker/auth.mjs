@@ -2,12 +2,8 @@ import {
   AuthorizationError,
   authorizationErrorRedirect,
 } from "@cloudflare/workers-oauth-provider";
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-export function matches(key, value) {
-  if (!key || key.length < 32 || !value) return false;
-  const digest = (s) => createHash("sha256").update(s).digest();
-  return timingSafeEqual(digest(key), digest(value));
-}
+import { createHash, randomBytes } from "node:crypto";
+import { matches } from "./credentials.mjs";
 const escape = (s) =>
   String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 export async function authorize(request, env, oauth, fetcher = fetch) {

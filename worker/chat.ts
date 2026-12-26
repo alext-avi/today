@@ -25,6 +25,8 @@ export async function chat(
   if (!env.OPENAI_API_KEY)
     throw new Conflict("Chat is disabled on this server.");
   const { message, photo, history } = input.parse(raw);
+  const unavailable = () => new Conflict("Chat unavailable. Try Quick add.");
+  // Finish before the app's 45 second timeout so the owner sees a reason.
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -63,17 +65,24 @@ export async function chat(
         },
       ],
     }),
+    signal: AbortSignal.timeout(40000),
+  }).catch(() => {
+    throw unavailable();
   });
-  if (!response.ok) throw new Conflict("Chat unavailable. Try Quick add.");
-  const result = await response.json<{
-    choices: { message: { content: string } }[];
-  }>();
-  return z
-    .object({
-      reply: z.string().max(2000),
-      meal: schemas.log_meal
-        .omit({ id: true, eaten: true, favorite: true, slotId: true })
-        .nullish(),
-    })
-    .parse(JSON.parse(result.choices[0].message.content));
+  if (!response.ok) throw unavailable();
+  // Malformed model output is a provider failure, not a bad client request.
+  try {
+    const result = await response.json<{
+      choices: { message: { content: string } }[];
+    }>();
+    return output.parse(JSON.parse(result.choices[0].message.content));
+  } catch {
+    throw unavailable();
+  }
 }
+const output = z.object({
+  reply: z.string().max(2000),
+  meal: schemas.log_meal
+    .omit({ id: true, eaten: true, favorite: true, slotId: true })
+    .nullish(),
+});
