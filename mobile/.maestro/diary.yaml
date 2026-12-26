@@ -29,20 +29,24 @@ appId: com.alexanderjthomas.today
     element:
       id: "Calories · kcal"
     direction: DOWN
-    centerElement: true
+    centerElement: false
 - tapOn:
     id: "Calories · kcal"
 - inputText: "360"
+- tapOn:
+    point: "2%,25%"
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element:
       id: "Protein · g"
     direction: DOWN
-    centerElement: true
+    centerElement: false
 - tapOn:
     id: "Protein · g"
 - inputText: "18"
-- tapOn: "Estimated values"
+# Tap the sheet's left padding, above the number pad, to dismiss it.
+- tapOn:
+    point: "2%,25%"
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Log meal"
@@ -57,7 +61,9 @@ appId: com.alexanderjthomas.today
     id: "Calories · kcal"
 - eraseText
 - inputText: "430"
-- tapOn: "Estimated values"
+# Tap the sheet's left padding, above the number pad, to dismiss it.
+- tapOn:
+    point: "2%,25%"
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Save changes"
@@ -91,7 +97,9 @@ appId: com.alexanderjthomas.today
 - tapOn:
     id: "Saturated fat · g"
 - inputText: "15"
-- tapOn: "Saturated fat · g"
+- tapOn:
+    point: "2%,25%"
+- waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Save goals"
     direction: DOWN
