@@ -28,7 +28,10 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
       if let theme = context["appearance"] as? String { defaults?.set(theme, forKey: "appearance") }
       if let data = json.data(using: .utf8),
         let incoming = try? JSONDecoder().decode(Summary.self, from: data),
-        let current = self.summary, incoming.asOf < current.asOf { return }
+        let current = self.summary, incoming.asOf < current.asOf
+      {
+        return
+      }
       defaults?.set(json, forKey: "today")
       self.summary = SummaryStore().cached()
       if !json.isEmpty { noteOutcome("watch", "sync", self.summary == nil ? 503 : 200) }
@@ -77,15 +80,23 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
         ScrollView {
           VStack(alignment: .leading, spacing: 10) {
             Text("Today").font(.headline).foregroundStyle(palette.protein)
-            if let s = link.summary, s.valid(ctx.date), let g = s.goals {
-              let pace = s.elapsed(ctx.date)
-              let ratio = s.proteinFraction
-              metric(Double(s.calories), Double(g.calories), "kcal", pace, palette.calories)
-              metric(s.protein, g.protein, "g protein", ratio, palette.protein)
+            if let s = link.summary, s.valid(ctx.date), s.goals != nil {
+              ForEach(s.metrics, id: \.key) { t in
+                let pace = s.marker(t, ctx.date)
+                VStack(alignment: .leading, spacing: 5) {
+                  Text(t.label + " · " + t.direction).font(.headline)
+                  Text(t.intake).font(.body)
+                  PaceBar(
+                    fraction: t.total / t.amount, marker: pace,
+                    tint: t.key == "calories" ? palette.calories : palette.protein)
+                  Text(t.detail(pace)).font(.caption)
+                }.fixedSize(horizontal: false, vertical: true)
+              }
               if let t = try? Date(
                 s.asOf, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
               {
-                Text("Updated \(t,style:.time)").font(.caption2).foregroundStyle(.white.opacity(0.76))
+                Text("Updated \(t,style:.time)").font(.caption2).foregroundStyle(
+                  .white.opacity(0.76))
               }
             } else {
               Text("Open Today on iPhone to sync your goals.").font(.caption)
@@ -95,18 +106,6 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
           }.padding(.horizontal, 4).privacySensitive()
         }
       }.onChange(of: phase) { _, p in if p == .active { link.refresh() } }
-    }
-  }
-  func metric(_ value: Double, _ goal: Double, _ label: String, _ pace: Double, _ tint: Color)
-    -> some View
-  {
-    VStack(alignment: .leading, spacing: 6) {
-      Text("\(Int(abs(goal-value).rounded())) \(label) \(value>goal ? "over":"left")").font(
-        .headline
-      ).fixedSize(horizontal: false, vertical: true).foregroundStyle(tint)
-      PaceBar(fraction: value / goal, marker: pace, tint: tint)
-      Text("\(Int(value.rounded())) of \(Int(goal.rounded())) · pace \(Int((pace*goal).rounded()))")
-        .font(.caption2).foregroundStyle(.white.opacity(0.76)).fixedSize(horizontal: false, vertical: true)
     }
   }
 }

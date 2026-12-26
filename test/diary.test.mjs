@@ -55,7 +55,7 @@ test("favorites do not consume until logged and repeated portions appear", async
     await a.apply("log_saved", { id, name: "usual" });
   const result = await a.today();
   assert.equal(result.protein, 10.8);
-  assert.deepEqual(result.frequent, [food]);
+  assert.deepEqual(result.frequent, [{ ...food, nutrients: { protein: 5.4 } }]);
   await assert.rejects(a.apply("log_meal", { ...entry, calories: -1 }));
   await assert.rejects(
     a.apply("set_goals", { calories: 1, protein: 2, activity: 50 }),

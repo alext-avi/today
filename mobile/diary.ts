@@ -1,3 +1,11 @@
+import {
+  catalog,
+  keys,
+  type Nutrient,
+  type Direction,
+  type Target,
+  type Values,
+} from "./nutrients";
 import { exportChanges } from "./health";
 import { Platform } from "react-native";
 import { requireOptionalNativeModule } from "expo-modules-core";
@@ -6,6 +14,7 @@ import * as Secure from "expo-secure-store";
 import Storage from "@react-native-async-storage/async-storage";
 
 export type Food = {
+  nutrients?: Values;
   description: string;
   serving: string;
   calories: number;
@@ -33,7 +42,9 @@ export type Today = {
   day: string;
   zone: string;
   asOf: string;
+  targets?: Target[];
   goals: {
+    calorieDirection?: Direction;
     calories: number;
     protein: number;
     wake?: string;
@@ -47,6 +58,8 @@ export type Today = {
   pantry?: (Food & { name: string; available: boolean })[];
   suggestions?: {
     names: string[];
+    nutrients?: Values;
+    risks?: Nutrient[];
     calories: number;
     protein: number;
     estimated: boolean;
@@ -104,14 +117,19 @@ export const native = requireOptionalNativeModule<{
   setTheme: (name: string) => Promise<void>;
   outcomes: () => Promise<Outcome[]>;
   acknowledge: (through: number) => Promise<void>;
-  authorize: (write: boolean) => Promise<void>;
+  authorize: (write: boolean, types: string[]) => Promise<void>;
   activity: (zone: string) => Promise<number | null>;
-  snapshot: (json: string, url: string, token: string) => Promise<void>;
+  snapshot: (
+    json: string,
+    url: string,
+    token: string,
+    targetsToken: string,
+  ) => Promise<void>;
   exportMeal: (
     id: string,
     eaten: string,
     cal: number,
-    protein: number,
+    nutrients: Values,
     rev: number,
     del: boolean,
   ) => Promise<void>;
@@ -193,8 +211,46 @@ export function cachedToday(raw: string | null): Today | null {
       typeof v === "string" && Number.isFinite(Date.parse(v));
     const amounts = (v: { calories: number; protein: number }) =>
       v && Number.isFinite(v.calories) && Number.isFinite(v.protein);
+    const validMap = (v?: Values) =>
+      v === undefined ||
+      (!!v &&
+        typeof v === "object" &&
+        !Array.isArray(v) &&
+        Object.entries(v).every(
+          ([k, n]) => Object.hasOwn(catalog, k) && Number.isFinite(n) && n >= 0,
+        ));
+    const validTarget = (t: Target) =>
+      t &&
+      keys.includes(t.key) &&
+      typeof t.pinned === "boolean" &&
+      ["min", "max"].includes(t.direction) &&
+      Number.isFinite(t.amount) &&
+      t.amount > 0 &&
+      Number.isFinite(t.total) &&
+      t.total >= 0 &&
+      Number.isInteger(t.unknown) &&
+      t.unknown >= 0 &&
+      Number.isFinite(t.remaining) &&
+      (t.pace === null || Number.isFinite(t.pace)) &&
+      [
+        "met",
+        "on pace",
+        "behind",
+        "over",
+        "nearing",
+        "within",
+        "incomplete",
+      ].includes(t.status);
+    if (
+      d?.targets !== undefined &&
+      (!Array.isArray(d.targets) ||
+        !d.targets.every(validTarget) ||
+        new Set(d.targets.map((t: Target) => t.key)).size !== d.targets.length)
+    )
+      return null;
     const food = (v: Food) =>
       amounts(v) &&
+      validMap(v.nutrients) &&
       text(v.description) &&
       text(v.serving) &&
       typeof v.estimated === "boolean";
@@ -212,7 +268,9 @@ export function cachedToday(raw: string | null): Today | null {
       (d.goals !== null &&
         (!amounts(d.goals) ||
           d.goals.calories <= 0 ||
-          d.goals.protein <= 0 ||
+          d.goals.protein < 0 ||
+          (d.goals.calorieDirection !== undefined &&
+            !["min", "max"].includes(d.goals.calorieDirection)) ||
           !clock(d.goals.wake) ||
           !clock(d.goals.sleep)))
     )
@@ -246,6 +304,10 @@ export function cachedToday(raw: string | null): Today | null {
       d.suggestions?.some(
         (idea: NonNullable<Today["suggestions"]>[number]) =>
           !amounts(idea) ||
+          !validMap(idea.nutrients) ||
+          (idea.risks !== undefined &&
+            (!Array.isArray(idea.risks) ||
+              !idea.risks.every((k) => keys.includes(k)))) ||
           typeof idea.estimated !== "boolean" ||
           (idea.after !== null && !amounts(idea.after)) ||
           !Array.isArray(idea.names) ||
@@ -336,16 +398,20 @@ export async function scheduleSlots(d: Today, key: string) {
   await native.syncSlotAlerts(JSON.stringify({ day, zone, slots }));
 }
 export async function cache(d: Today, key: string) {
-  const { day, zone, asOf, goals, calories, protein } = d;
+  const { day, zone, asOf, goals, calories, protein, targets } = d;
   await Storage.setItem("today", JSON.stringify(d));
   const token = await Crypto.digestStringAsync(
     Crypto.CryptoDigestAlgorithm.SHA256,
     "widget:" + key,
   );
   await native?.snapshot(
-    JSON.stringify({ day, zone, asOf, goals, calories, protein }),
+    JSON.stringify({ day, zone, asOf, goals, calories, protein, targets }),
     endpoint,
     token,
+    await Crypto.digestStringAsync(
+      Crypto.CryptoDigestAlgorithm.SHA256,
+      "targets:" + key,
+    ),
   );
 }
 export async function disconnect() {
@@ -354,7 +420,7 @@ export async function disconnect() {
   await native?.acknowledge(Date.now()).catch(() => {});
   if (!preview) await Secure.deleteItemAsync("today-key");
   await Storage.multiRemove(["today", "activity", "export", "cursor"]);
-  await native?.snapshot("", "", "");
+  await native?.snapshot("", "", "", "");
 }
 export async function sync(key: string) {
   const bridge = native;
@@ -371,7 +437,7 @@ export async function sync(key: string) {
         m.id,
         m.eaten,
         m.calories,
-        m.protein,
+        m.nutrients ?? { protein: m.protein },
         m.revision,
         !!m.deleted,
       ),

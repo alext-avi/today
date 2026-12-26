@@ -1,8 +1,10 @@
 import AppIntents
 import Foundation
+import Security
+import WidgetKit
 
 @available(iOS 16.0, *)
-private func report(proteinOnly: Bool) async -> String {
+private func report(_ key: NutrientKey) async -> String {
   let store = SummaryStore()
   #if os(watchOS)
     let source = "watch-siri"
@@ -11,34 +13,147 @@ private func report(proteinOnly: Bool) async -> String {
     let source = "siri"
     let live = try? await store.fetch(source: source)
   #endif
-  let operation = proteinOnly ? "protein" : "budget"
-  guard let s = live ?? store.cached(), s.valid(Date()), let g = s.goals else {
-    noteOutcome(source, operation, 503)
+  guard let s = live ?? store.cached(), s.valid(Date()) else {
+    noteOutcome(source, "target", 503)
     return "Open Today to refresh your goals."
   }
-  noteOutcome(source, operation, live == nil ? 304 : 200)
-  let pace = Int((Double(g.calories) * s.elapsed(Date())).rounded())
-  let protein = g.protein * s.proteinFraction
-  let gap = Int((protein - s.protein).rounded())
-  let status = gap > 0 ? "\(gap) grams behind protein pace." : "On protein pace."
+  noteOutcome(source, "target", live == nil ? 304 : 200)
   let prefix = live == nil ? "From your last sync. " : ""
-  if proteinOnly {
-    return prefix
-      + "You’ve had \(Int(s.protein.rounded())) grams of protein. At \(s.calories) calories, your pace is \(Int(protein.rounded())) grams. "
-      + status
+  guard let t = s.metrics.first(where: { $0.key == key.rawValue }) else {
+    return prefix + "No \(key.label.lowercased()) target set."
   }
-  let left = g.calories - s.calories
+  let missing = t.unknown > 0 ? "At least " : ""
+  let goal = t.direction == "min" ? "minimum" : "maximum"
+  let pace = s.marker(t, Date())
+  let progress =
+    s.goals == nil
+    ? ""
+    : " Pace is \(quantity(pace*t.amount)) \(t.unit). \(t.detail(pace).replacingOccurrences(of:"✓ ",with:""))."
   return prefix
-    + "You’ve eaten \(s.calories) calories. Your pace is \(pace). You’re \(abs(left)) calories \(left<0 ? "over budget":"under budget"). "
-    + status
+    + "\(t.label). \(missing)\(quantity(t.total)) \(t.unit) logged. Daily \(goal) \(quantity(t.amount)) \(t.unit)."
+    + progress
 }
+
+@available(iOS 16.0, *)
+struct CheckTargetIntent: AppIntent {
+  static var title: LocalizedStringResource = "Check daily target"
+  static var authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+  @Parameter(title: "Nutrient") var nutrient: NutrientKey
+  func perform() async throws -> some IntentResult & ProvidesDialog {
+    let answer = await report(nutrient)
+    return .result(dialog: "\(answer)")
+  }
+}
+
+#if os(iOS)
+  @available(iOS 16.0, *)
+  enum LimitKind: String, AppEnum {
+    case min, max
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Goal type"
+    static var caseDisplayRepresentations: [LimitKind: DisplayRepresentation] = [
+      .min: "Minimum", .max: "Maximum",
+    ]
+  }
+  private func changeGoal(_ key: NutrientKey, amount: Double? = nil, direction: String? = nil) async
+    -> String
+  {
+    let defaults = UserDefaults(suiteName: group)
+    let action = amount == nil ? "remove_target" : "set_target"
+    guard let base = defaults?.string(forKey: "endpoint"),
+      let url = URL(string: base + "/v1/" + action)
+    else { return "Open Today to connect." }
+    #if targetEnvironment(simulator)
+      let demo = ["http://127.0.0.1:4187", "http://127.0.0.1:4189"].contains(base)
+    #else
+      let demo = false
+    #endif
+    guard demo || url.scheme == "https" else { return "Check your Today connection." }
+    // Private app keychain. No access group shared with widgets or Watch.
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "TodayTargets",
+      kSecAttrAccount as String: base, kSecReturnData as String: true,
+    ]
+    var item: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+      let data = item as? Data
+    else { return "Open Today to connect." }
+    do {
+      var req = URLRequest(url: url, timeoutInterval: 10)
+      req.httpMethod = "POST"
+      var payload: [String: Any] = ["key": key.rawValue]
+      if let amount, let direction {
+        payload["amount"] = amount
+        payload["direction"] = direction
+      }
+      req.httpBody = try JSONSerialization.data(withJSONObject: payload)
+      req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      req.setValue("siri", forHTTPHeaderField: "X-Today-Source")
+      req.setValue(
+        "Bearer " + String(decoding: data, as: UTF8.self), forHTTPHeaderField: "Authorization")
+      let (body, response) = try await URLSession.shared.data(for: req)
+      let code = (response as? HTTPURLResponse)?.statusCode ?? 503
+      noteOutcome("siri", "target", code == 200 ? 200 : 503)
+      guard code == 200, defaults?.string(forKey: "endpoint") == base else {
+        return "Couldn’t confirm the change. Check Today."
+      }
+      let summary = try JSONDecoder().decode(Summary.self, from: body)
+      defaults?.set(
+        String(decoding: try JSONEncoder().encode(summary), as: UTF8.self), forKey: "today")
+      WidgetCenter.shared.reloadAllTimelines()
+      return amount == nil ? "Removed the \(key.label) target." : "Updated the \(key.label) target."
+    } catch {
+      noteOutcome("siri", "target", 503)
+      return "Couldn’t confirm the change. Check Today."
+    }
+  }
+  @available(iOS 16.0, *)
+  struct SetTargetIntent: AppIntent {
+    static var title: LocalizedStringResource = "Set daily target"
+    static var authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+    @Parameter(title: "Nutrient") var nutrient: NutrientKey
+    @Parameter(title: "Goal type") var kind: LimitKind
+    @Parameter(
+      title: "Amount",
+      description:
+        "Use kcal for calories, µg for vitamin D, mg for minerals and grams for other nutrients.")
+    var amount: Double
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+      guard amount.isFinite, amount > 0, amount <= 1_000_000,
+        (amount * 1000).rounded() / 1000 == amount,
+        nutrient != .calories || (amount <= 50000 && amount.rounded() == amount)
+      else {
+        return .result(dialog: "Enter a positive amount. Calories must be whole numbers.")
+      }
+      let question =
+        "Set your daily \(nutrient.label.lowercased()) \(kind == .min ? "minimum":"maximum") to \(quantity(amount)) \(nutrient.unit)?"
+      try await requestConfirmation(result: .result(dialog: "\(question)"))
+      let reply = await changeGoal(nutrient, amount: amount, direction: kind.rawValue)
+      return .result(dialog: "\(reply)")
+    }
+  }
+  @available(iOS 16.0, *)
+  struct RemoveTargetIntent: AppIntent {
+    static var title: LocalizedStringResource = "Remove daily target"
+    static var authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+    @Parameter(title: "Nutrient") var nutrient: NutrientKey
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+      guard nutrient != .calories else {
+        return .result(dialog: "Calories are required. Use Set daily target to change them.")
+      }
+      let name = nutrient.label
+      try await requestConfirmation(result: .result(dialog: "Remove your \(name) target?"))
+      let reply = await changeGoal(nutrient)
+      return .result(dialog: "\(reply)")
+    }
+  }
+#endif
 
 @available(iOS 16.0, *)
 struct BudgetIntent: AppIntent {
   static var title: LocalizedStringResource = "Check calorie pace"
   static var authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
   func perform() async throws -> some IntentResult & ProvidesDialog {
-    let answer = await report(proteinOnly: false)
+    let answer = await report(.calories)
     return .result(dialog: "\(answer)")
   }
 }
@@ -47,13 +162,31 @@ struct ProteinIntent: AppIntent {
   static var title: LocalizedStringResource = "Check protein pace"
   static var authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
   func perform() async throws -> some IntentResult & ProvidesDialog {
-    let answer = await report(proteinOnly: true)
+    let answer = await report(.protein)
     return .result(dialog: "\(answer)")
   }
 }
 @available(iOS 16.0, *)
 struct TodayShortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
+    AppShortcut(
+      intent: CheckTargetIntent(),
+      phrases: [
+        "Check my \(\.$nutrient) target in \(.applicationName)",
+        "Check my \(\.$nutrient) in \(.applicationName)",
+      ], shortTitle: "Check target", systemImageName: "chart.bar")
+    #if os(iOS)
+      AppShortcut(
+        intent: SetTargetIntent(),
+        phrases: [
+          "Set my \(\.$nutrient) target in \(.applicationName)",
+          "Set a target in \(.applicationName)",
+        ], shortTitle: "Set target", systemImageName: "target")
+      AppShortcut(
+        intent: RemoveTargetIntent(),
+        phrases: ["Remove my \(\.$nutrient) target in \(.applicationName)"],
+        shortTitle: "Remove target", systemImageName: "minus.circle")
+    #endif
     AppShortcut(
       intent: BudgetIntent(),
       phrases: [

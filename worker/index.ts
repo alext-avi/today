@@ -6,7 +6,12 @@ import {
 import { createMcpHandler } from "agents/mcp/server";
 import { z } from "zod";
 import { authorize } from "./auth.mjs";
-import { matches, matchesWidget, validOwnerKey } from "./credentials.mjs";
+import {
+  matches,
+  matchesTargets,
+  matchesWidget,
+  validOwnerKey,
+} from "./credentials.mjs";
 import { server } from "./mcp.mjs";
 import { diary, Conflict, schemas, type Action } from "./diary.ts";
 import { begin, diagnostics } from "./diagnostics.ts";
@@ -125,9 +130,23 @@ const routes = {
           ?.match(/^Bearer (.+)$/)?.[1];
         if (path === "/v1/widget" && matchesWidget(env.OWNER_KEY, key)) {
           trace.authenticated = true;
-          const { day, zone, asOf, goals, calories, protein } =
+          const { day, zone, asOf, goals, calories, protein, targets } =
             await store.today();
-          return json({ day, zone, asOf, goals, calories, protein });
+          return json({ day, zone, asOf, goals, calories, protein, targets });
+        }
+        if (
+          request.method === "POST" &&
+          (path === "/v1/set_target" || path === "/v1/remove_target") &&
+          matchesTargets(env.OWNER_KEY, key)
+        ) {
+          trace.authenticated = true;
+          const result = await store.apply(
+            path === "/v1/set_target" ? "set_target" : "remove_target",
+            await readJson(request, 1024),
+          );
+          if (!("day" in result)) throw new Error();
+          const { day, zone, asOf, goals, calories, protein, targets } = result;
+          return json({ day, zone, asOf, goals, calories, protein, targets });
         }
         if (!matches(env.OWNER_KEY, key))
           return json({ error: "Check your owner key." }, 401);

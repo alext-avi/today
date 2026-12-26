@@ -226,7 +226,69 @@ if (local) {
     (await call("remove_saved", { name })).calories,
     initial.calories,
   );
-  await call("set_goals", { calories: 2000, protein: 125 });
+  const limited = {
+    authorization: "Bearer " + hash("targets:" + key).digest("hex"),
+  };
+  const fiber = { key: "fiber", amount: 25, direction: "min" };
+  await request("/v1/today", { headers: limited }, 401);
+  await request(
+    "/v1/set_goals",
+    { ...json({ calories: 100 }), headers: limited },
+    401,
+  );
+  await request("/v1/set_target", { ...json(fiber), headers: widget }, 401);
+  const result = await (
+    await request("/v1/set_target", { ...json(fiber), headers: limited })
+  ).json();
+  assert.ok(
+    !("entries" in result) && result.targets.some((t) => t.key === "fiber"),
+  );
+  assert.equal(
+    (
+      await call("set_target", {
+        key: "calories",
+        direction: "min",
+        amount: 2100,
+      })
+    ).goals.calorieDirection,
+    "min",
+  );
+  assert.ok(
+    (
+      await call("set_target", {
+        key: "saturatedFat",
+        direction: "max",
+        amount: 15,
+      })
+    ).targets.some((t) => t.key === "saturatedFat"),
+  );
+  const checkId = randomUUID();
+  const check = await call("log_meal", {
+    id: checkId,
+    description: "Target test",
+    serving: "portion",
+    calories: 500,
+    estimated: true,
+    nutrients: { fiber: 25, saturatedFat: 13 },
+  });
+  assert.equal(check.targets.find((t) => t.key === "fiber").status, "met");
+  assert.equal(
+    check.targets.find((t) => t.key === "saturatedFat").status,
+    "nearing",
+  );
+  const totals = await (
+    await request("/v1/widget", { headers: widget })
+  ).json();
+  assert.deepEqual(totals.targets, check.targets);
+  assert.ok(!("entries" in totals));
+  await call("remove_meal", { id: checkId, revision: 1 });
+  await call("remove_target", { key: "fiber" });
+  await call("remove_target", { key: "saturatedFat" });
+  await call("set_goals", {
+    calories: 2000,
+    protein: 125,
+    calorieDirection: "max",
+  });
   for (let i = 0; i < 2; i++)
     assert.equal(
       (await call("log_meal", food)).calories,
