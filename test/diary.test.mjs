@@ -55,7 +55,7 @@ test("favorites do not consume until logged and repeated portions appear", async
     await a.apply("log_saved", { id, name: "usual" });
   const result = await a.today();
   assert.equal(result.protein, 10.8);
-  assert.deepEqual(result.frequent, [food]);
+  assert.deepEqual(result.frequent, [{ ...food, nutrients: { protein: 5.4 } }]);
   await assert.rejects(a.apply("log_meal", { ...entry, calories: -1 }));
   await assert.rejects(
     a.apply("set_goals", { calories: 1, protein: 2, activity: 50 }),
@@ -221,14 +221,17 @@ test("frequent foods cover today and the 29 days before it", async () => {
   const at = (date) => diary(db, zone, new Date(date + "T12:00:00-05:00"));
   await at("2026-01-01").apply("log_meal", { ...entry, id: "portion-1" });
   await at("2026-01-02").apply("log_meal", { ...entry, id: "portion-2" });
-  assert.deepEqual((await at("2026-01-30").today()).frequent, [food]);
+  assert.deepEqual((await at("2026-01-30").today()).frequent, [
+    { ...food, nutrients: { protein: food.protein } },
+  ]);
   assert.deepEqual((await at("2026-01-31").today()).frequent, []);
   // A later diary day must not count toward an earlier snapshot.
   assert.deepEqual((await at("2026-01-01").today()).frequent, []);
 });
 test("widget totals match the full diary", async () => {
   const d = diary(database(), zone, now);
-  const widget = ({ day, zone, asOf, goals, calories, protein }) => ({
+  const widget = ({ day, zone, asOf, goals, calories, protein, targets }) => ({
+    targets,
     day,
     zone,
     asOf,
@@ -264,8 +267,17 @@ test("malformed regulars and pantry items are skipped, not fatal", async () => {
       db.prepare(`INSERT INTO ${table} VALUES(?,?)`).bind(name, json).run();
   const result = await d.apply("log_meal", entry);
   assert.equal(result.calories, 160);
-  assert.deepEqual(result.saved, [{ name: "Usual", ...food }]);
-  assert.deepEqual(result.pantry, [{ name: "Oats", ...food, available: true }]);
+  assert.deepEqual(result.saved, [
+    { name: "Usual", ...food, nutrients: { protein: food.protein } },
+  ]);
+  assert.deepEqual(result.pantry, [
+    {
+      name: "Oats",
+      ...food,
+      available: true,
+      nutrients: { protein: food.protein },
+    },
+  ]);
   await assert.rejects(
     d.apply("log_saved", { name: "Broken", id: "example-002" }),
     /Unknown saved meal/,
@@ -277,7 +289,9 @@ test("library items saved by a newer Worker still load", async () => {
   db.prepare("INSERT INTO saved VALUES(?,?)")
     .bind("Later", JSON.stringify({ ...food, addedLater: 3 }))
     .run();
-  assert.deepEqual((await d.today()).saved, [{ name: "Later", ...food }]);
+  assert.deepEqual((await d.today()).saved, [
+    { name: "Later", ...food, nutrients: { protein: food.protein } },
+  ]);
   const logged = await d.apply("log_saved", { name: "Later", id: entry.id });
   assert.equal(logged.calories, 160);
 });

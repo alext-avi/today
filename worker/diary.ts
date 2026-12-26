@@ -1,4 +1,17 @@
 import {
+  convert,
+  decode,
+  ideas,
+  mode,
+  nutrients,
+  removeTarget,
+  setTarget,
+  summarizeTargets,
+  targetSchema,
+  values,
+} from "./nutrients.ts";
+import { catalog, status, type Direction } from "../mobile/nutrients.ts";
+import {
   clockTime,
   slotId,
   saveSlot,
@@ -14,7 +27,8 @@ const food = z
     description: label,
     serving: label,
     calories: z.int().min(0).max(50000),
-    protein: z.number().min(0).max(5000).multipleOf(0.1),
+    protein: z.number().min(0).max(1000000).multipleOf(0.001).optional(),
+    nutrients: nutrients.optional(),
     estimated: z.boolean(),
   })
   .strict();
@@ -24,12 +38,19 @@ export const schemas = {
   remove_slot: removeSlot,
   attribute_meal: existing.extend({ slotId: slotId.nullable() }).strict(),
   get_today: z.object({}).strict(),
+  set_target: setTarget,
+  remove_target: removeTarget,
   set_goals: z
     .object({
       wake: clockTime.optional(),
       sleep: clockTime.optional(),
       calories: z.int().positive().max(50000),
-      protein: z.number().positive().max(5000).multipleOf(0.1),
+      protein: z.number().positive().max(5000).multipleOf(0.001).optional(),
+      calorieDirection: mode.optional(),
+      targets: z
+        .array(targetSchema)
+        .max(Object.keys(catalog).length)
+        .optional(),
     })
     .strict(),
   log_meal: food.extend({
@@ -55,6 +76,8 @@ export const schemas = {
   suggest_pantry: z
     .object({
       maxCalories: z.int().positive().optional(),
+      minimums: nutrients.optional(),
+      maximums: nutrients.optional(),
       minProtein: z.number().nonnegative().optional(),
     })
     .strict(),
@@ -71,78 +94,61 @@ export function localDay(date: Date, zone: string) {
   }).format(date);
 }
 const fields =
-  "id,eaten,description,serving,calories,protein,estimated,revision";
-type Meal = z.infer<typeof schemas.update_meal> & { eaten: string };
-type PantryItem = z.infer<typeof schemas.save_pantry>;
-// Library rows hold JSON. Skip one that a manual edit or migration left malformed
-// instead of failing every read. Pass a strip() schema so that a rolled-back Worker
-// ignores fields it doesn't know rather than hiding the item.
-function library<T>(schema: z.ZodType<T>, rows: Record<string, unknown>[]) {
-  return rows.flatMap((row) => {
+  "id,eaten,description,serving,calories,protein,nutrients,estimated,revision";
+type Meal = Omit<z.infer<typeof schemas.update_meal>, "nutrients"> & {
+  eaten: string;
+  nutrients: string | null;
+};
+function library(rows: Record<string, unknown>[], pantry: boolean) {
+  const schema = (pantry ? schemas.save_pantry : schemas.save_meal).strip();
+  return rows.flatMap((r) => {
     try {
-      const item = JSON.parse(String(row.food));
-      return [schema.parse({ ...item, name: row.name })];
+      const parsed = schema.parse({
+        ...JSON.parse(String(r.food)),
+        name: r.name,
+      });
+      return [
+        {
+          ...decode(parsed),
+          available: "available" in parsed ? !!parsed.available : true,
+        },
+      ];
     } catch {
       return [];
     }
   });
 }
-function sum(entries: Budget[]) {
-  return {
-    calories: entries.reduce((n, e) => n + e.calories, 0),
-    protein: Math.round(entries.reduce((n, e) => n + e.protein, 0) * 10) / 10,
-  };
-}
-type Budget = { calories: number; protein: number };
-type Goals = Budget & { wake: string; sleep: string };
-function ideas(
-  items: PantryItem[],
-  remaining: Budget | null,
-  filters: z.infer<typeof schemas.suggest_pantry> = {},
+// Old editors send protein alone, including a placeholder zero for unknown
+// protein. An explicit nutrient map is always a full replacement.
+function preserveNutrients(
+  item: z.infer<typeof food>,
+  prior: ReturnType<typeof values>,
 ) {
-  const available = items.filter((i) => i.available);
-  const limit = Math.min(
-    remaining?.calories ?? Infinity,
-    filters.maxCalories ?? Infinity,
+  if (item.protein === 0 && prior.protein === undefined) delete item.protein;
+  item.nutrients = { ...prior, protein: item.protein };
+}
+// Keep the pre-migration serialization for protein-only retries.
+function originalRequest(
+  input: z.infer<typeof schemas.log_meal> | z.infer<typeof schemas.log_saved>,
+) {
+  if ("name" in input) return JSON.stringify(input);
+  const map = values(input);
+  return JSON.stringify(
+    schemas.log_meal.parse({
+      ...input,
+      protein: map.protein,
+      nutrients: Object.keys(map).some((k) => k !== "protein")
+        ? map
+        : undefined,
+    }),
   );
-  const target = Math.max(0, remaining?.protein ?? 0, filters.minProtein ?? 0);
-  const options = [];
-  for (let i = 0; i < available.length; i++) {
-    for (let j = i; j < available.length; j++) {
-      const parts = i === j ? [available[i]] : [available[i], available[j]];
-      const calories = parts.reduce((n, item) => n + item.calories, 0);
-      const protein =
-        Math.round(parts.reduce((n, item) => n + item.protein, 0) * 10) / 10;
-      if (calories > limit || protein < (filters.minProtein ?? 0)) continue;
-      options.push({
-        names: parts.map((item) => item.name),
-        calories,
-        protein,
-        estimated: parts.some((item) => item.estimated),
-        after: remaining
-          ? {
-              calories: remaining.calories - calories,
-              protein: Math.round((remaining.protein - protein) * 10) / 10,
-            }
-          : null,
-      });
-    }
-  }
-  // Prefer protein still needed per calorie. Once met, prefer simple choices.
-  const score = (o: Budget) =>
-    Math.min(target, o.protein) / Math.max(1, o.calories);
-  return options
-    .sort(
-      (a, b) =>
-        score(b) - score(a) ||
-        a.names.length - b.names.length ||
-        a.calories - b.calories,
-    )
-    .slice(0, 5);
 }
 export function diary(db: D1Database, zone: string, now = new Date()) {
   const day = localDay(now, zone);
   // Frequent foods cover 30 diary days, today included, to bound rows scanned.
+  // SQLite encodes REAL 10 as 10.0. Match the canonical JSON written by log_meal.
+  const frequentMap =
+    "coalesce(nutrients,json_object('protein',CASE WHEN protein=CAST(protein AS INTEGER) THEN CAST(protein AS INTEGER) ELSE protein END))";
   const recent = new Date(Date.parse(day) - 29 * 86400000)
     .toISOString()
     .slice(0, 10);
@@ -163,7 +169,7 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
       description: item.description,
       serving: item.serving,
       calories: item.calories,
-      protein: item.protein,
+      nutrients: values(item),
       estimated: item.estimated,
     });
     const [result] = await db.batch([
@@ -178,24 +184,72 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
   }
   const goalsQuery = () =>
     sql(
-      "SELECT calories,protein,coalesce(wake,'07:00') AS wake,coalesce(sleep,'23:00') AS sleep FROM goals LEFT JOIN waking_hours USING(id) WHERE id=1",
+      "SELECT calories,coalesce((SELECT direction FROM calorie_mode WHERE id=1),'max') AS calorieDirection,coalesce(wake,'07:00') AS wake,coalesce(sleep,'23:00') AS sleep FROM goals LEFT JOIN waking_hours USING(id) WHERE id=1",
     );
-  // Widgets poll often. Read only today's amounts and the goals.
-  async function totals() {
-    const [goals, meals] = await db.batch<Record<string, unknown>>([
-      goalsQuery(),
-      sql("SELECT calories,protein FROM meals WHERE day=? AND deleted=0", day),
-    ]);
+  const targetsQuery = () =>
+    sql("SELECT key,amount,direction,pinned FROM targets ORDER BY rowid");
+  // Both routes use the same rollup. Only aggregate fields can leave via widget credentials.
+  function summary(
+    goals: Record<string, unknown>[],
+    rows: Record<string, unknown>[],
+    entries: {
+      calories: number;
+      protein: number;
+      nutrients: import("../mobile/nutrients.ts").Values;
+    }[],
+  ) {
+    const goal = goals[0] as
+      | {
+          calories: number;
+          calorieDirection: Direction;
+          wake: string;
+          sleep: string;
+        }
+      | undefined;
+    const calories = entries.reduce((s, m) => s + m.calories, 0);
+    const protein =
+      Math.round(entries.reduce((s, m) => s + m.protein, 0) * 1000) / 1000;
+    const targets = summarizeTargets(
+      rows,
+      entries,
+      goal ? Math.min(1, calories / goal.calories) : null,
+    );
+    const proteinTarget = targets.find((t) => t.key === "protein");
     return {
       day,
       zone,
       asOf: now.toISOString(),
-      goals: (goals.results[0] as Goals | undefined) ?? null,
-      ...sum(meals.results as Budget[]),
+      calories,
+      protein,
+      targets,
+      goals: goal
+        ? {
+            ...goal,
+            protein: proteinTarget?.amount ?? 0,
+            proteinEnabled: !!proteinTarget,
+          }
+        : null,
     };
   }
+  async function totals() {
+    const [goals, rows, meals] = await db.batch<Record<string, unknown>>([
+      goalsQuery(),
+      targetsQuery(),
+      sql(
+        "SELECT calories,protein,nutrients FROM meals WHERE day=? AND deleted=0",
+        day,
+      ),
+    ]);
+    return summary(
+      goals.results,
+      rows.results,
+      (meals.results as Pick<Meal, "calories" | "protein" | "nutrients">[]).map(
+        decode,
+      ),
+    );
+  }
   async function today() {
-    const [goals, meals, saved, frequent, pantryRows, slotRows] =
+    const [goals, meals, saved, frequent, pantryRows, slotRows, targetRows] =
       await db.batch<Record<string, unknown>>([
         goalsQuery(),
         sql(
@@ -206,7 +260,7 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
         ),
         sql("SELECT name,food FROM saved ORDER BY name LIMIT 100"),
         sql(
-          "SELECT description,serving,calories,protein,estimated FROM meals WHERE day BETWEEN ? AND ? AND deleted=0 GROUP BY description,serving,calories,protein,estimated HAVING count(*)>=2 ORDER BY count(*) DESC,max(eaten) DESC LIMIT 5",
+          `SELECT description,serving,calories,protein,${frequentMap} AS nutrients,estimated FROM meals WHERE day BETWEEN ? AND ? AND deleted=0 GROUP BY description,serving,calories,protein,${frequentMap},estimated HAVING count(*)>=2 ORDER BY count(*) DESC,max(eaten) DESC LIMIT 5`,
           recent,
           day,
         ),
@@ -214,14 +268,15 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
         sql(
           "SELECT id,name,time,remind,revision,remind_at FROM meal_slots ORDER BY time,name",
         ),
+        targetsQuery(),
       ]);
-    const target = goals.results[0] as Goals | undefined;
     const entries = (meals.results as Meal[]).map((m) => ({
-      ...m,
+      ...decode(m),
       estimated: !!m.estimated,
     }));
-    const { calories, protein } = sum(entries);
-    const pantry = library(schemas.save_pantry.strip(), pantryRows.results);
+    const totals = summary(goals.results, targetRows.results, entries);
+    const { calories, protein, targets, goals: target } = totals;
+    const pantry = library(pantryRows.results, true);
     const remaining = target
       ? {
           calories: target.calories - calories,
@@ -252,6 +307,17 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
         ) / 10
       : 0;
     return {
+      catalog,
+      ...totals,
+      calorieStatus: target
+        ? status(
+            target.calorieDirection,
+            calories,
+            target.calories,
+            Math.round(elapsed * target.calories),
+            0,
+          )
+        : null,
       pace: target
         ? {
             calories: Math.round(elapsed * target.calories),
@@ -262,24 +328,41 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
             ),
           }
         : null,
-      day,
-      zone,
-      asOf: now.toISOString(),
       slots: summarize(slotRows.results, entries, minutes(parts)),
-      goals: target ?? null,
-      calories,
-      protein,
       remaining,
       pantry,
-      suggestions: ideas(pantry, remaining),
+      suggestions: ideas(
+        pantry,
+        remaining,
+        targets,
+        target?.calorieDirection ?? "max",
+      ),
       entries,
-      saved: library(schemas.save_meal.strip(), saved.results),
+      saved: library(saved.results, false).map(
+        ({ available, ...item }) => item,
+      ),
       frequent: frequent.results.map((r) => ({
-        ...r,
+        ...decode(r),
         estimated: !!r.estimated,
       })),
     };
   }
+  const upsert = (t: z.infer<typeof targetSchema>) =>
+    sql(
+      "INSERT INTO targets(key,amount,direction,pinned) VALUES(?,?,?,coalesce(?,1)) ON CONFLICT(key) DO UPDATE SET amount=excluded.amount,direction=excluded.direction,pinned=coalesce(?,targets.pinned)",
+      t.key,
+      t.amount,
+      t.direction,
+      t.pinned == null ? null : +t.pinned,
+      t.pinned == null ? null : +t.pinned,
+    );
+  const calorieGoal = (n: number) =>
+    sql(
+      "INSERT INTO goals(id,calories,protein) VALUES(1,?,0) ON CONFLICT(id) DO UPDATE SET calories=excluded.calories",
+      n,
+    );
+  const calorieMode = (direction: Direction) =>
+    sql("INSERT OR REPLACE INTO calorie_mode VALUES(1,?)", direction);
   async function apply(action: Action, input: unknown) {
     switch (action) {
       case "get_today":
@@ -326,19 +409,38 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
           );
         break;
       }
+      case "remove_target": {
+        const { key } = removeTarget.parse(input);
+        await sql("DELETE FROM targets WHERE key=?", key).run();
+        break;
+      }
+      case "set_target": {
+        const t = setTarget.parse(input),
+          amount = convert(t);
+        if (t.key === "calories")
+          await db.batch([calorieGoal(amount), calorieMode(t.direction)]);
+        else await upsert({ ...t, key: t.key, amount }).run();
+        break;
+      }
       case "set_goals": {
         const g = schemas.set_goals.parse(input);
         if ((g.wake || g.sleep) && (!g.wake || !g.sleep || g.wake >= g.sleep))
           throw new Conflict(
             "Use a wake time earlier than bedtime on the same day.",
           );
-        const queries = [
-          sql(
-            "INSERT OR REPLACE INTO goals VALUES(1,?,?)",
-            g.calories,
-            g.protein,
-          ),
-        ];
+        const queries = [calorieGoal(g.calories)];
+        if (g.calorieDirection) queries.push(calorieMode(g.calorieDirection));
+        if (g.targets) {
+          if (
+            g.protein !== undefined ||
+            new Set(g.targets.map((t) => t.key)).size !== g.targets.length
+          )
+            throw new Conflict("Choose one target per nutrient.");
+          queries.push(sql("DELETE FROM targets"), ...g.targets.map(upsert));
+        } else if (g.protein !== undefined)
+          queries.push(
+            upsert({ key: "protein", amount: g.protein, direction: "min" }),
+          );
         if (g.wake && g.sleep)
           queries.push(
             sql(
@@ -353,7 +455,13 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
       case "suggest_pantry": {
         const filters = schemas.suggest_pantry.parse(input);
         const d = await today();
-        const suggestions = ideas(d.pantry, d.remaining, filters);
+        const suggestions = ideas(
+          d.pantry,
+          d.remaining,
+          d.targets,
+          d.goals?.calorieDirection ?? "max",
+          filters,
+        );
         return {
           remaining: d.remaining,
           suggestions,
@@ -377,10 +485,22 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
       case "save_meal": {
         const { name, ...item } = schemas[action].parse(input);
         const table = action === "save_meal" ? "saved" : "pantry";
+        if (item.protein !== undefined && item.nutrients === undefined) {
+          const previous = await sql(
+            `SELECT name,food FROM ${table} WHERE name=?`,
+            name,
+          ).all<Record<string, unknown>>();
+          const prior = library(previous.results, action === "save_pantry")[0];
+          if (prior) preserveNutrients(item, prior.nutrients);
+        }
         const saved = await sql(
           `INSERT OR REPLACE INTO ${table} SELECT ?,? WHERE (SELECT count(*) FROM ${table})<100 OR EXISTS(SELECT 1 FROM ${table} WHERE name=?)`,
           name,
-          JSON.stringify(item),
+          JSON.stringify({
+            ...item,
+            protein: undefined,
+            nutrients: values(item),
+          }),
           name,
         ).run();
         if (!saved.meta.changes)
@@ -392,17 +512,17 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
       case "log_saved":
       case "log_meal": {
         const args = schemas[action].parse(input);
-        const original = JSON.stringify(args);
+        const original = originalRequest(args);
         const saved =
           "name" in args
             ? library(
-                schemas.save_meal.strip(),
                 (
                   await sql(
                     "SELECT name,food FROM saved WHERE name=?",
                     args.name,
                   ).all<Record<string, unknown>>()
                 ).results,
+                false,
               )[0]
             : null;
         if ("name" in args && !saved) {
@@ -421,9 +541,10 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
         if (localDay(eaten, zone) !== day)
           throw new Conflict("Only meals from today can be logged");
         const favorite = "favorite" in args ? args.favorite : undefined;
+        const map = saved ? saved.nutrients : values(f);
         const result = await writeMeal(
           sql(
-            "INSERT INTO meals (id,day,eaten,description,serving,calories,protein,estimated,original,slot_id) SELECT ?,?,?,?,?,?,?,?, ?,? WHERE (? IS NULL OR EXISTS(SELECT 1 FROM meal_slots WHERE id=?)) AND " +
+            "INSERT INTO meals (id,day,eaten,description,serving,calories,protein,nutrients,estimated,original,slot_id) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE (? IS NULL OR EXISTS(SELECT 1 FROM meal_slots WHERE id=?)) AND " +
               (favorite ? favoriteGuard : "1") +
               " ON CONFLICT(id) DO NOTHING",
             args.id,
@@ -432,7 +553,8 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
             f.description,
             f.serving,
             f.calories,
-            f.protein,
+            map.protein ?? 0,
+            JSON.stringify(map),
             +f.estimated,
             original,
             args.slotId ?? null,
@@ -466,13 +588,33 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
             : schemas.remove_meal.parse(input);
         const replacement =
           action === "update_meal" ? schemas.update_meal.parse(input) : null;
+        // An older editor sends protein alone and cannot display other nutrients.
+        // An explicit map is a full replacement, including {} to clear all values.
+        if (
+          replacement &&
+          replacement.protein !== undefined &&
+          replacement.nutrients === undefined
+        ) {
+          const raw = await sql(
+            "SELECT nutrients FROM meals WHERE id=? AND revision=? AND day=? AND deleted=0",
+            replacement.id,
+            replacement.revision,
+            day,
+          ).first<string>("nutrients");
+          if (raw)
+            preserveNutrients(
+              replacement,
+              decode({ nutrients: raw }).nutrients,
+            );
+        }
         const update = replacement
           ? [
-              "description=?,serving=?,calories=?,protein=?,estimated=?",
+              "description=?,serving=?,calories=?,protein=?,nutrients=?,estimated=?",
               replacement.description,
               replacement.serving,
               replacement.calories,
-              replacement.protein,
+              values(replacement).protein ?? 0,
+              JSON.stringify(values(replacement)),
               +replacement.estimated,
             ]
           : ["deleted=1"];
@@ -526,6 +668,6 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
             ",deleted FROM latest JOIN meals ON latest.meal=meals.id ORDER BY latest.seq",
           after,
         ).all()
-      ).results,
+      ).results.map((r) => decode(r)),
   };
 }

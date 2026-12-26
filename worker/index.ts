@@ -6,7 +6,12 @@ import {
 import { createMcpHandler } from "agents/mcp/server";
 import { z } from "zod";
 import { authorize } from "./auth.mjs";
-import { matches, matchesWidget, validOwnerKey } from "./credentials.mjs";
+import {
+  matches,
+  matchesTargets,
+  matchesWidget,
+  validOwnerKey,
+} from "./credentials.mjs";
 import { server } from "./mcp.mjs";
 import { diary, Conflict, schemas, type Action } from "./diary.ts";
 import { begin, diagnostics } from "./diagnostics.ts";
@@ -131,12 +136,41 @@ const routes = {
     const store = diary(env.DB, env.ZONE);
     try {
       if (path.startsWith("/v1/")) {
+        // Older native clients divide by the protein goal. Fall back to their
+        // unconfigured state when the owner has disabled that goal.
+        const nativeSummary = (data: object) => {
+          if (
+            request.headers.has("X-Today-Source") &&
+            request.headers.get("X-Today-Targets") !== "1" &&
+            "goals" in data &&
+            data.goals &&
+            typeof data.goals === "object" &&
+            "protein" in data.goals &&
+            data.goals.protein === 0
+          )
+            return { ...data, goals: null };
+          return data;
+        };
         const key = request.headers
           .get("Authorization")
           ?.match(/^Bearer (.+)$/)?.[1];
         if (path === "/v1/widget" && matchesWidget(env.OWNER_KEY, key)) {
           trace.authenticated = true;
-          return json(await store.totals());
+          return json(nativeSummary(await store.totals()));
+        }
+        if (
+          request.method === "POST" &&
+          (path === "/v1/set_target" || path === "/v1/remove_target") &&
+          matchesTargets(env.OWNER_KEY, key)
+        ) {
+          trace.authenticated = true;
+          const result = await store.apply(
+            path === "/v1/set_target" ? "set_target" : "remove_target",
+            await readJson(request, 1024),
+          );
+          if (!("day" in result)) throw new Error();
+          const { day, zone, asOf, goals, calories, protein, targets } = result;
+          return json({ day, zone, asOf, goals, calories, protein, targets });
         }
         if (!matches(env.OWNER_KEY, key))
           return json({ error: "Check your owner key." }, 401);
@@ -162,7 +196,7 @@ const routes = {
         }
         if (request.method === "GET" && path === "/v1/today")
           return json({
-            ...(await store.today()),
+            ...nativeSummary(await store.today()),
             chatEnabled: !!env.OPENAI_API_KEY,
             pushAvailable: configured(env),
           });
@@ -186,7 +220,7 @@ const routes = {
             return json(await chat(env, input, await store.today()));
           if (Object.hasOwn(schemas, action))
             return json({
-              ...(await store.apply(action as Action, input)),
+              ...nativeSummary(await store.apply(action as Action, input)),
               chatEnabled: !!env.OPENAI_API_KEY,
               pushAvailable: configured(env),
             });

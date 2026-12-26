@@ -76,7 +76,11 @@ createServer(async (req, res) => {
           return send(401, {});
         return send(200, await service().totals());
       }
-      if (req.headers.authorization !== "Bearer demo")
+      const siri =
+        ["/v1/set_target", "/v1/remove_target"].includes(path) &&
+        req.headers.authorization ===
+          "Bearer " + createHash("sha256").update("targets:demo").digest("hex");
+      if (!siri && req.headers.authorization !== "Bearer demo")
         return send(401, { error: "Use demo in the simulator." });
       if (path === "/v1/diagnostics" && req.method === "GET")
         return send(200, { events: await diagnostics(db).recent() });
@@ -103,7 +107,20 @@ createServer(async (req, res) => {
         await diagnostics(db).receive(JSON.parse(body));
         return send(200, { ok: true });
       }
-      return send(200, await service().apply(action, JSON.parse(body)));
+      const result = await service().apply(action, JSON.parse(body));
+      if (siri) {
+        const { day, zone, asOf, goals, calories, protein, targets } = result;
+        return send(200, {
+          day,
+          zone,
+          asOf,
+          goals,
+          calories,
+          protein,
+          targets,
+        });
+      }
+      return send(200, result);
     }
     if (persistent) return send(404, {});
     const file =

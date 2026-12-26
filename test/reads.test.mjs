@@ -82,6 +82,7 @@ test("a diagnostics insert into a full table reads under 10 rows", async () => {
 test("the widget reads only today's meals and goals", async () => {
   const { result, rows } = await reads((d) => diary(d, zone, now).totals());
   assert.equal(result.protein, 30);
+  assert.equal(result.targets[0].amount, 120);
   // Six meals and one goals row, with room for index lookups but not a second day.
   assert.ok(rows < 12, "read " + rows);
 });

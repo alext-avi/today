@@ -43,24 +43,12 @@ struct TodayView: View {
   private var palette: TodayPalette { TodayPalette(name: appearance, systemDark: scheme == .dark) }
   let entry: Entry
   @Environment(\.widgetFamily) var family
-  func metric(_ value: Double, _ goal: Double, _ label: String, _ tint: Color, _ marker: Double)
-    -> some View
-  {
-    VStack(alignment: .leading, spacing: 5) {
-      Text("\(Int(abs(goal-value).rounded())) " + label + (goal >= value ? " left" : " over")).font(
-        .system(.headline, design: .rounded, weight: .bold)
-      ).minimumScaleFactor(0.65).lineLimit(1)
-      PaceBar(fraction: value / goal, marker: marker, tint: tint)
-      if family == .systemMedium {
-        Text("\(Int(value)) of \(Int(goal))").font(.caption).foregroundStyle(.white.opacity(0.76))
-      }
-    }
-  }
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
+    VStack(alignment: .leading, spacing: 5) {
       HStack(spacing: 2) {
         HStack(spacing: 4) {
-          Image(systemName: palette.night ? "moon.fill" : "sun.max.fill").foregroundStyle(palette.protein)
+          Image(systemName: palette.night ? "moon.fill" : "sun.max.fill").foregroundStyle(
+            palette.protein)
           ViewThatFits(in: .horizontal) {
             Text("Today").fixedSize()
             Color.clear.frame(width: 0, height: 0)
@@ -74,15 +62,23 @@ struct TodayView: View {
           Text(time, style: .time).font(.caption2).lineLimit(1).layoutPriority(1)
         }
       }
-      if let s = entry.summary, s.day.isEmpty || s.valid(entry.date), let g = s.goals {
-        let layout =
-          family == .systemMedium
-          ? AnyLayout(HStackLayout(spacing: 18)) : AnyLayout(VStackLayout(spacing: 10))
-        layout {
-          metric(
-            Double(s.calories), Double(g.calories), "kcal",
-            palette.calories, s.elapsed(entry.date))
-          metric(s.protein, g.protein, "g protein", palette.protein, s.proteinFraction)
+      if let s = entry.summary, s.day.isEmpty || s.valid(entry.date), s.goals != nil {
+        ForEach(
+          Array(s.metrics.filter { $0.pinned }.prefix(family == .systemMedium ? 3 : 2)), id: \.key
+        ) { t in
+          let marker = s.marker(t, entry.date)
+          VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 3) {
+              Text(t.label).bold()
+              Spacer(minLength: 0)
+              Text(t.intake)
+            }.font(.caption).lineLimit(1).minimumScaleFactor(0.75)
+            PaceBar(
+              fraction: t.total / t.amount, marker: marker,
+              tint: t.key == "calories" ? palette.calories : palette.protein)
+            Text(t.direction + " · " + t.detail(marker)).font(.caption2).lineLimit(1)
+              .minimumScaleFactor(0.78)
+          }
         }
       } else {
         Text("Open Today to refresh your goals.").font(.subheadline)
@@ -94,7 +90,7 @@ struct TodayView: View {
 @main struct TodayWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: "TodayWidget", provider: Provider()) { TodayView(entry: $0) }
-      .configurationDisplayName("Today").description("Calories and protein left today.")
+      .configurationDisplayName("Today").description("Calories and pinned daily targets.")
       .supportedFamilies([.systemSmall, .systemMedium])
   }
 }

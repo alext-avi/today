@@ -1,6 +1,6 @@
 # Today
 
-An iPhone calorie and protein diary for people who prefer logging in conversation. One screen shows today's meals and two fixed goals. Apple Health active energy stays separate. Two Home Screen widget sizes show what's left.
+An iPhone calorie and nutrient diary for people who prefer logging in conversation. One screen shows today's meals, calories and optional nutrient goals. Apple Health active energy stays separate. Two Home Screen widget sizes show what's left.
 
 The app and remote MCP server share one Cloudflare D1 database per deployment. A conversation can log food, correct a portion, save a favorite or check a hypothetical meal. Estimates are approximate. Choose your own targets. No target is inferred from your health data.
 
@@ -30,7 +30,7 @@ Regulars are named portions, including existing favorites. Quick Add saves a new
 
 Pantry tracks portions you keep on hand. Use save_pantry to add or replace an item and set its available flag, or remove_pantry to forget it. Each list supports 100 items. Logging a meal does not change stock. Try “I have yogurt and blueberries. Save a serving of each in my pantry” then “I’m hungry. What fits under 300 calories with at least 15 g of protein?”
 
-The read-only suggest_pantry tool ranks single portions and pairs by remaining protein covered per calorie, applying optional maxCalories and minProtein filters. It returns up to five ideas. Once the protein goal is met it favors single portions. Without goals it uses only explicit limits. In the app, choose I’m hungry and review a portion before logging. The widget and HealthKit export exclude unlogged ideas.
+The read-only suggest_pantry tool ranks single portions and pairs by the fraction of remaining minimums covered per calorie. It excludes known excesses and flags unknown maximums in `risks`. Optional filters include `minimums`, `maximums`, `maxCalories` and legacy `minProtein`. It returns up to five ideas. Once all minimums are met it favors single portions. Without goals it uses only explicit limits. In the app, choose I’m hungry and review a portion before logging. The widget and HealthKit export exclude unlogged ideas.
 
 ### Meal slots
 
@@ -52,13 +52,23 @@ See the [project structure review](docs/structure-review.md) for failure cases, 
 
 In Settings → Color palette, choose Coast (default), Forest or Midnight. The phone shares the palette with its widgets and paired Watch. Each surface follows the operating system’s appearance automatically. Dark mode uses a black background. The web sign-in page follows browser appearance. The watch face may apply its own tint. Appearance changes do not edit your diary, goals or Health data.
 
+## Daily targets
+
+In Settings choose Minimum or Maximum for calories and enter whole kcal. Calories stay required and default to a maximum. Choose Add nutrient for optional targets. Existing protein goals become minimums. Pin nutrients in the order you want to see them. The small widget shows the first pinned nutrient and the medium shows the first two alongside calories. Removing a target keeps the logged amounts.
+
+Use grams for protein, carbohydrate, fat, saturated fat, fiber, sugar and added sugar. Sodium, potassium, calcium and iron use mg. Vitamin D uses µg. Leave a field blank for unknown and use zero for a known zero. A + after a total means at least that much was logged. Known intake can meet a minimum even with missing entries. Missing amounts make headroom uncertain. Maximums show nearing above the pace marker or at 80% of the limit, and over beyond the limit.
+
+For MCP, refresh the tool list after updating the server. Try “Set my calorie maximum to 2,000 kcal, my fiber minimum to 25 g and my saturated fat maximum to 15 g.” These are example inputs. Each `set_target` call edits one goal, for example `{"key":"calories","direction":"max","amount":2000}`. Optional `unit` converts mass to catalog units. Use `remove_target` with a nutrient key to stop tracking it. `set_goals` preserves targets when omitted and replaces the complete list when supplied. Meals and saved foods accept `nutrients` such as `{"fiber":5,"saturatedFat":1.2}`. Use the map and `get_today.targets` for unknown counts, remaining amounts and pace. Numeric protein fields remain for older clients. Update all clients before dropping protein.
+
 ## Pace, Apple Watch and Siri
 
-Under Settings, set wake time and bedtime in 24-hour HH:MM format on the same calendar day, in the diary time zone. The default is 07:00 to 23:00. The white calorie marker moves linearly from wake time to bedtime. The protein marker tracks the fraction of daily calories eaten, capped at the protein goal. For example, 1,000 of 2,000 kcal puts the marker at 75 g of a 150 g goal, independent of the clock. Activity never shifts the markers. These are visual reference points. The MCP get_today result includes pace and the grams behind protein pace. To change hours through set_goals send both wake and sleep with the goals. Omitting both preserves existing hours.
+Under Settings, set wake time and bedtime in 24-hour HH:MM format on the same calendar day, in the diary time zone. The default is 07:00 to 23:00. The white calorie marker moves linearly from wake time to bedtime. Each nutrient marker tracks the fraction of daily calories eaten, capped at its goal. For example, 1,000 of 2,000 kcal puts the marker at 75 g of a 150 g goal, independent of the clock. Activity never shifts the markers. These are visual reference points. The MCP get_today result includes pace and the grams behind protein pace. To change hours through set_goals send both wake and sleep with the goals. Omitting both preserves existing hours.
 
-Open Today on iPhone to sync the read-only Watch app. Add Calorie pace or Protein pace to rectangular watch-face slots. WatchConnectivity transfers the most recent summary, including the diary zone and waking hours. The Watch never receives the diary key or food entries. Refresh on the Watch asks the paired phone to fetch fresh totals using its limited widget credential. If the phone or server is unavailable, check the last sync time and open Today on the phone to reconnect. WidgetKit controls complication and widget refresh timing.
+Open Today on iPhone to sync the read-only Watch app. Add Daily target and select a nutrient, or use the existing Calorie pace and Protein pace complications to rectangular watch-face slots. WatchConnectivity transfers the most recent summary, including the diary zone and waking hours. The Watch never receives the diary key or food entries. Refresh on the Watch asks the paired phone to fetch fresh totals using its limited widget credential. If the phone or server is unavailable, check the last sync time and open Today on the phone to reconnect. WidgetKit controls complication and widget refresh timing.
 
-Try “Siri, check my calorie pace in Today” or “Siri, check my protein pace in Today”. These authenticated App Shortcuts read the current summary on iPhone and the last synced summary on Apple Watch. They do not log food or call an AI service.
+On iPhone, try “Siri, set my fiber target in Today” or “Set a target in Today” and choose Calories. Specify minimum or maximum and the amount in the unit above. Confirm the amount and unit before saving. “Remove my fiber target in Today” also requires confirmation. The phone uses an unlocked, app-private Keychain credential limited to those two actions. Connect or refresh Today once after updating. Pull to refresh after remote changes.
+
+Try “Siri, check my fiber in Today”, “Siri, check my calorie pace in Today” or “Siri, check my protein pace in Today”. These authenticated App Shortcuts read the current summary on iPhone and the last synced summary on Apple Watch. They do not log food or call an AI service.
 
 For simulator testing, install the iOS and watchOS runtimes in Xcode. Pair an Apple Watch simulator to Today Preview in Devices and Simulators. The next npm run simulator installs the embedded Watch app on that pair. After upgrading an older checkout, regenerate the ignored native project as below.
 
@@ -76,7 +86,7 @@ Optional in-app chat uses a separate, billable OpenAI API key. Configure OPENAI_
 
 Food, times, goals, saved meals and revisions are private to the deployment. Removed meals are retained as tombstones for sync. Disconnect clears local credentials and cache, leaving server and Apple Health records intact. Rotate compromised keys and revoke outstanding OAuth grants separately. Do not publish deployment config, credentials, health records or screenshots of personal data.
 
-Apple Health export is optional and includes historical meals. One phone should perform export. Stable sync identifiers and revisions handle repeated deliveries and corrections. Changes sync on app refresh. Failed changes stay pending while other meals continue exporting. Retries read the latest version, including deletions. Test on a physical phone with read access denied, then enabled, and verify an added, corrected and removed meal in Health. Check both widget sizes, offline behavior, midnight rollover and reconnecting.
+Apple Health export is optional and includes historical meals. Only known amounts with a matching HealthKit type are written. Added sugar stays in Today. Clearing a nutrient removes its previously exported sample. Health may request additional write permissions when a new type first appears. One phone should perform export. Stable sync identifiers and revisions handle repeated deliveries and corrections. Changes sync on app refresh. Failed changes stay pending while other meals continue exporting. Retries read the latest version, including deletions. Test on a physical phone with read access denied, then enabled, and verify an added, corrected and removed meal in Health. Check both widget sizes, offline behavior, midnight rollover and reconnecting.
 
 MIT licensed. Dependencies retain their respective licenses.
 

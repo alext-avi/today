@@ -79,3 +79,30 @@ appId: com.alexanderjthomas.today
 - tapOn: "Remove meal"
 - tapOn: "Remove"
 - assertVisible: "0 logged"
+
+- tapOn:
+    text: "Settings"
+- scrollUntilVisible:
+    element: "Add nutrient"
+    direction: DOWN
+- tapOn: "Add nutrient"
+- scrollUntilVisible:
+    element: "Saturated fat"
+    direction: DOWN
+- tapOn: "Saturated fat"
+- scrollUntilVisible:
+    element:
+      id: "Saturated fat · g"
+    direction: UP
+- tapOn:
+    id: "Saturated fat · g"
+- inputText: "15"
+- tapOn:
+    point: "2%,25%"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Save goals"
+    direction: DOWN
+- tapOn: "Save goals"
+- assertVisible: "Saturated fat · max"
+- assertVisible: "Protein · min"

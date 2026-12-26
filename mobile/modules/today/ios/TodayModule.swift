@@ -4,7 +4,14 @@ import WidgetKit
 
 private let active = HKQuantityType(.activeEnergyBurned)
 private let energy = HKQuantityType(.dietaryEnergyConsumed)
-private let protein = HKQuantityType(.dietaryProtein)
+private let dietary: [NutrientKey: HKQuantityType] = [
+  .calories: energy, .protein: HKQuantityType(.dietaryProtein),
+  .fat: HKQuantityType(.dietaryFatTotal), .carbohydrate: HKQuantityType(.dietaryCarbohydrates),
+  .fiber: HKQuantityType(.dietaryFiber), .saturatedFat: HKQuantityType(.dietaryFatSaturated),
+  .sugar: HKQuantityType(.dietarySugar), .sodium: HKQuantityType(.dietarySodium),
+  .potassium: HKQuantityType(.dietaryPotassium), .iron: HKQuantityType(.dietaryIron),
+  .calcium: HKQuantityType(.dietaryCalcium), .vitaminD: HKQuantityType(.dietaryVitaminD),
+]
 
 public final class TodayModule: Module {
   private let store = HKHealthStore()
@@ -24,9 +31,13 @@ public final class TodayModule: Module {
       if MealReminders.enabled { try await MealReminders.sync(json) }
     }
 
-    AsyncFunction("authorize") { (export: Bool) async throws in
+    AsyncFunction("authorize") { (export: Bool, nutrients: [String]) async throws in
       guard HKHealthStore.isHealthDataAvailable() else { throw TodayError.unavailable }
-      let write: Set<HKSampleType> = export ? [energy, protein] : []
+      let write: Set<HKSampleType> =
+        export
+        ? Set<HKSampleType>(
+          nutrients.compactMap { NutrientKey(rawValue: $0).flatMap { dietary[$0] } }
+        ).union([energy]) : []
       try await self.store.requestAuthorization(toShare: write, read: export ? [] : [active])
       if export
         && !write.allSatisfy({ self.store.authorizationStatus(for: $0) == .sharingAuthorized })
@@ -48,20 +59,44 @@ public final class TodayModule: Module {
     }
 
     AsyncFunction("exportMeal") {
-      (id: String, iso: String, kcal: Double, grams: Double, revision: Int, removed: Bool)
+      (
+        id: String, iso: String, kcal: Double, nutrients: [String: Double], revision: Int,
+        removed: Bool
+      )
         async throws in
       let parser = ISO8601DateFormatter()
       parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
       guard let date = parser.date(from: iso) else { throw TodayError.invalidDate }
       var samples = [HKQuantitySample]()
-      for (type, unit, value) in [
-        (energy, HKUnit.kilocalorie(), kcal), (protein, HKUnit.gram(), grams),
-      ] {
-        guard self.store.authorizationStatus(for: type) == .sharingAuthorized else {
-          throw TodayError.unavailable
+      var values = nutrients
+      values["calories"] = kcal
+      let newTypes = Set<HKSampleType>(
+        dietary.compactMap { key, type in
+          !removed && values[key.rawValue] != nil
+            && self.store.authorizationStatus(for: type) == .notDetermined ? type : nil
+        })
+      if !newTypes.isEmpty {
+        try await self.store.requestAuthorization(toShare: newTypes, read: [])
+      }
+      var denied = false
+      for (key, type) in dietary {
+        let value = values[key.rawValue]
+        let auth = self.store.authorizationStatus(for: type)
+        if auth != .sharingAuthorized {
+          // A revoked grant must not silently acknowledge a pending deletion.
+          // Never request access just to remove a sample.
+          if value != nil && (!removed || auth == .sharingDenied) { denied = true }
+          continue
+        }
+        let unit: HKUnit
+        switch key.unit {
+        case "kcal": unit = .kilocalorie()
+        case "mg": unit = .gramUnit(with: .milli)
+        case "µg": unit = .gramUnit(with: .micro)
+        default: unit = .gram()
         }
         let identifier = "today." + id + "." + type.identifier
-        if removed {
+        if removed || value == nil {
           let predicate = HKQuery.predicateForObjects(
             withMetadataKey: HKMetadataKeySyncIdentifier, allowedValues: [identifier])
           _ = try await self.store.deleteObjects(of: type, predicate: predicate)
@@ -72,11 +107,12 @@ public final class TodayModule: Module {
           ]
           samples.append(
             HKQuantitySample(
-              type: type, quantity: HKQuantity(unit: unit, doubleValue: value), start: date,
+              type: type, quantity: HKQuantity(unit: unit, doubleValue: value!), start: date,
               end: date, metadata: meta))
         }
       }
       if !samples.isEmpty { try await self.store.save(samples) }
+      if denied { throw TodayError.unavailable }
     }
 
     AsyncFunction("outcomes") { () -> [[String: Any]] in
@@ -104,28 +140,45 @@ public final class TodayModule: Module {
       WatchLink.shared.publish()
     }
 
-    AsyncFunction("snapshot") { (json: String, endpoint: String, token: String) throws in
+    AsyncFunction("snapshot") {
+      (json: String, endpoint: String, token: String, targetsToken: String) throws in
       guard let defaults = UserDefaults(suiteName: group) else { throw TodayError.unavailable }
       let query: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword, kSecAttrAccessGroup as String: group,
         kSecAttrService as String: "TodayWidget", kSecAttrAccount as String: "summary",
       ]
-      SecItemDelete(query as CFDictionary)
+      let targetQuery: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "TodayTargets",
+      ]
       defaults.removeObject(forKey: "today")
       defaults.removeObject(forKey: "endpoint")
       defer {
         WidgetCenter.shared.reloadAllTimelines()
         WatchLink.shared.publish()
       }
+      let targetsStatus = SecItemDelete(targetQuery as CFDictionary)
+      let widgetStatus = SecItemDelete(query as CFDictionary)
+      guard [targetsStatus, widgetStatus].allSatisfy({ $0 == errSecSuccess || $0 == errSecItemNotFound })
+      else { throw TodayError.unavailable }
       if !json.isEmpty {
-        defaults.set(json, forKey: "today")
-        defaults.set(endpoint, forKey: "endpoint")
+        var item = targetQuery
+        item[kSecAttrAccount as String] = endpoint
+        item[kSecValueData as String] = Data(targetsToken.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else {
+          throw TodayError.unavailable
+        }
+      }
+      if !json.isEmpty {
         var item = query
         item[kSecValueData as String] = Data(token.utf8)
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else {
+          SecItemDelete(targetQuery as CFDictionary)
           throw TodayError.unavailable
         }
+        defaults.set(json, forKey: "today")
+        defaults.set(endpoint, forKey: "endpoint")
       }
     }
   }

@@ -1,3 +1,12 @@
+import {
+  TargetEditor,
+  describe,
+  numeric,
+  validAmount,
+  type Draft,
+  type Amounts,
+} from "./ui/Targets";
+import { catalog, keys, type Direction, type Nutrient } from "./nutrients";
 import { MealSlots, SlotPicker, SlotReminders } from "./ui/MealSlots";
 import { Diagnostics } from "./ui/Diagnostics";
 import React, { useState, useEffect, useRef } from "react";
@@ -130,7 +139,9 @@ function Dashboard() {
     [desc, setDesc] = useState(""),
     [portion, setPortion] = useState(""),
     [cal, setCal] = useState(""),
-    [pro, setPro] = useState(""),
+    [amounts, setAmounts] = useState<Amounts>({}),
+    [list, setList] = useState<Draft[]>([]),
+    [mode, setMode] = useState<Direction>("max"),
     [est, setEst] = useState(true),
     [favorite, setFavorite] = useState("");
   const [tab, setTab] = useState<"Ideas" | "Regulars" | "Pantry">("Ideas");
@@ -296,7 +307,12 @@ function Dashboard() {
     setDesc(food?.description || "");
     setPortion(food?.serving || "1 serving");
     setCal(food ? String(food.calories) : "");
-    setPro(food ? String(food.protein) : "");
+    const map =
+      food?.nutrients ??
+      (food?.protein != null ? { protein: food.protein } : {});
+    setAmounts(
+      Object.fromEntries(Object.entries(map).map(([k, v]) => [k, String(v)])),
+    );
     setEst(food?.estimated ?? true);
     setFavorite("");
     setError("");
@@ -311,24 +327,46 @@ function Dashboard() {
     setWake(data?.goals?.wake ?? "07:00");
     setSleep(data?.goals?.sleep ?? "23:00");
     setCal(String(data?.goals?.calories ?? ""));
-    setPro(String(data?.goals?.protein ?? ""));
+    setMode(data?.goals?.calorieDirection ?? "max");
+    setList(
+      data?.targets && (data.targets.length || data.goals)
+        ? data.targets.map(({ key, direction, pinned, amount }) => ({
+            key,
+            direction,
+            pinned,
+            amount: String(amount),
+          }))
+        : [
+            {
+              key: "protein",
+              direction: "min",
+              amount: String(data?.goals?.protein || ""),
+              pinned: true,
+            },
+          ],
+    );
     setError("");
     setPanel("settings");
   }
   const nutrients = () => ({
     calories: Number(cal),
-    protein: Number(pro.replace(",", ".")),
+    nutrients: Object.fromEntries(
+      Object.entries(amounts)
+        .filter(([, v]) => v.trim())
+        .map(([k, v]) => [k, numeric(v)]),
+    ),
   });
+  const chosen = list.filter((t) => t.amount.trim() !== "");
+  const validCal = /^\d+$/.test(cal.trim()) && Number(cal) <= 50000;
   const valid =
-    !!cal.trim() &&
-    !!pro.trim() &&
-    /^\d+$/.test(cal.trim()) &&
-    /^\d+(?:[.,]\d)?$/.test(pro.trim()) &&
-    Number(cal) <= 50000 &&
-    nutrients().protein <= 5000 &&
-    Number.isInteger(Number(cal)) &&
-    Number(cal) >= 0 &&
-    nutrients().protein >= 0;
+    validCal &&
+    Object.values(amounts).every((v) => !v.trim() || validAmount(v));
+  const tracked: Nutrient[] = current?.targets?.map((t) => t.key) ?? [
+    "protein",
+  ];
+  const fieldsFor = keys.filter(
+    (k) => tracked.includes(k) || amounts[k] !== undefined,
+  );
   function save() {
     void run(async () => {
       const food = {
@@ -365,7 +403,7 @@ function Dashboard() {
       if (v) {
         if (!native) throw Error("Install a native iOS build to use Health.");
         try {
-          await native.authorize(exporting);
+          await native.authorize(exporting, tracked);
         } catch (e) {
           failure("health", "authorize");
           throw e;
@@ -406,11 +444,40 @@ function Dashboard() {
         {error || notice}
       </Text>
     ) : null;
+  const calField = (
+    <Field
+      key="calories"
+      label="Calories · kcal"
+      numeric
+      value={cal}
+      set={setCal}
+    />
+  );
+  const fieldNodes = [
+    calField,
+    ...fieldsFor.map((k) => (
+      <Field
+        key={k}
+        label={catalog[k].join(" · ")}
+        numeric
+        value={amounts[k] ?? ""}
+        set={(v) => setAmounts((old) => ({ ...old, [k]: v }))}
+      />
+    )),
+  ];
   const fields = (
-    <View style={s.group}>
-      <Field label="Calories · kcal" numeric value={cal} set={setCal} />
-      <Field label="Protein · g" numeric value={pro} set={setPro} />
-    </View>
+    <>
+      {Array.from({ length: Math.ceil((fieldsFor.length + 1) / 2) }, (_, i) => (
+        <View style={s.group} key={i}>
+          {fieldNodes.slice(i * 2, i * 2 + 2)}
+        </View>
+      ))}
+      {fieldsFor.length > 0 && (
+        <Text style={s.small}>
+          Leave unknown nutrients blank. Enter 0 only if known.
+        </Text>
+      )}
+    </>
   );
   if (!ready || (!loaded && !fontError))
     return <ActivityIndicator style={s.screen} color={green} />;
@@ -424,7 +491,7 @@ function Dashboard() {
           {icon(dark ? "moon.fill" : "sun.max.fill", dark ? mint : green, 48)}
           <Text style={s.h}>{preview ? "Today · Demo" : "Today"}</Text>
           <Text style={s.body}>
-            Your calories and protein, one day at a time.
+            Your calories and nutrients, one day at a time.
           </Text>
           <Text style={s.small}>{endpoint || "No server configured"}</Text>
           <Field
@@ -490,17 +557,47 @@ function Dashboard() {
               )}
               value={current.calories}
               goal={current.goals.calories}
+              direction={current.goals.calorieDirection}
             />
-            <View style={{ height: 1, backgroundColor: "#ffffff25" }} />
-            <Metric
-              protein
-              marker={Math.min(1, current.calories / current.goals.calories)}
-              value={current.protein}
-              goal={current.goals.protein}
-            />
+            {(
+              current.targets ?? [
+                {
+                  key: "protein" as const,
+                  amount: current.goals.protein,
+                  total: current.protein,
+                  direction: "min" as const,
+                  unknown: 0,
+                },
+              ]
+            ).map((t) => (
+              <React.Fragment key={t.key}>
+                <View style={{ height: 1, backgroundColor: "#ffffff25" }} />
+                <Metric
+                  nutrient={t.key}
+                  direction={t.direction}
+                  unknown={t.unknown}
+                  marker={Math.min(
+                    1,
+                    current.calories / current.goals!.calories,
+                  )}
+                  value={t.total}
+                  goal={t.amount}
+                />
+              </React.Fragment>
+            ))}
           </LinearGradient>
         ) : current ? (
-          <Button text="Set daily goals" press={settings} />
+          <>
+            <Button text="Set daily goals" press={settings} />
+            {current.targets?.map((t) => (
+              <Text key={t.key} style={s.body}>
+                {catalog[t.key][0]} · {t.total}
+                {t.unknown ? "+" : ""} / {t.amount} {catalog[t.key][1]} ·{" "}
+                {t.direction}
+                {!!t.unknown && " · " + t.unknown + " unknown"}
+              </Text>
+            ))}
+          </>
         ) : (
           <Button text="Refresh today" press={() => run(() => refresh(key))} />
         )}
@@ -584,7 +681,7 @@ function Dashboard() {
                     {m.estimated ? "≈ " : ""}
                     {m.calories} kcal
                   </Text>
-                  <Text style={s.small}>{m.protein} g protein</Text>
+                  <Text style={s.small}>{describe(m)}</Text>
                 </View>
                 {!stack && icon("chevron.right", dim, 13)}
               </Pressable>
@@ -666,7 +763,7 @@ function Dashboard() {
                 <>
                   <Text style={s.body}>
                     {current?.goals
-                      ? "In stock and within today’s calories, ranked for your remaining protein."
+                      ? "In stock, ranked by your remaining minimums and checked against your limits."
                       : "Available portions from your pantry. Set goals to match them to your day."}
                   </Text>
                   {!current?.suggestions?.length && (
@@ -690,14 +787,12 @@ function Dashboard() {
                         <Text style={s.body}>{serving}</Text>
                         <Text style={s.bold}>
                           {idea.estimated ? "≈ " : ""}
-                          {idea.calories} kcal · {idea.protein} g protein
+                          {idea.calories} kcal · {describe(idea)}
                         </Text>
-                        {idea.after && (
-                          <Text style={s.small}>
-                            After this · {idea.after.calories} kcal left ·{" "}
-                            {idea.after.protein > 0
-                              ? idea.after.protein + " g protein left"
-                              : "Protein goal met"}
+                        {!!idea.risks?.length && (
+                          <Text style={s.warn}>
+                            Limit uncertain ·{" "}
+                            {idea.risks.map((k) => catalog[k][0]).join(", ")}
                           </Text>
                         )}
                         <Button
@@ -735,7 +830,7 @@ function Dashboard() {
                       </Text>
                       <Text style={s.small}>
                         {f.estimated ? "≈ " : ""}
-                        {f.calories} kcal · {f.protein} g protein
+                        {f.calories} kcal · {describe(f)}
                         {"available" in f && !f.available
                           ? " · Out of stock"
                           : ""}
@@ -877,7 +972,13 @@ function Dashboard() {
             {panel === "settings" && (
               <>
                 <Text style={s.bold}>Fixed daily goals</Text>
-                {fields}
+                <View style={s.group}>{calField}</View>
+                <TargetEditor
+                  mode={mode}
+                  setMode={setMode}
+                  list={list}
+                  setList={setList}
+                />
                 <Text style={s.bold}>Waking hours</Text>
                 <View style={s.group}>
                   <Field label="Wake · 24h" value={wake} set={setWake} />
@@ -887,22 +988,29 @@ function Dashboard() {
                   {validHours
                     ? "The calorie marker follows these hours in " +
                       data?.zone +
-                      ". Protein follows calories eaten."
+                      ". Nutrient markers follow calories eaten."
                     : "Enter two times like 07:00 and 23:00, with bedtime later the same day."}
                 </Text>
                 <Button
                   text="Save goals"
                   disabled={
                     busy ||
-                    !valid ||
-                    !nutrients().calories ||
-                    !nutrients().protein ||
+                    !validCal ||
+                    !Number(cal) ||
+                    chosen.some(
+                      (t) => !validAmount(t.amount) || !numeric(t.amount),
+                    ) ||
                     !validHours
                   }
                   press={() =>
                     run(() =>
                       refresh(key, "set_goals", {
-                        ...nutrients(),
+                        calories: Number(cal),
+                        calorieDirection: mode,
+                        targets: chosen.map((t) => ({
+                          ...t,
+                          amount: numeric(t.amount),
+                        })),
                         wake,
                         sleep,
                       }),
@@ -938,9 +1046,9 @@ function Dashboard() {
                       change={(v) => toggle(v, true)}
                     />
                     <Text style={s.small}>
-                      Sync all recorded calories and protein, including past
-                      meals and corrections. Turning this off leaves existing
-                      samples in Health.
+                      Sync calories and known HealthKit nutrients, including
+                      past meals and corrections. Turning this off leaves
+                      existing samples in Health.
                     </Text>
                     <Button
                       muted
@@ -994,8 +1102,7 @@ function Dashboard() {
                       "Review · " +
                       proposal.calories +
                       " kcal · " +
-                      proposal.protein +
-                      " g"
+                      describe(proposal)
                     }
                     press={() => open(proposal)}
                   />

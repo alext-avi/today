@@ -1,7 +1,13 @@
 import React from "react";
 import { View, Text } from "react-native";
 import { useTheme } from "./Theme";
-const round = (x: number) => Math.round(x * 10) / 10;
+import {
+  round,
+  catalog,
+  status,
+  type Direction,
+  type Nutrient,
+} from "../nutrients";
 export function wakingFraction(zone: string, wake = "07:00", sleep = "23:00") {
   const time = new Intl.DateTimeFormat("en-GB", {
     hourCycle: "h23",
@@ -23,25 +29,32 @@ export function Metric({
   marker,
   value,
   goal,
-  protein = false,
+  nutrient,
+  direction = "max",
+  unknown = 0,
 }: {
   value: number;
   goal: number;
-  protein?: boolean;
+  nutrient?: Nutrient;
+  direction?: Direction;
+  unknown?: number;
   marker: number;
 }) {
   const { s, amber, mint, stack } = useTheme();
-  const color = protein ? mint : amber,
-    unit = protein ? "g" : "kcal",
+  const color = nutrient ? mint : amber,
+    unit = nutrient ? catalog[nutrient][1] : "kcal",
+    pace = nutrient ? round(goal * marker) : Math.round(goal * marker),
+    state = status(direction, value, goal, pace, unknown),
     diff = round(goal - value);
   return (
     <View style={{ gap: 9 }}>
       <View style={s.group}>
         <Text style={[s.bold, { color: "white" }]}>
-          {protein ? "Protein" : "Calories"}
+          {nutrient ? catalog[nutrient][0] : "Calories"} · {direction}
         </Text>
         <Text style={[s.small, { color: "#ffffffde" }]}>
-          {value} / {goal} {unit}
+          {value}
+          {unknown ? "+" : ""} / {goal} {unit}
         </Text>
       </View>
       <View style={s.track}>
@@ -67,11 +80,12 @@ export function Metric({
         />
       </View>
       <Text style={[s.small, { color: "#ffffffde" }]}>
-        {protein ? "At this intake" : "By now"} ·{" "}
-        {protein ? round(goal * marker) : Math.round(goal * marker)} {unit}
-        {protein && round(goal * marker - value) > 0
-          ? " · " + round(goal * marker - value) + " g behind"
-          : ""}
+        {nutrient ? "At this intake" : "By now"} · {pace} {unit} ·{" "}
+        {state === "met" ? "✓ Met" : state}
+        {!!unknown &&
+          " · " +
+            unknown +
+            (unknown === 1 ? " meal unknown" : " meals unknown")}
       </Text>
       <View
         style={{
@@ -82,12 +96,21 @@ export function Metric({
         }}
       >
         <Text
-          style={[s.h, { fontSize: protein ? 27 : stack ? 30 : 43, color }]}
+          style={[s.h, { fontSize: nutrient ? 27 : stack ? 30 : 43, color }]}
         >
-          {Math.abs(diff).toLocaleString("en-US")}
+          {unknown || state === "met"
+            ? value.toLocaleString("en-US") + (unknown ? "+" : "")
+            : Math.abs(diff).toLocaleString("en-US")}
         </Text>
         <Text style={[s.bold, { color }]}>
-          {unit} {diff < 0 ? "over" : "left"}
+          {unit}{" "}
+          {unknown
+            ? "known"
+            : state === "met"
+              ? "logged"
+              : diff < 0
+                ? "over"
+                : "left"}
         </Text>
       </View>
     </View>

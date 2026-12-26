@@ -22,6 +22,7 @@ const clientEvent = z
       "connection",
       "budget",
       "protein",
+      "target",
       "network",
       "authorize",
     ]),
@@ -121,7 +122,7 @@ export function begin(request: Request) {
         ? hint
         : "widget"
       : path.startsWith("/v1/")
-        ? hint === "app" || hint === "stdio"
+        ? hint === "app" || hint === "stdio" || hint === "siri"
           ? hint
           : "api"
         : "oauth";
