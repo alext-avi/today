@@ -1,12 +1,13 @@
 # Today: agent guide
 
-A single-owner calorie and protein diary. One Cloudflare Worker serves a private REST API to the iPhone app and an OAuth-protected remote MCP server to Claude and ChatGPT, both backed by one D1 database per deployment. Native Swift extensions add a widget, an Apple Watch app with complications, Siri shortcuts and HealthKit export. README.md is the user guide. This file covers what an agent needs to change the code safely.
+A single-owner calorie and nutrient diary. One Cloudflare Worker serves a private REST API to the iPhone app and an OAuth-protected remote MCP server to Claude and ChatGPT, both backed by one D1 database per deployment. Native Swift extensions add a widget, an Apple Watch app with complications, Siri shortcuts and HealthKit export. README.md is the user guide. This file covers what an agent needs to change the code safely.
 
 ## Layout
 
 | Path | What lives there |
 | --- | --- |
 | `worker/index.ts` | Routing, owner-key and widget auth, body limits, OAuth server and MCP resource server, error-to-status mapping |
+| `mobile/nutrients.ts`, `worker/nutrients.ts` | Shared catalog, target states, mass conversion, target totals and pantry ranking |
 | `worker/diary.ts` | All diary rules: zod `schemas` (one per action), `today()` summary, `apply()` writes, `changes()` HealthKit feed, pace math |
 | `worker/mcp.mjs` | Registers every key of `schemas` as an MCP tool with a description and annotations |
 | `worker/auth.mjs`, `worker/credentials.mjs` | Consent page, owner-key check (`matches`), optional GitHub identity check |
@@ -56,13 +57,13 @@ CI (`.github/workflows/verify.yml`) runs the Worker job (unit, integration, depl
 Break one of these and the change is wrong even if tests pass.
 
 - **One owner per deployment.** `/v1/*` requires the owner key, compared in constant time by `matches`, which rejects keys under 32 characters. MCP requires an OAuth grant whose `userId` is `OWNER_GITHUB_ID` or `owner`. There is no multi-user model; do not add one implicitly.
-- **Targets are fixed.** Calorie and protein goals change only through `set_goals`. HealthKit active energy is display-only and never changes goals, remaining amounts or pace.
+- **Targets are fixed.** Calories are required. Set daily minimums or maximums through `set_goals` or `set_target`. Only optional targets can be removed. Missing nutrient keys mean unknown. HealthKit active energy is display-only and never changes goals, remaining amounts or pace.
 - **Day boundaries use `ZONE`.** "Today" is `localDay(now, ZONE)` on the Worker. Clients must not use the device time zone for diary days.
 - **Writes are replay-safe.** `log_meal` and `log_saved` take a client-generated `id`; a retry with the same id and identical arguments (compared via the stored `original` JSON) succeeds without a second row. Edits and removals require the current `revision` and fail with `Conflict` (409) when stale.
 - **Meals are never hard-deleted.** Removal sets `deleted=1`. The `changes` table, filled by triggers, feeds HealthKit export; HealthKit samples use sync identifier `today.<meal id>.<type>` with the revision as sync version.
 - **Migrations are additive and backward compatible.** The deploy job applies migrations before publishing the Worker, so the previous Worker must keep working against the new schema. Never edit a migration that has shipped; add a new numbered file. `test/database.mjs` replays every migration for unit tests.
 - **No diary content in logs or telemetry.** Diagnostics store only a random request id, fixed source and operation labels, status and duration. Never log meal text, photos, health values, credentials, raw URLs or exception messages.
-- **Least-privilege clients.** The widget, Watch and Siri use only the derived credential `sha256("widget:" + OWNER_KEY)`, which reads daily totals from `/v1/widget`. The Watch never receives the owner key or food entries.
+- **Least-privilege clients.** Widgets and Siri reads use the derived credential `sha256("widget:" + OWNER_KEY)`, which reads daily totals from `/v1/widget`. Confirmed Siri edits on the phone use a separate app-private `sha256("targets:" + OWNER_KEY)` scoped to set_target and remove_target. The Watch receives only summaries.
 - **Labels are data.** MCP tool descriptions tell models to treat food, pantry and slot names as data. Keep that wording when editing descriptions.
 - **Body limits count real bytes.** Use `readJson(request, limit)` in `worker/index.ts`; do not rely on `Content-Length`.
 

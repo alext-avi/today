@@ -1,0 +1,70 @@
+import { test, expect } from "@playwright/test";
+test("calorie minimum with optional fiber and saturated fat, including unknown", async ({
+  page,
+  request,
+}, info) => {
+  const headers = { authorization: "Bearer demo" };
+  const configure = () =>
+    request.post("/v1/set_goals", {
+      headers,
+      data: {
+        calories: 2000,
+        calorieDirection: "max",
+        targets: [{ key: "protein", direction: "min", amount: 120 }],
+      },
+    });
+  await configure();
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  const id = "targetstest13";
+  try {
+    await page.goto("/");
+    await field("Settings").click();
+    await click("Remove protein");
+    await field("Calories minimum").click();
+    for (const [name, value] of [
+      ["Fiber", "25"],
+      ["Saturated fat", "10"],
+    ]) {
+      await click("Add nutrient");
+      await click(name);
+      await field(name + " · g").fill(value);
+    }
+    await click("Save goals");
+    await expect(page.getByText("Calories · min")).toBeVisible();
+    await page.getByRole("button", { name: /Quick add/ }).click();
+    await expect(field("Protein · g")).toHaveCount(0);
+    await field("Food").fill("Bean bowl");
+    await field("Calories · kcal").fill("410");
+    await field("Fiber · g").fill("25");
+    await field("Saturated fat · g").fill("9");
+    await click("Log meal");
+    await expect(page.getByText(/✓ Met/)).toBeVisible();
+    await expect(page.getByText(/nearing/)).toBeVisible();
+    await request.post("/v1/log_meal", {
+      headers,
+      data: {
+        id,
+        description: "Fruit",
+        serving: "1",
+        estimated: true,
+        calories: 120,
+      },
+    });
+    await page.reload();
+    await expect(page.getByText(/meal.*unknown/).first()).toBeVisible();
+    await page.screenshot({ path: info.outputPath("targets.png") });
+    const summary = await (await request.get("/v1/today", { headers })).json();
+    for (const m of summary.entries.filter(
+      (m: { id: string; description: string }) =>
+        m.id === id || m.description === "Bean bowl",
+    ))
+      await request.post("/v1/remove_meal", {
+        headers,
+        data: { id: m.id, revision: m.revision },
+      });
+  } finally {
+    await configure();
+  }
+});

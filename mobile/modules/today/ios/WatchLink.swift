@@ -39,7 +39,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
       guard let source = event["source"] as? String,
         ["watch", "watch-face", "watch-siri"].contains(source),
         let op = event["operation"] as? String,
-        ["refresh", "sync", "connection", "protein", "budget"].contains(op),
+        ["refresh", "sync", "connection", "protein", "budget", "target"].contains(op),
         let status = event["status"] as? Int, [200, 204, 304, 503].contains(status),
         let at = event["at"] as? Int
       else { continue }
@@ -54,7 +54,10 @@ final class WatchLink: NSObject, WCSessionDelegate {
     _ session: WCSession, didReceiveMessage message: [String: Any],
     replyHandler: @escaping ([String: Any]) -> Void
   ) {
-    guard message["refresh"] as? Bool == true else { replyHandler(context); return }
+    guard message["refresh"] as? Bool == true else {
+      replyHandler(context)
+      return
+    }
     Task {
       let fresh = try? await SummaryStore().fetch(source: "watch")
       var response = self.context

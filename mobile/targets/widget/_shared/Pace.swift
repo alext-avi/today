@@ -1,11 +1,98 @@
+import AppIntents
 import Security
 import SwiftUI
 import WidgetKit
 
 let group = "group.com.alexanderjthomas.today"
+enum NutrientKey: String, Codable, CaseIterable {
+  case calories, protein, fiber, carbohydrate, fat, saturatedFat, sugar, addedSugar, sodium,
+    potassium, calcium, iron, vitaminD
+  var label: String {
+    switch self {
+    case .calories: return "Calories"
+    case .protein: return "Protein"
+    case .fiber: return "Fiber"
+    case .carbohydrate: return "Carbohydrate"
+    case .fat: return "Fat"
+    case .saturatedFat: return "Saturated fat"
+    case .sugar: return "Sugar"
+    case .addedSugar: return "Added sugar"
+    case .sodium: return "Sodium"
+    case .potassium: return "Potassium"
+    case .calcium: return "Calcium"
+    case .iron: return "Iron"
+    case .vitaminD: return "Vitamin D"
+    }
+  }
+  var unit: String {
+    switch self {
+    case .calories: return "kcal"
+    case .sodium, .potassium, .calcium, .iron: return "mg"
+    case .vitaminD: return "µg"
+    default: return "g"
+    }
+  }
+}
+
+#if !TODAY_NATIVE_POD
+@available(iOS 16.0, *)
+extension NutrientKey: AppEnum {
+  static var typeDisplayRepresentation: TypeDisplayRepresentation = "Nutrient"
+  static var caseDisplayRepresentations: [NutrientKey: DisplayRepresentation] = [
+    .calories: "Calories",
+    .protein: "Protein",
+    .fiber: "Fiber",
+    .carbohydrate: "Carbohydrate",
+    .fat: "Fat",
+    .saturatedFat: "Saturated fat",
+    .sugar: "Sugar",
+    .addedSugar: "Added sugar",
+    .sodium: "Sodium",
+    .potassium: "Potassium",
+    .calcium: "Calcium",
+    .iron: "Iron",
+    .vitaminD: "Vitamin D",
+  ]
+}
+#endif
+func quantity(_ value: Double) -> String {
+  value.formatted(.number.precision(.fractionLength(0...3)))
+}
+struct DailyTarget: Codable {
+  let key: String
+  let direction: String
+  let amount, total: Double
+  let unknown: Int
+  let pinned: Bool
+  var nutrient: NutrientKey? { NutrientKey(rawValue: key) }
+  var label: String { nutrient?.label ?? key }
+  var unit: String { nutrient?.unit ?? "" }
+  var intake: String {
+    quantity(total) + (unknown > 0 ? "+" : "") + " / " + quantity(amount) + " " + unit
+  }
+  var missing: String { unknown > 0 ? " · " + String(unknown) + " unknown" : "" }
+  func state(_ fraction: Double) -> String {
+    if direction == "min" {
+      if total >= amount { return "✓ Met" }
+      if unknown > 0 { return "Incomplete" }
+      return total < amount * fraction ? "Behind" : "On pace"
+    }
+    if total > amount { return "Over" }
+    if total >= amount * 0.8 || total > amount * fraction { return "Nearing" }
+    return unknown > 0 ? "Incomplete" : "Within"
+  }
+  func detail(_ fraction: Double) -> String {
+    let diff = amount - total
+    let remaining =
+      unknown > 0 || (direction == "min" && diff <= 0)
+      ? "" : " · " + quantity(abs(diff)) + " " + unit + (diff < 0 ? " over" : " left")
+    return state(fraction) + missing + remaining
+  }
+}
 struct Goals: Codable {
   let calories: Int
   let protein: Double
+  var calorieDirection: String? = nil
   var wake: String? = nil
   var sleep: String? = nil
 }
@@ -14,6 +101,26 @@ struct Summary: Codable {
   let calories: Int
   let protein: Double
   let goals: Goals?
+  var targets: [DailyTarget]? = nil
+  var metrics: [DailyTarget] {
+    var list = (targets ?? []).filter { $0.nutrient != nil && $0.amount > 0 }
+    if let g = goals, g.calories > 0 {
+      if targets == nil && g.protein > 0 {
+        list.append(
+          DailyTarget(
+            key: "protein", direction: "min", amount: g.protein, total: protein, unknown: 0,
+            pinned: true))
+      }
+      list.insert(
+        DailyTarget(
+          key: "calories", direction: g.calorieDirection ?? "max", amount: Double(g.calories),
+          total: Double(calories), unknown: 0, pinned: true), at: 0)
+    }
+    return list
+  }
+  func marker(_ t: DailyTarget, _ date: Date) -> Double {
+    t.key == "calories" ? elapsed(date) : proteinFraction
+  }
   var calendar: Calendar {
     var c = Calendar(identifier: .gregorian)
     c.timeZone = TimeZone(identifier: zone) ?? .current
@@ -78,7 +185,8 @@ struct SummaryStore {
     let summary = try JSONDecoder().decode(Summary.self, from: body)
     guard summary.valid(Date()) else { return nil }
     // Only forward decoded totals, even if the server adds other fields.
-    defaults?.set(String(decoding: try JSONEncoder().encode(summary), as: UTF8.self), forKey: "today")
+    defaults?.set(
+      String(decoding: try JSONEncoder().encode(summary), as: UTF8.self), forKey: "today")
     return summary
   }
 }
@@ -135,7 +243,8 @@ struct TodayPalette {
   }
   var protein: Color {
     switch name {
-    case "Coast": return night ? Color(red: 0.35, green: 0.74, blue: 1) : Color(red: 0.47, green: 0.9, blue: 1)
+    case "Coast":
+      return night ? Color(red: 0.35, green: 0.74, blue: 1) : Color(red: 0.47, green: 0.9, blue: 1)
     case "Midnight": return Color(red: 0.71, green: 0.67, blue: 1)
     default: return Color(red: 0.55, green: 0.9, blue: 0.74)
     }

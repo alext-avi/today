@@ -18,7 +18,7 @@
       },
       "infoPlist": {
         "NSHealthShareUsageDescription": "Show today's active energy separately from your nutrition goals.",
-        "NSHealthUpdateUsageDescription": "Save calories and protein from your Today diary to Apple Health."
+        "NSHealthUpdateUsageDescription": "Save calories and known nutrients from your Today diary to Apple Health."
       }
     },
     "plugins": [

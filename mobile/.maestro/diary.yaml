@@ -14,15 +14,31 @@ appId: com.alexanderjthomas.today
     id: "Protein · g"
 - inputText: "150"
 - tapOn: "Fixed daily goals"
+- scrollUntilVisible:
+    element: "Save goals"
+    direction: DOWN
 - tapOn: "Save goals"
 - assertVisible: "2,200"
 - tapOn: ".*Quick add"
 - tapOn:
     id: "Food"
 - inputText: "Eggs on toast"
+- tapOn: "Quick add"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "Calories · kcal"
+    direction: DOWN
+    centerElement: true
 - tapOn:
     id: "Calories · kcal"
 - inputText: "360"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "Protein · g"
+    direction: DOWN
+    centerElement: true
 - tapOn:
     id: "Protein · g"
 - inputText: "18"
@@ -57,3 +73,28 @@ appId: com.alexanderjthomas.today
 - tapOn: "Remove meal"
 - tapOn: "Remove"
 - assertVisible: "0 logged"
+
+- tapOn:
+    text: "Settings"
+- scrollUntilVisible:
+    element: "Add nutrient"
+    direction: DOWN
+- tapOn: "Add nutrient"
+- scrollUntilVisible:
+    element: "Saturated fat"
+    direction: DOWN
+- tapOn: "Saturated fat"
+- scrollUntilVisible:
+    element:
+      id: "Saturated fat · g"
+    direction: UP
+- tapOn:
+    id: "Saturated fat · g"
+- inputText: "15"
+- tapOn: "Saturated fat · g"
+- scrollUntilVisible:
+    element: "Save goals"
+    direction: DOWN
+- tapOn: "Save goals"
+- assertVisible: "Saturated fat · max"
+- assertVisible: "Protein · min"
