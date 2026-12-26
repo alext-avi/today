@@ -74,9 +74,7 @@ createServer(async (req, res) => {
         const token = createHash("sha256").update("widget:demo").digest("hex");
         if (req.headers.authorization !== "Bearer " + token)
           return send(401, {});
-        const { day, zone, asOf, goals, calories, protein } =
-          await service().today();
-        return send(200, { day, zone, asOf, goals, calories, protein });
+        return send(200, await service().totals());
       }
       if (req.headers.authorization !== "Bearer demo")
         return send(401, { error: "Use demo in the simulator." });

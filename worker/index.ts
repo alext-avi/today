@@ -56,7 +56,18 @@ async function readJson(request: Request, limit: number): Promise<unknown> {
 const sampled = new Map<string, number>();
 type Trace = ReturnType<typeof begin>;
 export default {
-  async scheduled(_controller: ScheduledController, env: Env) {
+  async scheduled(
+    controller: ScheduledController,
+    env: Env,
+    ctx: ExecutionContext,
+  ) {
+    // The cron runs every minute for reminders. Hourly is enough for cleanup.
+    if (new Date(controller.scheduledTime).getUTCMinutes() === 0)
+      ctx.waitUntil(
+        diagnostics(env.DB)
+          .prune(controller.scheduledTime)
+          .catch(() => console.warn("diagnostic cleanup failed")),
+      );
     await dispatch(env, new Date());
   },
   async fetch(
@@ -125,9 +136,7 @@ const routes = {
           ?.match(/^Bearer (.+)$/)?.[1];
         if (path === "/v1/widget" && matchesWidget(env.OWNER_KEY, key)) {
           trace.authenticated = true;
-          const { day, zone, asOf, goals, calories, protein } =
-            await store.today();
-          return json({ day, zone, asOf, goals, calories, protein });
+          return json(await store.totals());
         }
         if (!matches(env.OWNER_KEY, key))
           return json({ error: "Check your owner key." }, 401);
