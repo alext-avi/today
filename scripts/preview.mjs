@@ -74,17 +74,7 @@ createServer(async (req, res) => {
         const token = createHash("sha256").update("widget:demo").digest("hex");
         if (req.headers.authorization !== "Bearer " + token)
           return send(401, {});
-        const { day, zone, asOf, goals, calories, protein, targets } =
-          await service().today();
-        return send(200, {
-          day,
-          zone,
-          asOf,
-          goals,
-          calories,
-          protein,
-          targets,
-        });
+        return send(200, await service().totals());
       }
       const siri =
         ["/v1/set_target", "/v1/remove_target"].includes(path) &&

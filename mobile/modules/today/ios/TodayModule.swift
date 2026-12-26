@@ -83,7 +83,9 @@ public final class TodayModule: Module {
         let value = values[key.rawValue]
         let auth = self.store.authorizationStatus(for: type)
         if auth != .sharingAuthorized {
-          if !removed && value != nil { denied = true }
+          // A revoked grant must not silently acknowledge a pending deletion.
+          // Never request access just to remove a sample.
+          if value != nil && (!removed || auth == .sharingDenied) { denied = true }
           continue
         }
         let unit: HKUnit
@@ -148,7 +150,16 @@ public final class TodayModule: Module {
       let targetQuery: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "TodayTargets",
       ]
-      SecItemDelete(targetQuery as CFDictionary)
+      defaults.removeObject(forKey: "today")
+      defaults.removeObject(forKey: "endpoint")
+      defer {
+        WidgetCenter.shared.reloadAllTimelines()
+        WatchLink.shared.publish()
+      }
+      let targetsStatus = SecItemDelete(targetQuery as CFDictionary)
+      let widgetStatus = SecItemDelete(query as CFDictionary)
+      guard [targetsStatus, widgetStatus].allSatisfy({ $0 == errSecSuccess || $0 == errSecItemNotFound })
+      else { throw TodayError.unavailable }
       if !json.isEmpty {
         var item = targetQuery
         item[kSecAttrAccount as String] = endpoint
@@ -158,22 +169,16 @@ public final class TodayModule: Module {
           throw TodayError.unavailable
         }
       }
-      SecItemDelete(query as CFDictionary)
-      defaults.removeObject(forKey: "today")
-      defaults.removeObject(forKey: "endpoint")
-      defer {
-        WidgetCenter.shared.reloadAllTimelines()
-        WatchLink.shared.publish()
-      }
       if !json.isEmpty {
-        defaults.set(json, forKey: "today")
-        defaults.set(endpoint, forKey: "endpoint")
         var item = query
         item[kSecValueData as String] = Data(token.utf8)
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else {
+          SecItemDelete(targetQuery as CFDictionary)
           throw TodayError.unavailable
         }
+        defaults.set(json, forKey: "today")
+        defaults.set(endpoint, forKey: "endpoint")
       }
     }
   }

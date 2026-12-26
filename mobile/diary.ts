@@ -175,6 +175,7 @@ export async function api<T = Today>(
     const response = await fetch(endpoint + "/v1/" + route, {
       headers: {
         "X-Today-Source": "app",
+        "X-Today-Targets": "1",
         Authorization: "Bearer " + key,
         "content-type": "application/json",
       },

@@ -22,7 +22,8 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
     receive(context)
   }
   func receive(_ context: [String: Any]) {
-    guard let json = context["today"] as? String else { return }
+    guard let legacy = context["today"] as? String else { return }
+    let json = legacy.isEmpty ? (context["todayWithTargets"] as? String ?? "") : legacy
     DispatchQueue.main.async {
       let defaults = UserDefaults(suiteName: group)
       if let theme = context["appearance"] as? String { defaults?.set(theme, forKey: "appearance") }

@@ -61,7 +61,18 @@ async function readJson(request: Request, limit: number): Promise<unknown> {
 const sampled = new Map<string, number>();
 type Trace = ReturnType<typeof begin>;
 export default {
-  async scheduled(_controller: ScheduledController, env: Env) {
+  async scheduled(
+    controller: ScheduledController,
+    env: Env,
+    ctx: ExecutionContext,
+  ) {
+    // The cron runs every minute for reminders. Hourly is enough for cleanup.
+    if (new Date(controller.scheduledTime).getUTCMinutes() === 0)
+      ctx.waitUntil(
+        diagnostics(env.DB)
+          .prune(controller.scheduledTime)
+          .catch(() => console.warn("diagnostic cleanup failed")),
+      );
     await dispatch(env, new Date());
   },
   async fetch(
@@ -125,14 +136,27 @@ const routes = {
     const store = diary(env.DB, env.ZONE);
     try {
       if (path.startsWith("/v1/")) {
+        // Older native clients divide by the protein goal. Fall back to their
+        // unconfigured state when the owner has disabled that goal.
+        const nativeSummary = (data: object) => {
+          if (
+            request.headers.has("X-Today-Source") &&
+            request.headers.get("X-Today-Targets") !== "1" &&
+            "goals" in data &&
+            data.goals &&
+            typeof data.goals === "object" &&
+            "protein" in data.goals &&
+            data.goals.protein === 0
+          )
+            return { ...data, goals: null };
+          return data;
+        };
         const key = request.headers
           .get("Authorization")
           ?.match(/^Bearer (.+)$/)?.[1];
         if (path === "/v1/widget" && matchesWidget(env.OWNER_KEY, key)) {
           trace.authenticated = true;
-          const { day, zone, asOf, goals, calories, protein, targets } =
-            await store.today();
-          return json({ day, zone, asOf, goals, calories, protein, targets });
+          return json(nativeSummary(await store.totals()));
         }
         if (
           request.method === "POST" &&
@@ -172,7 +196,7 @@ const routes = {
         }
         if (request.method === "GET" && path === "/v1/today")
           return json({
-            ...(await store.today()),
+            ...nativeSummary(await store.today()),
             chatEnabled: !!env.OPENAI_API_KEY,
             pushAvailable: configured(env),
           });
@@ -196,7 +220,7 @@ const routes = {
             return json(await chat(env, input, await store.today()));
           if (Object.hasOwn(schemas, action))
             return json({
-              ...(await store.apply(action as Action, input)),
+              ...nativeSummary(await store.apply(action as Action, input)),
               chatEnabled: !!env.OPENAI_API_KEY,
               pushAvailable: configured(env),
             });

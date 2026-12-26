@@ -15,3 +15,11 @@ WHEN OLD.nutrients IS NOT NEW.nutrients OR OLD.calories != NEW.calories OR OLD.p
   OR OLD.eaten != NEW.eaten OR OLD.description != NEW.description OR OLD.serving != NEW.serving
   OR OLD.estimated != NEW.estimated
 BEGIN INSERT INTO changes(meal) VALUES(NEW.id); END;
+
+-- The previous Worker can still replace goals while this migration rolls out.
+-- New writes insert zero for the legacy column and manage targets directly.
+CREATE TRIGGER legacy_protein_goal AFTER INSERT ON goals WHEN NEW.protein>0
+BEGIN
+  INSERT INTO targets(key,amount,direction) VALUES('protein',NEW.protein,'min')
+  ON CONFLICT(key) DO UPDATE SET amount=excluded.amount,direction='min';
+END;

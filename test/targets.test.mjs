@@ -110,7 +110,7 @@ test("migrate an existing database and retry the same log with a nutrient map", 
   raw.exec("CREATE TABLE local_migrations(name TEXT PRIMARY KEY)");
   for (const name of readdirSync("worker/migrations")
     .sort()
-    .filter((n) => n < "0007")) {
+    .filter((n) => !n.endsWith("_targets.sql"))) {
     raw.exec(readFileSync("worker/migrations/" + name, "utf8"));
     raw.prepare("INSERT INTO local_migrations VALUES(?)").run(name);
   }
@@ -129,11 +129,22 @@ test("migrate an existing database and retry the same log with a nutrient map", 
     )
     .run(log.id, original);
   raw.close();
-  const d = diary(database(file), "UTC", new Date("2026-01-01T12:00Z"));
+  const db = database(file);
+  const d = diary(db, "UTC", new Date("2026-01-01T12:00Z"));
   await d.apply("set_target", targets[0]);
   const s = await d.apply("log_meal", { ...log, nutrients: { protein: 10 } });
   assert.equal(s.targets[0].direction, "min");
   assert.equal(s.targets[0].total, 10);
+  assert.equal(s.targets[0].amount, 125);
+  db.prepare("INSERT OR REPLACE INTO goals VALUES(1,2100,140)").bind().run();
+  const repeat = await d.apply("log_meal", {
+    ...log,
+    id: "again-123",
+    nutrients: { protein: 10 },
+  });
+  assert.equal(repeat.frequent.length, 1);
+  assert.equal(repeat.goals.protein, 140);
+  assert.equal(repeat.targets[0].total, 20);
   assert.equal(s.targets[1].unknown, 1);
   assert.equal(s.entries.length, 1);
 });
@@ -222,4 +233,39 @@ test("calorie minimum does not act as a pantry ceiling, explicit caps still work
     0,
   );
   assert.equal((await d.apply("log_meal", log)).calorieStatus, "met");
+});
+
+test("unknown protein survives a regular, replay, and old editor", async () => {
+  const d = await setup();
+  await d.apply("save_meal", {
+    ...meal,
+    name: "Soup",
+    nutrients: { fiber: 3 },
+  });
+  await d.apply("log_saved", { id: log.id, name: "Soup" });
+  const s = await d.apply("update_meal", { ...log, revision: 1, protein: 0 });
+  assert.deepEqual(s.entries[0].nutrients, { fiber: 3 });
+  const zero = await d.apply("update_meal", {
+    ...log,
+    revision: 2,
+    nutrients: { fiber: 3, protein: 0 },
+  });
+  assert.equal(zero.entries[0].nutrients.protein, 0);
+});
+
+test("legacy availability changes preserve pantry nutrients", async () => {
+  const d = await setup();
+  const base = { ...meal, name: "Soup" };
+  await d.apply("save_pantry", {
+    ...base,
+    nutrients: { fiber: 3 },
+    available: true,
+  });
+  const s = await d.apply("save_pantry", {
+    ...base,
+    protein: 0,
+    available: false,
+  });
+  assert.deepEqual(s.pantry[0].nutrients, { fiber: 3 });
+  assert.equal(s.pantry[0].available, false);
 });

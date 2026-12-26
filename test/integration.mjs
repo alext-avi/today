@@ -237,6 +237,12 @@ if (local) {
     401,
   );
   await request("/v1/set_target", { ...json(fiber), headers: widget }, 401);
+  await request(
+    "/v1/remove_target",
+    { ...json({ key: "protein" }), headers: widget },
+    401,
+  );
+  await request("/v1/log_meal", { ...json(food), headers: limited }, 401);
   const result = await (
     await request("/v1/set_target", { ...json(fiber), headers: limited })
   ).json();
@@ -284,6 +290,22 @@ if (local) {
   await call("remove_meal", { id: checkId, revision: 1 });
   await call("remove_target", { key: "fiber" });
   await call("remove_target", { key: "saturatedFat" });
+  await request("/v1/remove_target", {
+    ...json({ key: "protein" }),
+    headers: limited,
+  });
+  for (const [path, credential, source] of [
+    ["/v1/widget", widget, "widget"],
+    ["/v1/today", auth, "app"],
+  ]) {
+    const headers = { ...credential, "X-Today-Source": source };
+    assert.equal((await (await request(path, { headers })).json()).goals, null);
+    const modern = await (
+      await request(path, { headers: { ...headers, "X-Today-Targets": "1" } })
+    ).json();
+    assert.equal(modern.goals.calories, 2100);
+    assert.equal(modern.goals.proteinEnabled, false);
+  }
   await call("set_goals", {
     calories: 2000,
     protein: 125,

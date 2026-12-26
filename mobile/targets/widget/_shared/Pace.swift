@@ -174,6 +174,7 @@ struct SummaryStore {
     else { return nil }
     let previous = defaults?.string(forKey: "today")
     var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 7)
+    req.setValue("1", forHTTPHeaderField: "X-Today-Targets")
     req.setValue(source, forHTTPHeaderField: "X-Today-Source")
     req.setValue(
       "Bearer " + String(decoding: data, as: UTF8.self), forHTTPHeaderField: "Authorization")
