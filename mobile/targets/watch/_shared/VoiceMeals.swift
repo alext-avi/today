@@ -4,8 +4,11 @@ import Foundation
 struct VoiceConnection: Equatable {
   let endpoint, logKey, favoriteKey: String
 
-  func validate(_ current: VoiceConnection) throws {
-    guard self == current else { throw MealVoiceError.connect }
+  // A write that may have reached the server must never read as a failed connection.
+  func validate(_ current: @autoclosure () throws -> VoiceConnection, sent: Bool = false) throws {
+    guard (try? current()) == self else {
+      throw sent ? MealVoiceError.uncertain : MealVoiceError.connect
+    }
   }
 }
 

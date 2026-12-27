@@ -35,7 +35,17 @@ struct VoiceSmoke {
         try connection.validate(other)
         fatalError("Accepted a changed connection")
       } catch MealVoiceError.connect {}
+      do {
+        try connection.validate(other, sent: true)
+        fatalError("Accepted a changed connection after sending")
+      } catch MealVoiceError.uncertain {}
     }
+    // A locked phone cannot read its credentials. A sent meal may already be saved.
+    func locked() throws -> VoiceConnection { throw MealVoiceError.connect }
+    do {
+      try connection.validate(locked(), sent: true)
+      fatalError("Accepted an unreadable connection")
+    } catch MealVoiceError.uncertain {}
     let day = try await menu().day
     let draft = try VoiceFood(
       description: "Demo oats", serving: "1 bowl", calories: 340, estimated: false,

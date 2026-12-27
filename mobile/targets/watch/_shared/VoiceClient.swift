@@ -54,19 +54,21 @@
       req.setValue("siri", forHTTPHeaderField: "X-Today-Source")
       let operation = edit ? "favorite" : "meal"
       var status = 503
+      var sent = false
       defer { noteOutcome("siri", operation, status) }
       // Repeat the same encoded request only for replay-safe logs.
       for attempt in 0...1 {
         try Task.checkCancellation()
-        try connection.validate(Self.current())
+        try connection.validate(Self.current(), sent: sent)
         do {
+          sent = command != nil
           let (bytes, response) = try await URLSession.shared.data(for: req)
-          try connection.validate(Self.current())
+          try connection.validate(Self.current(), sent: sent)
           switch (response as? HTTPURLResponse)?.statusCode {
           case 200:
             status = 200
             return bytes
-          case 401: throw MealVoiceError.connect
+          case 401: throw attempt == 0 ? MealVoiceError.connect : MealVoiceError.uncertain
           case 409: throw MealVoiceError.changed
           case 400: throw MealVoiceError.amount
           default: break
@@ -94,7 +96,7 @@
         let receipt = try? JSONDecoder().decode(VoiceReceipt.self, from: data),
         summary.day == cmd.day
       else { throw MealVoiceError.uncertain }
-      try connection.validate(Self.current())
+      try connection.validate(Self.current(), sent: true)
       // Only the decoded totals may cross into the shared widget and Watch store.
       if let json = try? JSONEncoder().encode(summary), summary.valid(Date()),
         SummaryStore().cached().map({ $0.asOf <= summary.asOf }) ?? true
