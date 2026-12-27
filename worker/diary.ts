@@ -143,12 +143,15 @@ function originalRequest(
     }),
   );
 }
-export function diary(db: D1Database, zone: string, now = new Date()) {
+// Every statement below is scoped by user_id. Keep it first in each WHERE clause.
+export function diary(
+  db: D1Database,
+  user: string,
+  zone: string,
+  now = new Date(),
+) {
   const day = localDay(now, zone);
   // Frequent foods cover 30 diary days, today included, to bound rows scanned.
-  // SQLite encodes REAL 10 as 10.0. Match the canonical JSON written by log_meal.
-  const frequentMap =
-    "coalesce(nutrients,json_object('protein',CASE WHEN protein=CAST(protein AS INTEGER) THEN CAST(protein AS INTEGER) ELSE protein END))";
   const recent = new Date(Date.parse(day) - 29 * 86400000)
     .toISOString()
     .slice(0, 10);
@@ -157,7 +160,7 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
   // D1 runs the batch in one transaction. Only a successful diary mutation
   // can create a regular. Replays and stale revisions change zero rows.
   const favoriteGuard =
-    "NOT EXISTS (SELECT 1 FROM saved WHERE name=?) AND (SELECT count(*) FROM saved)<100";
+    "NOT EXISTS (SELECT 1 FROM regulars WHERE user_id=? AND name=?) AND (SELECT count(*) FROM regulars WHERE user_id=?)<100";
   async function writeMeal(
     statement: D1PreparedStatement,
     favorite: string | undefined,
@@ -175,7 +178,8 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
     const [result] = await db.batch([
       statement,
       sql(
-        "INSERT INTO saved(name,food) SELECT ?,? WHERE changes()=1",
+        "INSERT INTO regulars(user_id,name,food) SELECT ?,?,? WHERE changes()=1",
+        user,
         favorite,
         JSON.stringify(regular),
       ),
@@ -184,10 +188,14 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
   }
   const goalsQuery = () =>
     sql(
-      "SELECT calories,coalesce((SELECT direction FROM calorie_mode WHERE id=1),'max') AS calorieDirection,coalesce(wake,'07:00') AS wake,coalesce(sleep,'23:00') AS sleep FROM goals LEFT JOIN waking_hours USING(id) WHERE id=1",
+      "SELECT calories,direction AS calorieDirection,wake,sleep FROM settings WHERE user_id=?",
+      user,
     );
   const targetsQuery = () =>
-    sql("SELECT key,amount,direction,pinned FROM targets ORDER BY rowid");
+    sql(
+      "SELECT key,amount,direction,pinned FROM nutrient_targets WHERE user_id=? ORDER BY rowid",
+      user,
+    );
   // Both routes use the same rollup. Only aggregate fields can leave via widget credentials.
   function summary(
     goals: Record<string, unknown>[],
@@ -236,7 +244,8 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
       goalsQuery(),
       targetsQuery(),
       sql(
-        "SELECT calories,protein,nutrients FROM meals WHERE day=? AND deleted=0",
+        "SELECT calories,protein,nutrients FROM entries WHERE user_id=? AND day=? AND deleted=0",
+        user,
         day,
       ),
     ]);
@@ -255,18 +264,27 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
         sql(
           "SELECT " +
             fields +
-            ",slot_id AS slotId FROM meals WHERE day=? AND deleted=0 ORDER BY eaten,id",
+            ",slot_id AS slotId FROM entries WHERE user_id=? AND day=? AND deleted=0 ORDER BY eaten,id",
+          user,
           day,
         ),
-        sql("SELECT name,food FROM saved ORDER BY name LIMIT 100"),
         sql(
-          `SELECT description,serving,calories,protein,${frequentMap} AS nutrients,estimated FROM meals WHERE day BETWEEN ? AND ? AND deleted=0 GROUP BY description,serving,calories,protein,${frequentMap},estimated HAVING count(*)>=2 ORDER BY count(*) DESC,max(eaten) DESC LIMIT 5`,
+          "SELECT name,food FROM regulars WHERE user_id=? ORDER BY name LIMIT 100",
+          user,
+        ),
+        sql(
+          "SELECT description,serving,calories,protein,nutrients,estimated FROM entries WHERE user_id=? AND day BETWEEN ? AND ? AND deleted=0 GROUP BY description,serving,calories,protein,nutrients,estimated HAVING count(*)>=2 ORDER BY count(*) DESC,max(eaten) DESC LIMIT 5",
+          user,
           recent,
           day,
         ),
-        sql("SELECT name,food FROM pantry ORDER BY name LIMIT 100"),
         sql(
-          "SELECT id,name,time,remind,revision,remind_at FROM meal_slots ORDER BY time,name",
+          "SELECT name,food FROM pantry_items WHERE user_id=? ORDER BY name LIMIT 100",
+          user,
+        ),
+        sql(
+          "SELECT id,name,time,remind,revision,remind_at FROM slots WHERE user_id=? ORDER BY time,name",
+          user,
         ),
         targetsQuery(),
       ]);
@@ -349,27 +367,35 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
   }
   const upsert = (t: z.infer<typeof targetSchema>) =>
     sql(
-      "INSERT INTO targets(key,amount,direction,pinned) VALUES(?,?,?,coalesce(?,1)) ON CONFLICT(key) DO UPDATE SET amount=excluded.amount,direction=excluded.direction,pinned=coalesce(?,targets.pinned)",
+      "INSERT INTO nutrient_targets(user_id,key,amount,direction,pinned) VALUES(?,?,?,?,coalesce(?,1)) ON CONFLICT(user_id,key) DO UPDATE SET amount=excluded.amount,direction=excluded.direction,pinned=coalesce(?,nutrient_targets.pinned)",
+      user,
       t.key,
       t.amount,
       t.direction,
       t.pinned == null ? null : +t.pinned,
       t.pinned == null ? null : +t.pinned,
     );
-  const calorieGoal = (n: number) =>
+  // Omitted values keep what is stored, or take the column default on first save.
+  const saveSettings = (
+    calories: number,
+    direction?: Direction,
+    hours?: { wake: string; sleep: string },
+  ) =>
     sql(
-      "INSERT INTO goals(id,calories,protein) VALUES(1,?,0) ON CONFLICT(id) DO UPDATE SET calories=excluded.calories",
-      n,
+      "INSERT INTO settings(user_id,calories,direction,wake,sleep) VALUES(?1,?2,coalesce(?3,'max'),coalesce(?4,'07:00'),coalesce(?5,'23:00')) ON CONFLICT(user_id) DO UPDATE SET calories=?2,direction=coalesce(?3,direction),wake=coalesce(?4,wake),sleep=coalesce(?5,sleep)",
+      user,
+      calories,
+      direction ?? null,
+      hours?.wake ?? null,
+      hours?.sleep ?? null,
     );
-  const calorieMode = (direction: Direction) =>
-    sql("INSERT OR REPLACE INTO calorie_mode VALUES(1,?)", direction);
   async function apply(action: Action, input: unknown) {
     switch (action) {
       case "get_today":
         schemas.get_today.parse(input);
         break;
       case "save_slot": {
-        if (!(await saveMealSlot(db, saveSlot.parse(input))))
+        if (!(await saveMealSlot(db, user, saveSlot.parse(input))))
           throw new Conflict(
             "Refresh your slots. Use a unique name and up to 12 slots.",
           );
@@ -380,7 +406,8 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
         if (
           !(
             await sql(
-              "DELETE FROM meal_slots WHERE id=? AND revision=?",
+              "DELETE FROM slots WHERE user_id=? AND id=? AND revision=?",
+              user,
               id,
               revision,
             ).run()
@@ -394,12 +421,14 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
         if (
           !(
             await sql(
-              "UPDATE meals SET slot_id=?,revision=revision+1 WHERE id=? AND revision=? AND day=? AND deleted=0 AND (? IS NULL OR EXISTS(SELECT 1 FROM meal_slots WHERE id=?))",
+              "UPDATE entries SET slot_id=?,revision=revision+1 WHERE user_id=? AND id=? AND revision=? AND day=? AND deleted=0 AND (? IS NULL OR EXISTS(SELECT 1 FROM slots WHERE user_id=? AND id=?))",
               f.slotId,
+              user,
               f.id,
               f.revision,
               day,
               f.slotId,
+              user,
               f.slotId,
             ).run()
           ).meta.changes
@@ -411,14 +440,17 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
       }
       case "remove_target": {
         const { key } = removeTarget.parse(input);
-        await sql("DELETE FROM targets WHERE key=?", key).run();
+        await sql(
+          "DELETE FROM nutrient_targets WHERE user_id=? AND key=?",
+          user,
+          key,
+        ).run();
         break;
       }
       case "set_target": {
         const t = setTarget.parse(input),
           amount = convert(t);
-        if (t.key === "calories")
-          await db.batch([calorieGoal(amount), calorieMode(t.direction)]);
+        if (t.key === "calories") await saveSettings(amount, t.direction).run();
         else await upsert({ ...t, key: t.key, amount }).run();
         break;
       }
@@ -428,26 +460,26 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
           throw new Conflict(
             "Use a wake time earlier than bedtime on the same day.",
           );
-        const queries = [calorieGoal(g.calories)];
-        if (g.calorieDirection) queries.push(calorieMode(g.calorieDirection));
+        const queries = [
+          saveSettings(
+            g.calories,
+            g.calorieDirection,
+            g.wake && g.sleep ? { wake: g.wake, sleep: g.sleep } : undefined,
+          ),
+        ];
         if (g.targets) {
           if (
             g.protein !== undefined ||
             new Set(g.targets.map((t) => t.key)).size !== g.targets.length
           )
             throw new Conflict("Choose one target per nutrient.");
-          queries.push(sql("DELETE FROM targets"), ...g.targets.map(upsert));
+          queries.push(
+            sql("DELETE FROM nutrient_targets WHERE user_id=?", user),
+            ...g.targets.map(upsert),
+          );
         } else if (g.protein !== undefined)
           queries.push(
             upsert({ key: "protein", amount: g.protein, direction: "min" }),
-          );
-        if (g.wake && g.sleep)
-          queries.push(
-            sql(
-              "INSERT OR REPLACE INTO waking_hours VALUES(1,?,?)",
-              g.wake,
-              g.sleep,
-            ),
           );
         await db.batch(queries);
         break;
@@ -475,8 +507,9 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
         const { name } = schemas[action].parse(input);
         await sql(
           action === "remove_saved"
-            ? "DELETE FROM saved WHERE name=?"
-            : "DELETE FROM pantry WHERE name=?",
+            ? "DELETE FROM regulars WHERE user_id=? AND name=?"
+            : "DELETE FROM pantry_items WHERE user_id=? AND name=?",
+          user,
           name,
         ).run();
         break;
@@ -484,24 +517,25 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
       case "save_pantry":
       case "save_meal": {
         const { name, ...item } = schemas[action].parse(input);
-        const table = action === "save_meal" ? "saved" : "pantry";
+        const table = action === "save_meal" ? "regulars" : "pantry_items";
         if (item.protein !== undefined && item.nutrients === undefined) {
           const previous = await sql(
-            `SELECT name,food FROM ${table} WHERE name=?`,
+            `SELECT name,food FROM ${table} WHERE user_id=? AND name=?`,
+            user,
             name,
           ).all<Record<string, unknown>>();
           const prior = library(previous.results, action === "save_pantry")[0];
           if (prior) preserveNutrients(item, prior.nutrients);
         }
         const saved = await sql(
-          `INSERT OR REPLACE INTO ${table} SELECT ?,? WHERE (SELECT count(*) FROM ${table})<100 OR EXISTS(SELECT 1 FROM ${table} WHERE name=?)`,
+          `INSERT OR REPLACE INTO ${table}(user_id,name,food) SELECT ?1,?2,?3 WHERE (SELECT count(*) FROM ${table} WHERE user_id=?1)<100 OR EXISTS(SELECT 1 FROM ${table} WHERE user_id=?1 AND name=?2)`,
+          user,
           name,
           JSON.stringify({
             ...item,
             protein: undefined,
             nutrients: values(item),
           }),
-          name,
         ).run();
         if (!saved.meta.changes)
           throw new Conflict(
@@ -518,7 +552,8 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
             ? library(
                 (
                   await sql(
-                    "SELECT name,food FROM saved WHERE name=?",
+                    "SELECT name,food FROM regulars WHERE user_id=? AND name=?",
+                    user,
                     args.name,
                   ).all<Record<string, unknown>>()
                 ).results,
@@ -528,7 +563,8 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
         if ("name" in args && !saved) {
           // A lost acknowledgement can outlive the template. Never recreate a removed entry.
           const prior = await sql(
-            "SELECT original FROM meals WHERE id=? AND day=? AND deleted=0",
+            "SELECT original FROM entries WHERE user_id=? AND id=? AND day=? AND deleted=0",
+            user,
             args.id,
             day,
           ).first("original");
@@ -544,9 +580,10 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
         const map = saved ? saved.nutrients : values(f);
         const result = await writeMeal(
           sql(
-            "INSERT INTO meals (id,day,eaten,description,serving,calories,protein,nutrients,estimated,original,slot_id) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE (? IS NULL OR EXISTS(SELECT 1 FROM meal_slots WHERE id=?)) AND " +
+            "INSERT INTO entries (user_id,id,day,eaten,description,serving,calories,protein,nutrients,estimated,original,slot_id) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE (? IS NULL OR EXISTS(SELECT 1 FROM slots WHERE user_id=? AND id=?)) AND " +
               (favorite ? favoriteGuard : "1") +
-              " ON CONFLICT(id) DO NOTHING",
+              " ON CONFLICT(user_id,id) DO NOTHING",
+            user,
             args.id,
             day,
             eaten.toISOString(),
@@ -559,8 +596,9 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
             original,
             args.slotId ?? null,
             args.slotId ?? null,
+            user,
             args.slotId ?? null,
-            ...(favorite ? [favorite] : []),
+            ...(favorite ? [user, favorite, user] : []),
           ),
           favorite,
           f,
@@ -568,7 +606,8 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
         if (
           !result.meta.changes &&
           (await sql(
-            "SELECT original FROM meals WHERE id=? AND day=? AND deleted=0",
+            "SELECT original FROM entries WHERE user_id=? AND id=? AND day=? AND deleted=0",
+            user,
             args.id,
             day,
           ).first("original")) !== original
@@ -596,7 +635,8 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
           replacement.nutrients === undefined
         ) {
           const raw = await sql(
-            "SELECT nutrients FROM meals WHERE id=? AND revision=? AND day=? AND deleted=0",
+            "SELECT nutrients FROM entries WHERE user_id=? AND id=? AND revision=? AND day=? AND deleted=0",
+            user,
             replacement.id,
             replacement.revision,
             day,
@@ -625,18 +665,20 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
         }
         const result = await writeMeal(
           sql(
-            "UPDATE meals SET " +
+            "UPDATE entries SET " +
               update[0] +
-              ",revision=revision+1 WHERE id=? AND revision=? AND day=? AND deleted=0 AND (? IS NULL OR EXISTS(SELECT 1 FROM meal_slots WHERE id=?))" +
+              ",revision=revision+1 WHERE user_id=? AND id=? AND revision=? AND day=? AND deleted=0 AND (? IS NULL OR EXISTS(SELECT 1 FROM slots WHERE user_id=? AND id=?))" +
               (favorite ? " AND " + favoriteGuard : ""),
             ...update.slice(1),
             ...(slot === undefined ? [] : [slot]),
+            user,
             f.id,
             f.revision,
             day,
             slot ?? null,
+            user,
             slot ?? null,
-            ...(favorite ? [favorite] : []),
+            ...(favorite ? [user, favorite, user] : []),
           ),
           favorite,
           replacement,
@@ -663,9 +705,10 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
         await sql(
           // Each event references current values. Paginate by the last change per meal
           // so intermediate revisions don't export the same sample repeatedly.
-          "WITH latest AS (SELECT meal,MAX(seq) AS seq FROM changes WHERE seq>? GROUP BY meal ORDER BY seq LIMIT 100) SELECT latest.seq," +
+          "WITH latest AS (SELECT entry,MAX(seq) AS seq FROM entry_changes WHERE user_id=?1 AND seq>?2 GROUP BY entry ORDER BY seq LIMIT 100) SELECT latest.seq," +
             fields +
-            ",deleted FROM latest JOIN meals ON latest.meal=meals.id ORDER BY latest.seq",
+            ",deleted FROM latest JOIN entries ON entries.user_id=?1 AND latest.entry=entries.id ORDER BY latest.seq",
+          user,
           after,
         ).all()
       ).results.map((r) => decode(r)),

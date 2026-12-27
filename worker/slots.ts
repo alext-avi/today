@@ -19,13 +19,13 @@ export const saveSlot = z
   .strict();
 export const removeSlot = z.object({ id: slotId, revision }).strict();
 type Slot = z.infer<typeof saveSlot>;
-export async function save(db: D1Database, slot: Slot) {
+export async function save(db: D1Database, user: string, slot: Slot) {
   const { id, revision, name, time, remind } = slot;
   if ((id === undefined) !== (revision === undefined)) return false;
   const statement = id
     ? db
         .prepare(
-          "UPDATE OR IGNORE meal_slots SET name=?,time=?,remind=?,remind_at=CASE WHEN ? THEN ? ELSE remind_at END,revision=revision+1 WHERE id=? AND revision=?",
+          "UPDATE OR IGNORE slots SET name=?,time=?,remind=?,remind_at=CASE WHEN ? THEN ? ELSE remind_at END,revision=revision+1 WHERE user_id=? AND id=? AND revision=?",
         )
         .bind(
           name,
@@ -33,14 +33,22 @@ export async function save(db: D1Database, slot: Slot) {
           +remind,
           +(slot.remindAt !== undefined),
           slot.remindAt ?? null,
+          user,
           id,
           revision,
         )
     : db
         .prepare(
-          "INSERT OR IGNORE INTO meal_slots(name,time,remind,remind_at,id) SELECT ?,?,?,?,? WHERE (SELECT count(*) FROM meal_slots)<12",
+          "INSERT OR IGNORE INTO slots(user_id,name,time,remind,remind_at,id) SELECT ?1,?2,?3,?4,?5,?6 WHERE (SELECT count(*) FROM slots WHERE user_id=?1)<12",
         )
-        .bind(name, time, +remind, slot.remindAt ?? null, crypto.randomUUID());
+        .bind(
+          user,
+          name,
+          time,
+          +remind,
+          slot.remindAt ?? null,
+          crypto.randomUUID(),
+        );
   return (await statement.run()).meta.changes > 0;
 }
 export function reminderTime(time: string, override: unknown) {

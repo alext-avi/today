@@ -1,5 +1,15 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
+import { diary } from "../worker/diary.ts";
+// A diary for one synthetic person, created on first use.
+export function person(db, zone, now, id = "person-one") {
+  db.prepare(
+    "INSERT INTO users(id,apple_sub,zone,created_at) VALUES(?,?,?,0) ON CONFLICT(id) DO NOTHING",
+  )
+    .bind(id, "apple-" + id, zone)
+    .run();
+  return diary(db, id, zone, now);
+}
 export function database(path = ":memory:") {
   const db = new DatabaseSync(path);
   db.exec(

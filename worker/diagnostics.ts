@@ -47,34 +47,39 @@ export function diagnostics(db: D1Database) {
     operation: string,
     status: number,
     ms: number,
+    user: string | null,
   ) =>
     db
       .prepare(
-        "INSERT INTO diagnostics(request_id,at,source,operation,status,duration) VALUES(?,?,?,?,?,?)",
+        "INSERT INTO events(request_id,at,source,operation,status,duration,user_id) VALUES(?,?,?,?,?,?,?)",
       )
-      .bind(id, at, source, operation, status, ms);
+      .bind(id, at, source, operation, status, ms, user);
   return {
     // The insert trigger caps the row count. This keeps the seven-day limit.
     async prune(now: number) {
       await db
-        .prepare("DELETE FROM diagnostics WHERE at<?")
+        .prepare("DELETE FROM events WHERE at<?")
         .bind(now - 604800000)
         .run();
     },
-    async recent(ref = "", issues = false) {
+    // A person sees only their own events. The operator's view passes null and
+    // sees all of them, without user ids, including failures before sign-in.
+    async recent(user: string | null, ref = "", issues = false) {
       z.string()
         .regex(/^(?:[a-f0-9]{8})?$/)
         .parse(ref);
       return (
         await db
           .prepare(
-            "SELECT request_id AS id,at,source,operation,status,duration FROM diagnostics WHERE at>=? AND (?=0 OR status>=400 OR status=204) AND request_id LIKE ? ORDER BY seq DESC LIMIT 100",
+            "SELECT request_id AS id,at,source,operation,status,duration FROM events WHERE " +
+              (user === null ? "?1 IS NULL" : "user_id=?1") +
+              " AND at>=? AND (?=0 OR status>=400 OR status=204) AND request_id LIKE ? ORDER BY seq DESC LIMIT 100",
           )
-          .bind(Date.now() - 604800000, +issues, ref + "%")
+          .bind(user, Date.now() - 604800000, +issues, ref + "%")
           .all()
       ).results;
     },
-    async receive(raw: unknown) {
+    async receive(user: string, raw: unknown) {
       const { events } = incoming.parse(raw);
       const now = Date.now();
       const valid = events.filter(
@@ -90,6 +95,7 @@ export function diagnostics(db: D1Database) {
               e.operation,
               e.status,
               0,
+              user,
             ),
           ),
         );
@@ -100,8 +106,9 @@ export function diagnostics(db: D1Database) {
       operation: string,
       status: number,
       ms: number,
+      user: string | null,
     ) {
-      await insert(id, Date.now(), source, operation, status, ms).run();
+      await insert(id, Date.now(), source, operation, status, ms, user).run();
     },
   };
 }
@@ -122,7 +129,7 @@ export function begin(request: Request) {
         ? hint
         : "widget"
       : path.startsWith("/v1/")
-        ? hint === "app" || hint === "stdio" || hint === "siri"
+        ? hint === "app" || hint === "siri"
           ? hint
           : "api"
         : "oauth";
@@ -131,12 +138,25 @@ export function begin(request: Request) {
     ? "transport"
     : path.startsWith("/v1/")
       ? Object.hasOwn(schemas, name) ||
-        ["today", "widget", "chat", "changes", "push"].includes(name)
+        [
+          "today",
+          "widget",
+          "chat",
+          "changes",
+          "push",
+          "session",
+          "account",
+          "profile",
+          "create_key",
+          "revoke_access",
+          "sign_out",
+          "delete_account",
+        ].includes(name)
         ? name
         : "other"
       : path === "/authorize"
         ? "authorize"
-        : path === "/callback"
+        : path === "/apple/callback"
           ? "callback"
           : path === "/oauth/token"
             ? "token"
@@ -147,5 +167,6 @@ export function begin(request: Request) {
     id: crypto.randomUUID(),
     started: Date.now(),
     authenticated: false,
+    user: null as string | null,
   };
 }

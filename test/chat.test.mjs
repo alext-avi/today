@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chat } from "../worker/chat.ts";
 import { Conflict } from "../worker/diary.ts";
-const env = { OPENAI_API_KEY: "test-key" };
+const env = { OPENAI_API_KEY: "test-key", CHAT_ENABLED: "true" };
 const summary = {
   slots: [{ name: "private-slot" }],
   entries: [{ slotId: "private-id" }],
@@ -69,4 +69,19 @@ test("invalid client input is still a validation error", async () => {
     reply(completion("{}"), "x".repeat(2001)),
     (e) => e.name === "ZodError",
   );
+});
+test("a configured key does not turn chat on, and nothing is sent", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => (calls++, Response.json({}));
+  try {
+    for (const CHAT_ENABLED of [undefined, "", "false", "1"])
+      await assert.rejects(
+        chat({ OPENAI_API_KEY: "k", CHAT_ENABLED }, { message: "x" }, summary),
+        /turned off/,
+      );
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.equal(calls, 0);
 });

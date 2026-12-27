@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { database } from "./database.mjs";
-import { diary } from "../worker/diary.ts";
+import { database, person } from "./database.mjs";
 import { dispatch, register } from "../worker/push.ts";
 const destination = {
   installation: crypto.randomUUID(),
@@ -23,18 +22,27 @@ const meal = {
   serving: "1 slice",
   estimated: false,
 };
+// Registers a signed-in phone for one person.
+function session(env, userId = "person-one") {
+  const id = "session-" + userId;
+  env.DB.prepare(
+    "INSERT OR IGNORE INTO credentials VALUES(?,?,NULL,'session',?,'v1','iPhone',1,0,0,NULL)",
+  )
+    .bind(id, userId, "hash-" + userId)
+    .run();
+  return { id, userId };
+}
 async function setup() {
   const env = {
     DB: database(),
-    ZONE: "America/New_York",
     APNS_ENVIRONMENT: "sandbox",
     APNS_TEAM_ID: "test",
     APNS_PRIVATE_KEY: "fake",
     APNS_KEY_ID: "stub",
   };
-  const d = diary(env.DB, env.ZONE, at("12:45"));
+  const d = person(env.DB, "America/New_York", at("12:45"));
   await d.apply("save_slot", slot);
-  await register(env, destination);
+  await register(env, session(env), destination);
   return { env, d };
 }
 test("push checks the actual slot once at the configured local time", async () => {
@@ -51,7 +59,7 @@ test("push checks the actual slot once at the configured local time", async () =
     dispatch(env, at("12:45"), send),
     dispatch(env, at("12:45"), send),
   ]);
-  await register(env, destination);
+  await register(env, session(env), destination);
   await dispatch(env, at("12:46"), send);
   assert.equal(received.length, 1);
   assert.equal(received[0].name, "Lunch");
@@ -74,7 +82,10 @@ test("an attributed entry suppresses delivery, including concurrent clients and 
     revision: 1,
     slotId: null,
   });
-  await register(env, { ...destination, token: null });
+  await register(env, session(env), {
+    ...destination,
+    token: null,
+  });
   await dispatch(env, at("12:46"), send);
   assert.equal(sent, 0);
 });
@@ -88,11 +99,58 @@ test("only retry transient failures, prune expired tokens, avoid late alerts", a
   await dispatch(env, at("12:46"), send);
   assert.equal(sent, 2);
   assert.equal(
-    env.DB.prepare("SELECT count(*) AS n FROM push_devices").bind().first("n"),
+    env.DB.prepare("SELECT count(*) AS n FROM devices").bind().first("n"),
     0,
   );
   assert.equal(
-    await register({ ...env, APNS_PRIVATE_KEY: undefined }, destination),
+    await register(
+      { ...env, APNS_PRIVATE_KEY: undefined },
+      session(env),
+      destination,
+    ),
     false,
   );
+});
+test("each person is reminded in their own time zone, on their own phone", async () => {
+  const { env } = await setup();
+  const london = person(env.DB, "Europe/London", at("06:00"), "person-two");
+  await london.apply("save_slot", { ...slot, name: "Midday" });
+  await register(env, session(env, "person-two"), {
+    installation: crypto.randomUUID(),
+    token: "bb".repeat(32),
+  });
+  const received = [];
+  const send = async (_, item) => (received.push(item), 200);
+  // 07:45 in New York is 12:45 in London.
+  await dispatch(env, at("07:45"), send);
+  assert.deepEqual(
+    received.map((r) => [r.name, r.token.slice(0, 2)]),
+    [["Midday", "bb"]],
+  );
+  await dispatch(env, at("12:45"), send);
+  assert.deepEqual(
+    received.slice(1).map((r) => [r.name, r.token.slice(0, 2)]),
+    [["Lunch", "aa"]],
+  );
+});
+test("a phone that changes accounts, or signs out, stops the earlier alerts", async () => {
+  const { env, d } = await setup();
+  const other = person(env.DB, "America/New_York", at("12:00"), "person-two");
+  await other.apply("save_slot", { ...slot, name: "Theirs" });
+  // One person can't opt out another's phone.
+  await register(env, session(env, "person-two"), {
+    ...destination,
+    token: null,
+  });
+  await register(env, session(env, "person-two"), destination);
+  const received = [];
+  const send = async (_, item) => (received.push(item.name), 200);
+  await dispatch(env, at("12:45"), send);
+  assert.deepEqual(received, ["Theirs"]);
+  env.DB.prepare("DELETE FROM credentials WHERE user_id='person-two'")
+    .bind()
+    .run();
+  await dispatch(env, at("12:46"), send);
+  assert.equal(received.length, 1);
+  assert.ok(d);
 });

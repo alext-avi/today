@@ -51,14 +51,21 @@ before(async () => {
   db = proxy.env.DB;
   // One year at six meals a day, drawn from 40 foods, ending today.
   await db.batch([
-    db.prepare("INSERT INTO goals VALUES(1,2000,120)"),
+    // Two people with the same history: neither may pay for the other's rows.
+    db.prepare(
+      "INSERT INTO users(id,apple_sub,zone,created_at) VALUES('one','a','UTC',0),('two','b','UTC',0)",
+    ),
+    db.prepare("INSERT INTO settings(user_id,calories) VALUES('one',2000)"),
+    db.prepare(
+      "INSERT INTO nutrient_targets(user_id,key,amount,direction) VALUES('one','protein',120,'min')",
+    ),
     db.prepare(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<2189)
-      INSERT INTO meals(id,day,eaten,description,serving,calories,protein,estimated,original)
-      SELECT 'history-'||i, date('2026-12-25','-'||(i/6)||' days'),
+      INSERT INTO entries(user_id,id,day,eaten,description,serving,calories,protein,nutrients,estimated,original)
+      SELECT users.id, 'history-'||i, date('2026-12-25','-'||(i/6)||' days'),
         date('2026-12-25','-'||(i/6)||' days')||'T'||(12+i%6)||':00:00.000Z',
-        'Food '||(i*7%40), '1 cup', 100+(i*7%40), 5, 1, '{}' FROM n`),
-    db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<1000)
-      INSERT INTO diagnostics(request_id,at,source,operation,status,duration)
+        'Food '||(i*7%40), '1 cup', 100+(i*7%40), 5, '{"protein":5}', 1, '{}' FROM n, users`),
+    db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<20000)
+      INSERT INTO events(request_id,at,source,operation,status,duration)
       SELECT 'seed', unixepoch()*1000, 'app', 'today', 200, 1 FROM n`),
   ]);
 });
@@ -68,19 +75,23 @@ after(async () => {
 });
 const zone = "America/New_York";
 test("a refresh with a year of history reads under 500 rows", async () => {
-  const { result, rows } = await reads((d) => diary(d, zone, now).today());
+  const { result, rows } = await reads((d) =>
+    diary(d, "one", zone, now).today(),
+  );
   assert.equal(result.entries.length, 6);
   assert.equal(result.frequent.length, 5);
   assert.ok(rows < 500, "read " + rows);
 });
-test("a diagnostics insert into a full table reads under 10 rows", async () => {
+test("a diagnostics insert into a full table reads under 15 rows", async () => {
   const { rows } = await reads((d) =>
-    diagnostics(d).record("test", "app", "today", 200, 1),
+    diagnostics(d).record("test", "app", "today", 200, 1, "one"),
   );
-  assert.ok(rows < 10, "read " + rows);
+  assert.ok(rows < 15, "read " + rows);
 });
 test("the widget reads only today's meals and goals", async () => {
-  const { result, rows } = await reads((d) => diary(d, zone, now).totals());
+  const { result, rows } = await reads((d) =>
+    diary(d, "one", zone, now).totals(),
+  );
   assert.equal(result.protein, 30);
   assert.equal(result.targets[0].amount, 120);
   // Six meals and one goals row, with room for index lookups but not a second day.

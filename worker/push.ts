@@ -5,7 +5,6 @@ import { reminderTime } from "./slots.ts";
 
 export type PushEnv = {
   DB: D1Database;
-  ZONE: string;
   APNS_KEY_ID?: string;
   APNS_TEAM_ID?: string;
   APNS_PRIVATE_KEY?: string;
@@ -28,20 +27,27 @@ export function configured(env: PushEnv) {
     ["production", "sandbox"].includes(env.APNS_ENVIRONMENT ?? "")
   );
 }
-export async function register(env: PushEnv, input: unknown) {
+export async function register(
+  env: PushEnv,
+  who: { id: string; userId: string },
+  input: unknown,
+) {
   const { installation, token } = device.parse(input);
   if (!token) {
-    await env.DB.prepare("DELETE FROM push_devices WHERE installation=?")
-      .bind(installation)
+    await env.DB.prepare(
+      "DELETE FROM devices WHERE installation=? AND user_id=?",
+    )
+      .bind(installation, who.userId)
       .run();
     return true;
   }
   if (!configured(env)) return false;
-  // Tokens can move on reinstall. Keep one destination per installation and token.
+  // Tokens can move on reinstall or to another account. Keep one destination per
+  // installation and token, tied to the session so signing out stops alerts.
   await env.DB.prepare(
-    "INSERT OR REPLACE INTO push_devices(installation,token) SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM push_devices WHERE installation=? AND token=?)",
+    "INSERT OR REPLACE INTO devices(installation,token,user_id,session_id) SELECT ?1,?2,?3,?4 WHERE NOT EXISTS(SELECT 1 FROM devices WHERE installation=?1 AND token=?2 AND session_id=?4)",
   )
-    .bind(installation, token, installation, token)
+    .bind(installation, token, who.userId, who.id)
     .run();
   return true;
 }
@@ -79,7 +85,7 @@ async function send(env: PushEnv, { token, name, slot, day }: Delivery) {
       : "api.push.apple.com";
   const response = await fetch("https://" + host + "/3/device/" + token, {
     method: "POST",
-    redirect: "error",
+    redirect: "manual", // Workers has no "error" mode. A 3xx is not ok.
     signal: AbortSignal.timeout(8000),
     headers: {
       authorization: "bearer " + (await bearer(env)),
@@ -101,57 +107,54 @@ async function send(env: PushEnv, { token, name, slot, day }: Delivery) {
 }
 export async function dispatch(env: PushEnv, now: Date, deliver = send) {
   if (!configured(env)) return;
-  const db = env.DB,
-    day = localDay(now, env.ZONE);
-  const clock = new Intl.DateTimeFormat("en-GB", {
-    timeZone: env.ZONE,
-    hourCycle: "h23",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(now);
+  const db = env.DB;
   const minutes = (value: string) => {
     const [h, m] = value.split(":").map(Number);
     return h * 60 + m;
   };
   const slots = await db
     .prepare(
-      "SELECT id,name,time,remind_at,revision FROM meal_slots WHERE remind=1",
+      "SELECT s.user_id,s.id,s.name,s.time,s.remind_at,s.revision,u.zone FROM slots s JOIN users u ON u.id=s.user_id WHERE s.remind=1 AND EXISTS(SELECT 1 FROM devices d WHERE d.user_id=s.user_id)",
     )
     .bind()
     .all<{
+      user_id: string;
       id: string;
       name: string;
       time: string;
       remind_at: string | null;
       revision: number;
+      zone: string;
     }>();
+  const clocks = new Map<string, string>();
   for (const s of slots.results) {
+    let clock = clocks.get(s.zone);
+    if (!clock) {
+      clock = new Intl.DateTimeFormat("en-GB", {
+        timeZone: s.zone,
+        hourCycle: "h23",
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(now);
+      clocks.set(s.zone, clock);
+    }
     const age = minutes(clock) - minutes(reminderTime(s.time, s.remind_at));
     if (age < 0 || age >= 5) continue;
+    const day = localDay(now, s.zone);
     const devices = await db
-      .prepare("SELECT installation,token FROM push_devices")
-      .bind()
+      .prepare("SELECT installation,token FROM devices WHERE user_id=?")
+      .bind(s.user_id)
       .all<{ installation: string; token: string }>();
     for (const { installation, token } of devices.results) {
       // Recheck attribution and subscription in the same statement as the daily claim.
       const claim = await db
         .prepare(
-          `INSERT OR IGNORE INTO push_deliveries(day,slot,installation)
-    SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM push_devices WHERE installation=? AND token=?)
-    AND EXISTS (SELECT 1 FROM meal_slots WHERE id=? AND remind=1 AND revision=?)
-    AND NOT EXISTS (SELECT 1 FROM meals WHERE slot_id=? AND day=? AND deleted=0)`,
+          `INSERT OR IGNORE INTO deliveries(user_id,day,slot,installation)
+    SELECT ?1,?2,?3,?4 WHERE EXISTS (SELECT 1 FROM devices WHERE installation=?4 AND token=?5 AND user_id=?1)
+    AND EXISTS (SELECT 1 FROM slots WHERE user_id=?1 AND id=?3 AND remind=1 AND revision=?6)
+    AND NOT EXISTS (SELECT 1 FROM entries WHERE user_id=?1 AND slot_id=?3 AND day=?2 AND deleted=0)`,
         )
-        .bind(
-          day,
-          s.id,
-          installation,
-          installation,
-          token,
-          s.id,
-          s.revision,
-          s.id,
-          day,
-        )
+        .bind(s.user_id, day, s.id, installation, token, s.revision)
         .run();
       if (!claim.meta.changes) continue;
       let status = 503;
@@ -160,19 +163,17 @@ export async function dispatch(env: PushEnv, now: Date, deliver = send) {
       } catch {}
       if (status === 410)
         await db
-          .prepare("DELETE FROM push_devices WHERE installation=? AND token=?")
+          .prepare("DELETE FROM devices WHERE installation=? AND token=?")
           .bind(installation, token)
           .run();
       if (status === 429 || status >= 500)
         await db
           .prepare(
-            "DELETE FROM push_deliveries WHERE day=? AND slot=? AND installation=?",
+            "DELETE FROM deliveries WHERE user_id=? AND day=? AND slot=? AND installation=?",
           )
-          .bind(day, s.id, installation)
+          .bind(s.user_id, day, s.id, installation)
           .run();
       if (status !== 200) console.warn("Meal reminder delivery failed", status);
     }
   }
-  if (clock === "00:00")
-    await db.prepare("DELETE FROM push_deliveries WHERE day<?").bind(day).run();
 }
