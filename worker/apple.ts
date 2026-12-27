@@ -36,9 +36,10 @@ export const appleReady = (env: AppleEnv) =>
     env.APPLE_KEY_ID &&
     strong(env.APPLE_PRIVATE_KEY)
   );
-// A stand-in for Apple is honored only by a Worker that is itself on loopback.
+// A stand-in for Apple is honored only when it and the Worker are both on this computer.
 const host = (env: AppleEnv) =>
-  env.APPLE_TEST_ORIGIN && env.ORIGIN === "http://localhost:8787"
+  env.APPLE_TEST_ORIGIN === "http://127.0.0.1:8790" &&
+  env.ORIGIN === "http://localhost:8787"
     ? env.APPLE_TEST_ORIGIN
     : ISSUER;
 const request = (env: AppleEnv, path: string, body?: URLSearchParams) =>

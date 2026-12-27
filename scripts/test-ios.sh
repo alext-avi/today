@@ -9,6 +9,7 @@ if command -v brew >/dev/null && [[ -d "$(brew --prefix openjdk@21)/libexec/open
 fi
 # --preview: demo data. --local: your own Worker on localhost:8787, with test people.
 mode=${1:-}
+if [[ -n "$mode" && "$mode" != --preview && "$mode" != --local ]]; then echo "Use --preview, --local or no option."; exit 1; fi
 if [[ -z "$mode" ]]; then maestro --version; fi
 runtime=$(xcrun simctl list runtimes -j | node -e 'const list=JSON.parse(require("fs").readFileSync(0)).runtimes.filter(r=>r.isAvailable&&r.identifier.includes("SimRuntime.iOS-"));console.log(list.at(-1)?.identifier||"")')
 if [[ -z "$runtime" ]]; then echo "Install iOS with xcodebuild -downloadPlatform iOS first."; exit 1; fi

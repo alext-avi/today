@@ -3,7 +3,14 @@ import { Text } from "react-native";
 import * as Apple from "expo-apple-authentication";
 import * as Crypto from "expo-crypto";
 import * as Secure from "expo-secure-store";
-import { api, demo, preview, SignedOut, type Session } from "../diary";
+import {
+  api,
+  demo,
+  endpoint,
+  preview,
+  SignedOut,
+  type Session,
+} from "../diary";
 import { useTheme } from "./Theme";
 import { Button, Field } from "./Controls";
 // Written out in full because the bundler replaces the variable. In a build for any
@@ -102,7 +109,7 @@ export function SignIn({
             void go(() => api<Session>("", "session", { demo: true }))
           }
         />
-      ) : TestSignIn ? (
+      ) : TestSignIn && endpoint === "http://localhost:8787" ? (
         <TestSignIn disabled={working || busy} go={(get) => void go(get)} />
       ) : (
         <>

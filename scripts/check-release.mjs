@@ -37,11 +37,20 @@ function found(server) {
       .filter((f) => /\.(js|hbc)$/.test(f))
       .map((f) => readFileSync(join(out, f), "utf8"))
       .join("");
-    if (!code.includes("Invite code")) throw Error("No app code found");
+    if (!code.includes("Open demo diary")) throw Error("No app code found");
     return markers.filter((m) => code.includes(m));
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
+}
+// Or search an app you already built: npm run test:release -- path/to/Today.app
+if (process.argv[2]) {
+  const code = readFileSync(join(process.argv[2], "main.jsbundle"), "latin1");
+  const leaked = markers.filter((m) => code.includes(m));
+  if (leaked.length || !code.includes("Open demo diary"))
+    throw Error("Rebuild without the bundler cache. Found: " + leaked);
+  console.log("This app does not contain the test sign-in");
+  process.exit();
 }
 const local = found("http://localhost:8787");
 if (local.length !== markers.length)

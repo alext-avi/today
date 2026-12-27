@@ -586,6 +586,12 @@ test("only a Worker on localhost:8787 ever trusts a stand-in for Apple", async (
       ORIGIN: "http://localhost:8787",
       APPLE_TEST_ORIGIN: "http://127.0.0.1:8790",
     };
+    const elsewhere = { ...local, APPLE_TEST_ORIGIN: "https://apple.example" };
+    assert.ok(
+      authorizeUrl(elsewhere, "s", "n").startsWith(
+        "https://appleid.apple.com/",
+      ),
+    );
     const { code } = await invites(local).create({});
     assert.ok(
       await signIn(local, await apple.native("tess", { invite: code })),

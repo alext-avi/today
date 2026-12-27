@@ -25,7 +25,7 @@ async function call(path, body, key) {
     throw Error("Start the local Worker with npm run dev.");
   });
   const data = await r.json();
-  if (!r.ok) throw Error(data.error);
+  if (!r.ok) throw Object.assign(Error(data.error), { code: data.code });
   return data;
 }
 async function session(person, zone = "America/New_York") {
@@ -37,7 +37,8 @@ async function session(person, zone = "America/New_York") {
     });
   try {
     return await call("/v1/session", await input());
-  } catch {
+  } catch (e) {
+    if (e.code !== "invite_required") throw e;
     // New here, so join the way anyone does.
     const { code } = await call("/operator/invites", { days: 1 }, OPERATOR_KEY);
     return call("/v1/session", { ...(await input()), invite: code });
