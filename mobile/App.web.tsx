@@ -29,15 +29,17 @@ function WelcomePreview() {
   const [open, setOpen] = useState(true);
   const [health, setHealth] = useState({ activity: false, exporting: false });
   useEffect(() => {
-    void api("demo").then(setToday);
+    if (!options.has("loading")) void api("demo").then(setToday);
   }, []);
-  if (!fonts || !today) return null;
+  if (!fonts) return null;
   if (!open) return <Text>Welcome closed</Text>;
   return (
     <Welcome
-      today={today}
+      today={today ?? null}
       name={options.get("name") ?? undefined}
-      save={async (goals) => setToday(await api("demo", "set_goals", goals))}
+      write={async ({ action, input }) =>
+        setToday(await api("demo", action, input))
+      }
       close={() => setOpen(false)}
       health={{
         ...health,
@@ -53,6 +55,7 @@ function WelcomePreview() {
 }
 const check = async (): Promise<Connections> => ({
   ...unknown,
+  healthExport: options.has("deny") ? "denied" : null,
   watch: options.get("watch") as Connections["watch"],
   widgets: options.has("widgets") ? Number(options.get("widgets")) : null,
 });

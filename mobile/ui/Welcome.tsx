@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   AppState,
   KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -11,22 +13,24 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import type { Today } from "../diary";
 import { readConnections } from "../connections";
 import {
+  afterSave,
   complications,
   exportText,
-  goalRequest,
+  goalWrites,
   phrases,
   startingGoals,
   unknown,
   validCalories,
   validHours,
   validProtein,
+  type GoalFields,
+  type GoalWrite,
   watchText,
   widgetText,
 } from "../welcome";
 import { Button, Field, Toggle } from "./Controls";
 import { useTheme } from "./Theme";
 
-type Goals = NonNullable<ReturnType<typeof goalRequest>>;
 export type Health = {
   activity: boolean;
   exporting: boolean;
@@ -34,6 +38,9 @@ export type Health = {
   active: number | null;
   change: (on: boolean, exporting: boolean) => Promise<void>;
 };
+// The native error has no readable text.
+const healthError =
+  "Couldn’t change this. Check your connection and Today’s access in the Health app, then try again.";
 const steps = ["Goals", "Siri", "Apple Watch", "Widgets"] as const;
 
 function Step({ n, children }: { n: number; children: React.ReactNode }) {
@@ -43,7 +50,8 @@ function Step({ n, children }: { n: number; children: React.ReactNode }) {
       <View
         style={{
           minWidth: 30,
-          height: 30,
+          minHeight: 30,
+          alignSelf: "flex-start",
           borderRadius: 15,
           backgroundColor: soft,
           alignItems: "center",
@@ -60,7 +68,6 @@ function Status({ text }: { text: string }) {
   const { s, soft } = useTheme();
   return (
     <Text
-      accessibilityLiveRegion="polite"
       style={[s.bold, { backgroundColor: soft, padding: 14, borderRadius: 14 }]}
     >
       {text}
@@ -68,26 +75,32 @@ function Status({ text }: { text: string }) {
   );
 }
 
-// Every screen can be skipped. `save` and `health.change` must reject on failure,
-// so the flow stays on the screen and shows the reason.
+// Every screen can be skipped. `write` and `health.change` must reject on failure,
+// including when the app is busy, so the flow stays put instead of moving on.
 export function Welcome({
   today,
   name,
-  save,
+  write,
   close,
   health,
   check = readConnections,
 }: {
   today: Today | null;
   name?: string;
-  save: (goals: Goals) => Promise<unknown>;
+  write: (goal: GoalWrite) => Promise<unknown>;
   close: () => void;
   health?: Health;
   check?: typeof readConnections;
 }) {
   const { s, green, soft } = useTheme();
   const [step, setStep] = useState(0);
-  const [fields, setFields] = useState(() => startingGoals(today));
+  // Fixed when the diary first loads, so later refreshes can't look like edits.
+  const [start, setStart] = useState<GoalFields | null>(null);
+  const [fields, setFields] = useState<GoalFields | null>(null);
+  if (today && !start) {
+    setStart(startingGoals(today));
+    setFields(startingGoals(today));
+  }
   const [links, setLinks] = useState(unknown);
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -114,7 +127,7 @@ export function Welcome({
     setStep(next);
     scroll.current?.scrollTo({ y: 0, animated: false });
   }
-  async function run(work: () => Promise<unknown>) {
+  async function run(work: () => Promise<unknown>, message?: string) {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
@@ -122,16 +135,19 @@ export function Welcome({
     try {
       await work();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong.");
+      setError(
+        message ?? (e instanceof Error ? e.message : "Something went wrong."),
+      );
     } finally {
       lock.current = false;
       setBusy(false);
     }
   }
-  const set = (key: keyof typeof fields) => (value: string) =>
-    setFields((f) => ({ ...f, [key]: value }));
-  const goals = goalRequest(today, fields);
-  const hint = !fields.calories.trim()
+  const set =
+    (key: "calories" | "protein" | "wake" | "sleep") => (value: string) =>
+      setFields((f) => f && { ...f, [key]: value });
+  const goals = start && fields && goalWrites(start, fields);
+  const hint = !fields?.calories.trim()
     ? ""
     : !validCalories(fields.calories)
       ? "Enter calories as a whole number from 1 to 50,000."
@@ -141,14 +157,25 @@ export function Welcome({
           ? "Enter two times like 07:00 and 23:00, with bedtime later the same day."
           : "";
   const last = step === steps.length - 1;
-  const status = (text: string) => (
-    <Status text={checked ? text : "Checking…"} />
-  );
-  const heading = (text: string) => (
-    <Text accessibilityRole="header" style={s.h}>
-      {text}
-    </Text>
-  );
+  const title = [
+    name ? `Welcome, ${name}` : "Welcome to Today",
+    "Ask Siri",
+    "See today on your wrist",
+    "Keep it on your Home Screen",
+  ][step];
+  const status =
+    step < 2
+      ? ""
+      : !checked
+        ? "Checking…"
+        : step === 2
+          ? watchText(links.watch)
+          : widgetText(links.widgets);
+  // iOS has no live regions. Say the new screen, and its status when it changes.
+  useEffect(() => {
+    if (Platform.OS === "ios")
+      AccessibilityInfo.announceForAccessibility(`${title}. ${status}`);
+  }, [title, status]);
 
   return (
     <SafeAreaView style={s.screen}>
@@ -191,49 +218,60 @@ export function Welcome({
             ))}
           </View>
 
+          <Text accessibilityRole="header" style={s.h}>
+            {title}
+          </Text>
+
           {step === 0 && (
             <>
-              {heading(name ? `Welcome, ${name}` : "Welcome to Today")}
               <Text style={s.body}>
                 Choose your own daily goals. They stay fixed until you change
                 them, whatever your activity.
               </Text>
-              <Field
-                label="Calories · kcal"
-                numeric
-                value={fields.calories}
-                set={set("calories")}
-              />
-              <Field
-                label="Protein · g · optional"
-                numeric
-                value={fields.protein}
-                set={set("protein")}
-              />
-              <Text style={s.bold}>Waking hours</Text>
-              <View style={s.group}>
-                <Field
-                  label="Wake · 24h"
-                  value={fields.wake}
-                  set={set("wake")}
-                />
-                <Field
-                  label="Bedtime · 24h"
-                  value={fields.sleep}
-                  set={set("sleep")}
-                />
-              </View>
-              <Text style={s.small}>
-                Your calorie pace follows these hours. Add more nutrients, or
-                switch between minimum and maximum, in Settings.
-              </Text>
+              {fields ? (
+                <>
+                  <Field
+                    label="Calories · kcal"
+                    numeric
+                    value={fields.calories}
+                    set={set("calories")}
+                  />
+                  <Field
+                    label="Protein · g · optional"
+                    numeric
+                    value={fields.protein}
+                    set={set("protein")}
+                  />
+                  <Text style={s.bold}>Waking hours</Text>
+                  <View style={s.group}>
+                    <Field
+                      label="Wake · 24h"
+                      value={fields.wake}
+                      set={set("wake")}
+                    />
+                    <Field
+                      label="Bedtime · 24h"
+                      value={fields.sleep}
+                      set={set("sleep")}
+                    />
+                  </View>
+                  <Text style={s.small}>
+                    Your calorie pace follows these hours. Add more nutrients,
+                    or switch between minimum and maximum, in Settings.
+                  </Text>
+                </>
+              ) : (
+                <Text style={s.body}>
+                  Your diary hasn’t loaded yet. Wait a moment, or skip this and
+                  set goals later in Settings.
+                </Text>
+              )}
               {!!hint && <Text style={s.warn}>{hint}</Text>}
             </>
           )}
 
           {step === 1 && (
             <>
-              {heading("Ask Siri")}
               <Text style={s.body}>
                 On your iPhone, say “Siri,” then one of these. Siri reads back a
                 meal or change and waits for you to confirm before saving it.
@@ -258,8 +296,7 @@ export function Welcome({
 
           {step === 2 && (
             <>
-              {heading("See today on your wrist")}
-              {status(watchText(links.watch))}
+              <Status text={status} />
               <Text style={s.body}>
                 Your Watch shows daily totals only, never your meals.
               </Text>
@@ -288,13 +325,15 @@ export function Welcome({
 
           {step === 3 && (
             <>
-              {heading("Keep it on your Home Screen")}
-              {status(widgetText(links.widgets))}
+              <Status text={status} />
               <View style={s.box}>
                 <Step n={1}>
                   Touch and hold an empty part of your Home Screen.
                 </Step>
-                <Step n={2}>Tap Edit, then Add Widget.</Step>
+                <Step n={2}>
+                  Tap Edit, then Add Widget. On iOS 17, tap the + button
+                  instead.
+                </Step>
                 <Step n={3}>
                   Search for Today, choose the small or medium size and tap Add
                   Widget.
@@ -306,7 +345,9 @@ export function Welcome({
                   <Toggle
                     text="Show active energy"
                     value={health.activity}
-                    change={(on) => void run(() => health.change(on, false))}
+                    change={(on) =>
+                      void run(() => health.change(on, false), healthError)
+                    }
                   />
                   {health.activity && (
                     <Text style={s.small}>
@@ -319,14 +360,18 @@ export function Welcome({
                     text="Export food diary"
                     value={health.exporting}
                     change={(on) =>
-                      void run(() => health.change(on, true).finally(look))
+                      void run(
+                        () => health.change(on, true).finally(look),
+                        healthError,
+                      )
                     }
                   />
-                  {health.exporting && checked && (
-                    <Text style={s.small}>
-                      {exportText(links.healthExport)}
-                    </Text>
-                  )}
+                  {checked &&
+                    (health.exporting || links.healthExport === "denied") && (
+                      <Text style={s.small}>
+                        {exportText(links.healthExport)}
+                      </Text>
+                    )}
                   <Text style={s.small}>
                     Activity never changes your goals.
                   </Text>
@@ -347,7 +392,8 @@ export function Welcome({
                 disabled={busy || !goals}
                 press={() =>
                   void run(async () => {
-                    await save(goals!);
+                    for (const goal of goals!) await write(goal);
+                    setStart(afterSave(start!, fields!));
                     go(1);
                   })
                 }

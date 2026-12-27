@@ -52,7 +52,9 @@ test("goals save the entered values and keep targets the screen hides", async ({
     await page
       .getByLabel("Protein · g · optional", { exact: true })
       .fill("130");
-    await page.route("**/v1/set_goals", (route) => route.abort(), { times: 1 });
+    await page.route("**/v1/set_target", (route) => route.abort(), {
+      times: 1,
+    });
     await button(page, "Save goals").click();
     await expect(page.getByRole("alert")).toBeVisible();
     await expect(calories).toHaveValue("2100");
@@ -117,22 +119,42 @@ test("a failed check or refused Health access is never shown as connected", asyn
   await button(page, "Next").click();
   await expect(page.getByText("Couldn’t check your widgets")).toBeVisible();
   await page.getByLabel("Export food diary").click();
-  await expect(page.getByRole("alert")).toHaveText("Health access is off.");
+  await expect(page.getByRole("alert")).toContainText("Health app");
+  await expect(page.getByText(/Health is blocking Today/)).toBeVisible();
   await expect(page.getByLabel("Export food diary")).not.toBeChecked();
   await button(page, "Close setup").click();
   await expect(page.getByText("Welcome closed")).toBeVisible();
 });
 
-test("the flow fits a narrow phone and dark mode", async ({ page }) => {
+test("goals can't be saved before the diary loads", async ({ page }) => {
+  await page.goto("/#welcome?loading");
+  await expect(page.getByText(/diary hasn’t loaded/)).toBeVisible();
+  await expect(button(page, "Save goals")).toBeDisabled();
+  await button(page, "Skip for now").click();
+  await expect(heading(page, "Ask Siri")).toBeVisible();
+});
+
+test("every screen fits a narrow phone in dark mode", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/#welcome");
-  await button(page, "Skip for now").click();
-  for (const next of ["Next", "Next", "Finish"]) {
-    const wide = await page.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth,
+  await expect(page.getByLabel("Calories · kcal")).toBeVisible();
+  for (const next of ["Skip for now", "Next", "Next", "Finish"]) {
+    await expect(button(page, next)).toBeVisible();
+    // The page scrolls inside a view, so measure elements, not the document.
+    const outside = await page.evaluate(() =>
+      Array.from(document.querySelectorAll("#root *"))
+        .filter((e) => {
+          const { left, right, width } = e.getBoundingClientRect();
+          return width > 0 && (left < -1 || right > window.innerWidth + 1);
+        })
+        .map((e) => e.textContent?.slice(0, 60)),
     );
-    expect(wide).toBe(false);
+    expect(outside).toEqual([]);
+    const color = await page
+      .getByRole("heading")
+      .evaluate((e) => getComputedStyle(e).color.match(/\d+/g)!.map(Number));
+    expect(Math.min(...color.slice(0, 3))).toBeGreaterThan(150);
     await button(page, next).click();
   }
 });
