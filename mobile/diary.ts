@@ -146,15 +146,59 @@ export function day(zone: string) {
     day: "2-digit",
   }).format(new Date());
 }
-export const secret = preview
-  ? { read: async () => "demo", save: async (_key: string) => {} }
-  : {
-      read: () => Secure.getItemAsync("today-key"),
-      save: (key: string) =>
-        Secure.setItemAsync("today-key", key, {
-          keychainAccessible: Secure.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-        }),
-    };
+// Only a simulator build or the web preview can point at the loopback demo server.
+export const demo = preview || /^http:\/\/127\.0\.0\.1:\d+$/.test(endpoint);
+// Issued together by the server at sign-in, and revoked together at sign-out.
+export type Session = { token: string; widget: string; targets: string };
+const locked = { keychainAccessible: Secure.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
+let previewSession: Session | null = {
+  token: "demo",
+  widget: "demo",
+  targets: "demo",
+};
+export const secret = {
+  async read(): Promise<Session | null> {
+    if (preview) return previewSession;
+    try {
+      const s = JSON.parse((await Secure.getItemAsync("today-session")) ?? "");
+      return s?.token && s.widget && s.targets ? s : null;
+    } catch {
+      return null;
+    }
+  },
+  async save(session: Session) {
+    if (preview) previewSession = session;
+    else
+      await Secure.setItemAsync(
+        "today-session",
+        JSON.stringify(session),
+        locked,
+      );
+  },
+  async clear() {
+    previewSession = null;
+    if (!preview)
+      for (const item of ["today-session", "today-mcp-keys"])
+        await Secure.deleteItemAsync(item);
+  },
+};
+// MCP keys the person chose to keep. The server can't show them again.
+export const savedKeys = {
+  async read(): Promise<Record<string, string>> {
+    try {
+      return JSON.parse((await Secure.getItemAsync("today-mcp-keys")) ?? "{}");
+    } catch {
+      return {};
+    }
+  },
+  async change(id: string, key?: string) {
+    const all = await savedKeys.read();
+    if (key) all[id] = key;
+    else delete all[id];
+    await Secure.setItemAsync("today-mcp-keys", JSON.stringify(all), locked);
+  },
+};
+export class SignedOut extends Error {}
 export async function api<T = Today>(
   key: string,
   route = "today",
@@ -185,6 +229,8 @@ export async function api<T = Today>(
     });
     const data = await response.json();
     connected = true;
+    if (response.status === 401 && data.code === "signed_out")
+      throw new SignedOut("You’ve been signed out. Sign in again.");
     if (!response.ok)
       throw new Error(
         (data.error || "Refresh to check your diary.") +
@@ -398,29 +444,33 @@ export async function scheduleSlots(d: Today, key: string) {
   const { day, zone, slots = [] } = d;
   await native.syncSlotAlerts(JSON.stringify({ day, zone, slots }));
 }
-export async function cache(d: Today, key: string) {
+export async function cache(d: Today) {
+  const session = await secret.read();
+  if (!session) return;
   const { day, zone, asOf, goals, calories, protein, targets } = d;
   await Storage.setItem("today", JSON.stringify(d));
-  const token = await Crypto.digestStringAsync(
-    Crypto.CryptoDigestAlgorithm.SHA256,
-    "widget:" + key,
-  );
   await native?.snapshot(
     JSON.stringify({ day, zone, asOf, goals, calories, protein, targets }),
     endpoint,
-    token,
-    await Crypto.digestStringAsync(
-      Crypto.CryptoDigestAlgorithm.SHA256,
-      "targets:" + key,
-    ),
+    session.widget,
+    session.targets,
   );
 }
-export async function disconnect() {
-  if (native) await setAlerts((await secret.read()) ?? "", null, false);
+// Clears everything about the current person from this phone. The Health cursor
+// goes too: the next person has a different change feed.
+export async function forgetDevice() {
+  await secret.clear();
   pending.clear();
+  registered = undefined;
+  await Storage.multiRemove([
+    "today",
+    "activity",
+    "export",
+    "cursor",
+    installationKey,
+  ]);
+  await native?.enableSlotAlerts(false).catch(() => {});
   await native?.acknowledge(Date.now()).catch(() => {});
-  if (!preview) await Secure.deleteItemAsync("today-key");
-  await Storage.multiRemove(["today", "activity", "export", "cursor"]);
   await native?.snapshot("", "", "", "");
 }
 export async function sync(key: string) {

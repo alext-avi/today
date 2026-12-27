@@ -2,25 +2,62 @@
 
 An iPhone calorie and nutrient diary for people who prefer logging in conversation. One screen shows today's meals, calories and optional nutrient goals. Apple Health active energy stays separate. Two Home Screen widget sizes show what's left.
 
-The app and remote MCP server share one Cloudflare D1 database per deployment. A conversation can log food, correct a portion, save a favorite or check a hypothetical meal. Estimates are approximate. Choose your own targets. No target is inferred from your health data.
+The app and remote MCP server share one Cloudflare D1 database. One deployment serves many people, and each person sees only their own diary. Accounts are created on iPhone with Sign in with Apple and an invite code. A conversation can log food, correct a portion, save a favorite or check a hypothetical meal. Estimates are approximate. Choose your own targets. No target is inferred from your health data.
 
 ## Run locally
 
-Use Node 22.18+ and npm. Install dependencies with `npm ci`. Create a private key with `umask 077 && echo "OWNER_KEY=$(openssl rand -hex 32)" > .dev.vars` once. Keep that file private. Run `npx wrangler d1 migrations apply DB --local` and `npm run dev`. Use http://localhost:8787 as the origin.
+Use Node 22.18+ and npm. Install dependencies with `npm ci`. Run `node scripts/local-vars.mjs` once to create `.dev.vars` with random local secrets. Keep that file private. Run `npx wrangler d1 migrations apply DB --local` and `npm run dev`. Use http://localhost:8787 as the origin.
 
-Run `npm run check && npm test` for the Worker tests. With the local server running use `node --env-file=.dev.vars test/integration.mjs` for a local OAuth and MCP write test. It sets goals in the local database and logs, edits and removes a synthetic meal. To keep your local diary untouched, pass the same `--persist-to` directory to both the migrations command and `wrangler dev`.
+Run `npm run check && npm test` for the Worker tests. With the local server running use `node --env-file=.dev.vars test/integration.mjs` for a local sign-in, OAuth and MCP test. It runs a stand-in for Apple on port 8790, creates two synthetic people, checks that neither can reach the other's diary, and deletes both. The Worker honors `APPLE_TEST_ORIGIN` only when its own ORIGIN is http://localhost:8787. To keep your local diary untouched, pass the same `--persist-to` directory to both the migrations command and `wrangler dev`.
 
 ## Host your own Worker
 
-1. Sign in with `npx wrangler login`. Copy wrangler.jsonc to wrangler.local.json. Choose a unique Worker name and set ORIGIN to its HTTPS URL without a trailing slash. Set ZONE to your IANA time zone. All clients use this zone for day boundaries, including daylight saving time.
+1. Sign in with `npx wrangler login`. Copy wrangler.jsonc to wrangler.local.json. Choose a unique Worker name and set ORIGIN to its HTTPS URL without a trailing slash. Each person's time zone comes from their iPhone at sign-up. All of their clients use it for day boundaries, including daylight saving time.
 2. Create a dedicated D1 database and KV namespace using Wrangler. Set the database name and IDs in your local config. Keep DB and OAUTH_KV as the binding names.
-3. Run `npx wrangler d1 migrations apply DB -c wrangler.local.json --remote` then `npx wrangler deploy -c wrangler.local.json`. Use `npx wrangler secret put OWNER_KEY -c wrangler.local.json` to store a new random key of at least 32 characters. Use a password manager. Never put it in the client bundle or MCP URL.
-4. For GitHub login on MCP consent, register a dedicated GitHub OAuth app with callback URL ending in /callback. Set OWNER_GITHUB_ID to the allowed numeric ID in vars. Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET with Wrangler secret put. When configured, GitHub verifies identity without repo permissions. Otherwise consent requires the owner key. Mobile always uses the owner key.
-5. Check /health and confirm anonymous /v1/today and /mcp requests return 401. Use a separate deployment per person.
+3. Run `npx wrangler d1 migrations apply DB -c wrangler.local.json --remote` then `npx wrangler deploy -c wrangler.local.json`.
+4. Set up Sign in with Apple in your Apple developer account:
+   - Enable the Sign in with Apple capability on the app's App ID.
+   - Create a Services ID linked to that App ID. Add your Worker's domain, and `https://YOUR-HOST/apple/callback` as the return URL. The MCP approval page uses it.
+   - Create a Sign in with Apple private key and download it once.
+5. Store each secret with `npx wrangler secret put NAME -c wrangler.local.json`. Never put them in `vars`, the app or Git.
+
+   | Secret | Value |
+   | --- | --- |
+   | `HASH_KEY` | Random, for example `openssl rand -hex 32`. Hashes sessions, keys and invite codes. |
+   | `ENCRYPTION_KEY` | A different random value. Encrypts Apple refresh tokens. Keep a copy in a password manager. |
+   | `OPERATOR_KEY` | A third random value. Issues invites and reads diagnostics. It can't open a diary. |
+   | `APPLE_TEAM_ID`, `APPLE_KEY_ID` | From your Apple developer account. |
+   | `APPLE_SERVICES_ID` | The Services ID from step 4. |
+   | `APPLE_PRIVATE_KEY` | The contents of the downloaded key file. |
+
+   If you change the app's bundle identifier, also set `APPLE_BUNDLE_ID`.
+6. Check that /health says `"ready": true` and that anonymous /v1/today and /mcp requests return 401.
+7. Create a private `.env.operator` with `OPERATOR_KEY` and `TODAY_URL` in KEY=value form, and `chmod 600` it. Run `npm run invite` for a code, then sign in on your iPhone with it.
+
+If you ran an earlier version, delete its `OWNER_KEY`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` secrets, `OWNER_GITHUB_ID` and `ZONE` from vars, your GitHub OAuth app and any `.env.owner` file. Nothing reads them. Connections approved by that version stop working, so connect each client again.
+
+### Invites
+
+New accounts need a code. Signing in again doesn't.
+
+| Command | Result |
+| --- | --- |
+| `npm run invite` | One code, one use, valid for 14 days. It is shown once. |
+| `npm run invite -- create --uses 5 --days 30` | A code five people can use. |
+| `npm run invite -- list` | Ids, uses left and expiry. Codes are stored only as hashes. |
+| `npm run invite -- revoke ID` | Ends a code. Existing accounts stay. |
+
+Ten tries an hour are allowed per Apple Account.
+
+### Changing the server keys
+
+Copy the current `HASH_KEY` to `HASH_KEY_PREVIOUS` and set a new `HASH_KEY`. Each session and key moves to the new one the next time it's used. Remove the previous key once everything you care about has been used, at most 180 days for phones. Anything unused by then must sign in again. Unredeemed invite codes stop working when the previous key is removed. `ENCRYPTION_KEY` and `ENCRYPTION_KEY_PREVIOUS` work the same way, but Apple tokens move only when the person signs in again.
 
 ## Connect a client
 
-For Claude Code use `claude mcp add --transport http today https://YOUR-HOST/mcp` then authenticate through /mcp. For ChatGPT, add the same remote MCP URL as a custom plugin with OAuth in a workspace that supports it. Check the client and return address before granting access. Keep your key out of conversations.
+For Claude Code use `claude mcp add --transport http today https://YOUR-HOST/mcp` then authenticate through /mcp. For ChatGPT, add the same remote MCP URL as a custom plugin with OAuth in a workspace that supports it. Check the client and return address, then choose Continue with Apple and use the same Apple Account as in the app. Create your account on iPhone first.
+
+For a client that can't use OAuth, open Settings → Account and connections on iPhone and create a secret key. It can be read-only and can expire. For Claude Code, use `claude mcp add --transport http today https://YOUR-HOST/mcp --header "Authorization: Bearer YOUR-KEY"`. Each key is shown once unless you save it in the iPhone's Keychain. Keep keys out of conversations. The same screen lists every signed-in phone, connected app and key. Revoking one takes effect on its next request.
 
 Try “I had two eggs and sourdough. Log it as an estimate.” Then “Actually it was three eggs.” Use “How would a burrito fit?” for planning. Use get_today, log_meal, update_meal, remove_meal and set_goals for the diary. HealthKit activity is unavailable to remote tools.
 
@@ -34,7 +71,7 @@ The read-only suggest_pantry tool ranks single portions and pairs by the fractio
 
 ### Meal slots
 
-Slots are optional named times of day for grouping meals. Each deployment starts with Breakfast (08:00), Lunch (12:30), Afternoon snack (15:30) and Dinner (18:30). Keep up to 12 slots with unique names of at most 40 characters and HH:MM times in the diary time zone. Manage them in Settings → Meal slots.
+Slots are optional named times of day for grouping meals. Each account starts with Breakfast (08:00), Lunch (12:30), Afternoon snack (15:30) and Dinner (18:30). Keep up to 12 slots with unique names of at most 40 characters and HH:MM times in the diary time zone. Manage them in Settings → Meal slots.
 
 Pick a slot in Quick add or when editing a meal, or leave it as No slot. A slot can hold several meals. Renaming a slot keeps its meals. Removing a slot keeps the meals and their nutrition and clears only the attribution. Slot changes never change goals, totals or Apple Health samples.
 
@@ -42,7 +79,7 @@ Turn on Remind if empty for a slot. Set a separate reminder time, or leave it bl
 
 Notifications are opt-in under Settings → Meal slots → Notify on this iPhone. Alerts show the slot name on the lock screen. With server push configured, the Worker checks for any matching non-deleted entry before sending. Without it, iOS schedules local alerts for five calendar dates based on the last refresh. Refresh Today after logging via MCP to cancel a local alert. If you provision push later, switch notifications off and on again to register. Turn them off while connected before retiring the device.
 
-For remote delivery, enable Push Notifications for the app identifier and signing profile. Configure Worker secrets `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY` (the multiline Apple signing key) and `APNS_ENVIRONMENT` (`sandbox` for development or `production` for distribution). Use a separate deployment for each environment. Keep the key outside Git. The Worker runs every minute and only sends during a five-minute window. Devices register through the owner-only REST endpoint. There is no MCP tool for registering devices. The Worker keeps device tokens in D1 until opt-out or expiration. A simulated notification does not validate Apple signing or network delivery.
+For remote delivery, enable Push Notifications for the app identifier and signing profile. Configure Worker secrets `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY` (the multiline Apple signing key) and `APNS_ENVIRONMENT` (`sandbox` for development or `production` for distribution). Use a separate deployment for each environment. Keep the key outside Git. The Worker runs every minute and only sends during a five-minute window. Devices register through the signed-in app, and signing out stops their alerts. Each person's reminders follow their own time zone. There is no MCP tool for registering devices. The Worker keeps device tokens in D1 until opt-out or expiration. A simulated notification does not validate Apple signing or network delivery.
 
 From a conversation, use save_slot to create or edit a slot, remove_slot to delete one and attribute_meal to assign or clear a meal's slot. log_meal, log_saved and update_meal accept an optional slotId from get_today. Omitting slotId on update_meal keeps the current slot and null clears it. Try “Make a 10:30 brunch slot and remind me if it's empty” then “Put my yogurt in brunch.” Meal chat does not see slots.
 
@@ -64,7 +101,7 @@ For MCP, refresh the tool list after updating the server. Try “Set my calorie 
 
 Under Settings, set wake time and bedtime in 24-hour HH:MM format on the same calendar day, in the diary time zone. The default is 07:00 to 23:00. The white calorie marker moves linearly from wake time to bedtime. Each nutrient marker tracks the fraction of daily calories eaten, capped at its goal. For example, 1,000 of 2,000 kcal puts the marker at 75 g of a 150 g goal, independent of the clock. Activity never shifts the markers. These are visual reference points. The MCP get_today result includes pace and the grams behind protein pace. To change hours through set_goals send both wake and sleep with the goals. Omitting both preserves existing hours.
 
-Open Today on iPhone to sync the read-only Watch app. Add Daily target and select a nutrient, or use the existing Calorie pace and Protein pace complications to rectangular watch-face slots. WatchConnectivity transfers the most recent summary, including the diary zone and waking hours. The Watch never receives the diary key or food entries. Refresh on the Watch asks the paired phone to fetch fresh totals using its limited widget credential. If the phone or server is unavailable, check the last sync time and open Today on the phone to reconnect. WidgetKit controls complication and widget refresh timing.
+Open Today on iPhone to sync the read-only Watch app. Add Daily target and select a nutrient, or use the existing Calorie pace and Protein pace complications to rectangular watch-face slots. WatchConnectivity transfers the most recent summary, including the diary zone and waking hours. The Watch never receives the session or food entries. Refresh on the Watch asks the paired phone to fetch fresh totals using its limited widget credential. If the phone or server is unavailable, check the last sync time and open Today on the phone to reconnect. WidgetKit controls complication and widget refresh timing.
 
 On iPhone, try “Siri, set my fiber target in Today” or “Set a target in Today” and choose Calories. Specify minimum or maximum and the amount in the unit above. Confirm the amount and unit before saving. “Remove my fiber target in Today” also requires confirmation. The phone uses an unlocked, app-private Keychain credential limited to those two actions. Connect or refresh Today once after updating. Pull to refresh after remote changes.
 
@@ -78,25 +115,27 @@ On a Mac with a configured Xcode, CocoaPods and Node, run `cd mobile && npm ci`.
 
 Run `npx expo prebuild --clean -p ios` from mobile. This regenerates the ignored ios directory. Keep custom native code in modules and targets. Open ios/Today.xcworkspace, select your signing team for Today, TodayWidget, TodayWatch and TodayComplications and run on your iPhone. Use a Release build for standalone use away from Metro. Expo Go lacks these native extensions.
 
-Connect with the owner key and set goals. Enable Health access in Settings if desired. Add the Today widget from the iOS widget gallery. WidgetKit schedules refreshes. Open the app for the latest totals. Pull to refresh after remote edits. The app shows a cached diary offline and requires connectivity for writes.
+Enter an invite code, choose Continue with Apple and set goals. Signing in again later needs no code. Apple shares your name only if you allow it, and you can change it under Settings → Account and connections. Enable Health access in Settings if desired. Add the Today widget from the iOS widget gallery. WidgetKit schedules refreshes. Open the app for the latest totals. Pull to refresh after remote edits. The app shows a cached diary offline and requires connectivity for writes.
 
-Optional in-app chat uses a separate, billable OpenAI API key. Configure OPENAI_API_KEY as a Worker secret to enable it. CHAT_MODEL can select a compatible multimodal Chat Completions model. Only sending a message shares the current diary, regulars, pantry, recent chat and an optional photo with OpenAI. Use iOS keyboard dictation for voice. Review meal drafts before logging. Remote MCP logging works without this key.
+In-app chat is off. It uses a separate, billable OpenAI API key, and the operator pays for everyone's use. Configuring `OPENAI_API_KEY` does not turn it on. That also needs `CHAT_ENABLED` set to `"true"` in vars. CHAT_MODEL can select a compatible multimodal Chat Completions model. Only sending a message shares the current diary, regulars, pantry, recent chat and an optional photo with OpenAI. Use iOS keyboard dictation for voice. Review meal drafts before logging. Remote MCP logging works without this key.
 
 ## Privacy and sync
 
-Food, times, goals, saved meals and revisions are private to the deployment. Removed meals are retained as tombstones for sync. Disconnect clears local credentials and cache, leaving server and Apple Health records intact. Rotate compromised keys and revoke outstanding OAuth grants separately. Do not publish deployment config, credentials, health records or screenshots of personal data.
+Food, times, goals, saved meals and revisions are private to each person's account. Whoever operates the deployment can read its database. It holds each person's Apple user id, time zone and, if shared, name, but never an email address. Sessions, widget credentials, secret keys and invite codes are stored only as keyed hashes, and Apple refresh tokens are encrypted. Removed meals are retained as tombstones for sync. Sign out revokes this phone's session and its widget and Siri credentials, and clears local data. Your diary and Apple Health records stay. A phone or widget unused for 180 days must sign in again.
+
+Delete account removes your diary, goals, keys, connections and diagnostics from the database and revokes the app's access at Apple. If Apple is unreachable, that step retries hourly for up to 30 days. Samples already in Apple Health stay there. Remove them in the Health app.
+
+Changing time zone under Account and connections moves the current day's meals to the day they fall on in the new zone. Earlier days don't change.
+
+Revoke a lost phone, app or key from another signed-in iPhone. Do not publish deployment config, credentials, health records or screenshots of personal data.
 
 Apple Health export is optional and includes historical meals. Only known amounts with a matching HealthKit type are written. Added sugar stays in Today. Clearing a nutrient removes its previously exported sample. Health may request additional write permissions when a new type first appears. One phone should perform export. Stable sync identifiers and revisions handle repeated deliveries and corrections. Changes sync on app refresh. Failed changes stay pending while other meals continue exporting. Retries read the latest version, including deletions. Test on a physical phone with read access denied, then enabled, and verify an added, corrected and removed meal in Health. Check both widget sizes, offline behavior, midnight rollover and reconnecting.
 
 MIT licensed. Dependencies retain their respective licenses.
 
-### Optional local MCP bridge
-
-For a local stdio client, create a private .env.owner file at the repo root with OWNER_KEY and TODAY_URL on separate lines using KEY=value syntax. Restrict its permissions with `chmod 600 .env.owner`. Use an absolute path to scripts/stdio.mjs with Node 22.18+ and the --experimental-strip-types flag. Run `node test/stdio.mjs` to verify tool discovery and read access against that deployment. The bridge sends requests only to the configured HTTPS origin.
-
 ## Keep a simulator for hands-on testing
 
-After installing the dependencies below, run `npm run simulator` in mobile. This builds the app and widget, opens an iPhone 17 Pro called **Today Preview**, and starts a loopback-only server on port 4189. Use `demo` as the first sign-in key. This simulator keeps its Health store, widget layout and local SQLite diary between sessions. Only enter test data. Stop the server with Ctrl+C and rerun the same command to resume.
+After installing the dependencies below, run `npm run simulator` in mobile. This builds the app and widget, opens an iPhone 17 Pro called **Today Preview**, and starts a loopback-only server on port 4189. Choose Open demo diary to start. This simulator keeps its Health store, widget layout and local SQLite diary between sessions. Only enter test data. Stop the server with Ctrl+C and rerun the same command to resume.
 
 The first launch seeds three example meals. Enable Apple Health in Settings to try exporting them and displaying active energy. A new simulator has no activity samples, so the app may show Unavailable until you add an Active Energy value in the simulator's Health app. Long-press the Home Screen and choose Edit → Add Widget → Today to try both sizes. The preview does not use the hosted diary or ChatGPT connection.
 
@@ -119,7 +158,7 @@ On a Mac, finish Xcode setup and install an iOS simulator runtime. Install Maest
 
 Verify runs on pull requests, pushes to main and manual dispatches. The Worker and browser tests gate production. The simulator build runs independently. Deployments are serialized and skip older commits. Keep D1 migrations compatible with the previous Worker during rollout.
 
-To enable deployments on your own fork, allow only the main branch in the production environment. Set its CLOUDFLARE_ACCOUNT_ID variable, WRANGLER_CONFIG secret (the contents of wrangler.local.json), and CLOUDFLARE_API_TOKEN secret (a dedicated account-scoped token with Workers Scripts Edit and D1 Edit). Keep OWNER_KEY on the Worker. Run these commands from a trusted checkout after configuring the environment. The first prompts privately for the token.
+To enable deployments on your own fork, allow only the main branch in the production environment. Set its CLOUDFLARE_ACCOUNT_ID variable, WRANGLER_CONFIG secret (the contents of wrangler.local.json), and CLOUDFLARE_API_TOKEN secret (a dedicated account-scoped token with Workers Scripts Edit and D1 Edit). Keep the Worker secrets on the Worker. The deploy job checks that each required name is present before it changes anything. Run these commands from a trusted checkout after configuring the environment. The first prompts privately for the token.
 
 ```sh
 gh secret set CLOUDFLARE_API_TOKEN --env production
@@ -133,8 +172,8 @@ Install the CodeRabbit GitHub App for your repository to activate automatic revi
 
 Open Settings → Diagnostics for the latest 100 events. Filter by client or turn on Issues only to see failures and unavailable device operations. A short reference on app or MCP errors links related events. HTTP 200 on an MCP transport can accompany a tool-level 409 for a stale edit. An unavailable connection is shown as 204 and a cached response as 304 for device outcomes. Durations measure Worker handling time. Device observations have no measured duration.
 
-With the private .env.owner file configured, run `npm run diagnostics` from the repository root, `npm run diagnostics -- --issues` to query issues across the retained rows, or `npm run diagnostics -- ab12cd34` with the eight-character reference. GET /v1/diagnostics requires the owner key. Neither OAuth diary tools nor the widget credential can read the feed.
+The operator can see events for the whole deployment, without user ids. With the private .env.operator file configured, run `npm run diagnostics` from the repository root, `npm run diagnostics -- --issues` to query issues across the retained rows, or `npm run diagnostics -- ab12cd34` with the eight-character reference. In the app you see only your own events. OAuth tools, secret keys and the widget credential can't read the feed.
 
-The Worker records a random request ID, timestamp, fixed source and operation labels, status and elapsed milliseconds. Source labels are diagnostic hints. Clients without a recognizable callback, user agent or origin appear as mcp. Pre-auth failures are sampled once per source and operation per five minutes per running Worker isolate. The event table never receives meal content, photos, health values, credentials, raw URLs, exception text or chat transcripts. Reads exclude events older than seven days. Each insert caps the table at 1,000 rows, and an hourly scheduled cleanup deletes expired rows.
+The Worker records a random request ID, timestamp, fixed source and operation labels, status and elapsed milliseconds. Source labels are diagnostic hints. Clients without a recognizable callback, user agent or origin appear as mcp. Failures before sign-in belong to nobody, so only the operator sees them. They are sampled once per source and operation per five minutes per running Worker isolate. The event table never receives meal content, photos, health values, credentials, raw URLs, exception text or chat transcripts. Reads exclude events older than seven days. Each insert caps the table at 20,000 rows for the whole deployment, and an hourly scheduled cleanup deletes expired rows.
 
 Phone and Watch outcomes are best effort. The Watch sends the latest batch via WatchConnectivity. Open Today on both devices after a failed sync. The iPhone coalesces native outcomes until a successful upload. In-memory app network failures require a subsequent refresh in the same process. A crash, Siri recognition failure before the intent starts, or a request blocked before it reaches the Worker may leave no event. The simulator uses its own local event database.

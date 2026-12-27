@@ -9,6 +9,8 @@ import {
 import { catalog, keys, type Direction, type Nutrient } from "./nutrients";
 import { MealSlots, SlotPicker, SlotReminders } from "./ui/MealSlots";
 import { Diagnostics } from "./ui/Diagnostics";
+import { Account } from "./ui/Account";
+import { SignIn } from "./ui/SignIn";
 import React, { useState, useEffect, useRef } from "react";
 import {
   View,
@@ -47,7 +49,9 @@ import {
   scheduleSlots,
   setAlerts,
   day,
-  disconnect,
+  forgetDevice,
+  Session,
+  SignedOut,
   native,
   secret,
   sync,
@@ -89,6 +93,7 @@ const errorText = (e: unknown) =>
 type Panel =
   | "slots"
   | "diagnostics"
+  | "account"
   | "add"
   | "settings"
   | "chat"
@@ -114,7 +119,6 @@ function Dashboard() {
   });
   const [ready, setReady] = useState(false),
     [key, setKey] = useState(""),
-    [draft, setDraft] = useState(""),
     [data, setData] = useState<Today | null>(null);
   const [busy, setBusy] = useState(false),
     lock = useRef(false),
@@ -191,11 +195,37 @@ function Dashboard() {
     try {
       await fn();
     } catch (e) {
+      if (e instanceof SignedOut) await leave();
       setError(errorText(e));
     } finally {
       setBusy(false);
       lock.current = false;
     }
+  }
+  // Also runs when the server says the session was revoked, so nothing of this
+  // person's diary stays on screen, in the widget or on the Watch.
+  async function leave() {
+    setKey("");
+    setData(null);
+    setWrite(false);
+    setActivity(false);
+    setActive(null);
+    setMessages([]);
+    setPhoto(undefined);
+    setMessage("");
+    setProposal(undefined);
+    setNotice("");
+    setEvents([]);
+    setPanel(null);
+    await forgetDevice().catch(() => {});
+  }
+  function enter(session: Session) {
+    return run(async () => {
+      await forgetDevice();
+      await secret.save(session);
+      setKey(session.token);
+      await refresh(session.token);
+    });
   }
   async function refresh(
     k: string,
@@ -205,11 +235,6 @@ function Dashboard() {
     exp = write,
   ) {
     const d = await api(k, action, input);
-    if (!key) {
-      await secret.save(k);
-      setKey(k);
-      setDraft("");
-    }
     setData(d);
     setNotice("");
     if (action !== "today")
@@ -221,7 +246,7 @@ function Dashboard() {
           : null,
       );
     try {
-      await cache(d, k);
+      await cache(d);
     } catch {
       failure("widget", "snapshot");
       setNotice("Widget cache unavailable. Check App Groups signing.");
@@ -259,13 +284,14 @@ function Dashboard() {
   }
   useEffect(() => {
     void run(async () => {
-      const [k, c, r, w] = await Promise.all([
+      const [session, c, r, w] = await Promise.all([
         secret.read(),
         Storage.getItem("today"),
         Storage.getItem("activity"),
         Storage.getItem("export"),
       ]);
       setReady(true);
+      const k = session?.token;
       if (k) {
         setKey(k);
         setActivity(r === "1");
@@ -494,18 +520,8 @@ function Dashboard() {
             Your calories and nutrients, one day at a time.
           </Text>
           <Text style={s.small}>{endpoint || "No server configured"}</Text>
-          <Field
-            label="Private owner key"
-            secure
-            value={draft}
-            set={setDraft}
-          />
+          <SignIn busy={busy} enter={enter} />
           {warning}
-          <Button
-            text={busy ? "Connecting…" : "Connect"}
-            disabled={!draft.trim() || busy}
-            press={() => run(() => refresh(draft.trim()))}
-          />
         </ScrollView>
       </SafeAreaView>
     );
@@ -715,26 +731,28 @@ function Dashboard() {
               <Text style={[s.section, { flex: 1 }]}>
                 {panel === "slots"
                   ? "Meal slots"
-                  : panel === "diagnostics"
-                    ? "Diagnostics"
-                    : panel === "add"
-                      ? edit
-                        ? "Edit meal"
-                        : "Quick add"
-                      : panel === "settings"
-                        ? "Settings"
-                        : panel === "chat"
-                          ? "Meal chat"
-                          : panel === "library"
-                            ? tab === "Ideas"
-                              ? "I’m hungry"
-                              : tab === "Regulars"
-                                ? "Regular meals"
-                                : "Pantry"
-                            : panel === "template"
-                              ? (originalName ? "Edit " : "New ") +
-                                (isPantry ? "pantry item" : "regular meal")
-                              : ""}
+                  : panel === "account"
+                    ? "Account"
+                    : panel === "diagnostics"
+                      ? "Diagnostics"
+                      : panel === "add"
+                        ? edit
+                          ? "Edit meal"
+                          : "Quick add"
+                        : panel === "settings"
+                          ? "Settings"
+                          : panel === "chat"
+                            ? "Meal chat"
+                            : panel === "library"
+                              ? tab === "Ideas"
+                                ? "I’m hungry"
+                                : tab === "Regulars"
+                                  ? "Regular meals"
+                                  : "Pantry"
+                              : panel === "template"
+                                ? (originalName ? "Edit " : "New ") +
+                                  (isPantry ? "pantry item" : "regular meal")
+                                : ""}
               </Text>
               <Pressable
                 accessibilityLabel="Close"
@@ -757,6 +775,15 @@ function Dashboard() {
             )}
             {panel === "diagnostics" && (
               <Diagnostics events={events} busy={busy} inspect={inspect} />
+            )}
+            {panel === "account" && (
+              <Account
+                token={key}
+                busy={busy}
+                run={run}
+                changed={() => refresh(key)}
+                leave={leave}
+              />
             )}
             {panel === "library" &&
               (tab === "Ideas" ? (
@@ -1028,6 +1055,14 @@ function Dashboard() {
                   />
                 )}
                 <ThemePicker />
+                <Button
+                  muted
+                  text="Account and connections"
+                  press={() => {
+                    setError("");
+                    setPanel("account");
+                  }}
+                />
                 <Button muted text="Diagnostics" press={inspect} />
                 {!preview && (
                   <>
@@ -1050,29 +1085,6 @@ function Dashboard() {
                       past meals and corrections. Turning this off leaves
                       existing samples in Health.
                     </Text>
-                    <Button
-                      muted
-                      text="Disconnect"
-                      disabled={busy}
-                      press={() =>
-                        run(async () => {
-                          await disconnect();
-                          setData(null);
-                          setKey("");
-                          setWrite(false);
-                          setActivity(false);
-                          setActive(null);
-                          setMessages([]);
-                          setPhoto(undefined);
-                          setMessage("");
-                          setProposal(undefined);
-                          setNotice("");
-                          setEvents([]);
-
-                          setPanel(null);
-                        })
-                      }
-                    />
                   </>
                 )}
               </>

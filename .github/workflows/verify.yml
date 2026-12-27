@@ -19,14 +19,13 @@ jobs:
       - name: Exercise OAuth, MCP and diagnostics on local D1
         run: |
           set -euo pipefail
-          umask 077
-          echo "OWNER_KEY=$(openssl rand -hex 32)" > .dev.vars
+          node scripts/local-vars.mjs
           npx wrangler d1 migrations apply DB --local
           ./node_modules/.bin/wrangler dev --local --port 8787 > "$RUNNER_TEMP/worker.log" 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true; rm -f .dev.vars' EXIT
           curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://localhost:8787/health
-          TEST_ORIGIN=http://localhost:8787 node --env-file=.dev.vars test/integration.mjs
+          node --env-file=.dev.vars test/integration.mjs
       - run: npx wrangler deploy --dry-run
   browser:
     runs-on: ubuntu-latest
@@ -110,9 +109,15 @@ jobs:
           trap 'rm -f wrangler.ci.local.json' EXIT
           # Preserve deployment-specific bindings and include the checked-in reminder schedule.
           printf '%s' "$WRANGLER_CONFIG_JSON" | jq -e --slurpfile repo wrangler.jsonc \
-            '.triggers.crons = (((.triggers.crons // []) + $repo[0].triggers.crons) | unique)' > wrangler.ci.local.json
+            '.triggers.crons = (((.triggers.crons // []) + $repo[0].triggers.crons) | unique)
+             | .ratelimits = $repo[0].ratelimits' > wrangler.ci.local.json
           unset WRANGLER_CONFIG_JSON
           origin=$(jq -er '.vars.ORIGIN | select(startswith("https://"))' wrangler.ci.local.json)
+          # Stop before touching production if sign-in could not work afterwards. Names only.
+          present=$(./node_modules/.bin/wrangler secret list -c wrangler.ci.local.json --format json | jq -r '.[].name')
+          for name in HASH_KEY ENCRYPTION_KEY OPERATOR_KEY APPLE_TEAM_ID APPLE_KEY_ID APPLE_SERVICES_ID APPLE_PRIVATE_KEY; do
+            grep -qx "$name" <<< "$present" || { echo "::error::Set the $name Worker secret first. See README, Host your own Worker."; exit 1; }
+          done
           ./node_modules/.bin/wrangler deploy --dry-run -c wrangler.ci.local.json
           ./node_modules/.bin/wrangler d1 migrations apply DB --remote -c wrangler.ci.local.json
           ./node_modules/.bin/wrangler deploy -c wrangler.ci.local.json --message "$GITHUB_SHA"

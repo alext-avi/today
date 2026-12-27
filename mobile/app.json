@@ -9,6 +9,7 @@
     "ios": {
       "bundleIdentifier": "com.alexanderjthomas.today",
       "supportsTablet": false,
+      "usesAppleSignIn": true,
       "entitlements": {
         "aps-environment": "development",
         "com.apple.developer.healthkit": true,
@@ -22,6 +23,7 @@
       }
     },
     "plugins": [
+      "expo-apple-authentication",
       "expo-secure-store",
       "expo-font",
       [

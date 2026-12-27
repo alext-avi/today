@@ -7,7 +7,8 @@
     "dev": "wrangler dev",
     "check": "tsc --noEmit",
     "format": "prettier --write 'worker/*.{mjs,ts}' 'test/*.mjs' 'scripts/*.mjs' 'mobile/*.{ts,tsx}' 'mobile/ui/*.{ts,tsx}' 'mobile/e2e/*.ts'",
-    "diagnostics": "node scripts/diagnostics.mjs"
+    "diagnostics": "node scripts/diagnostics.mjs",
+    "invite": "node scripts/invite.mjs"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.5.0",
