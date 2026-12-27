@@ -156,20 +156,29 @@ After installing the dependencies below, run `npm run simulator` in mobile. This
 
 The first launch seeds three example meals. Enable Apple Health in Settings to try exporting them and displaying active energy. A new simulator has no activity samples, so the app may show Unavailable until you add an Active Energy value in the simulator's Health app. Long-press the Home Screen and choose Edit → Add Widget → Today to try both sizes. The preview does not use the hosted diary or ChatGPT connection.
 
+## Build numbers and captures
+
+Use the mobile npm scripts for numbered builds. Settings shows the label, e.g. `261227.03-PR20`. The date is the New York calendar day when the build starts. Local builds reserve the next sequence in this checkout, including failed attempts. Set `TODAY_PR=20` locally for a PR suffix. GitHub Actions uses the Verify run number (padded to at least two digits) and the PR number automatically. Reruns have an attempt suffix on their downloads. Local and CI counters are independent. The phone, widget, Watch and complications use the same numeric portion as their Apple build version.
+
+- Open `mobile/screenshots/index.html` to browse captures by date and build. Browser and Maestro runs archive success and failure images automatically. From the repository root, use `node scripts/build.mjs add 261227.03 path/to/screenshot.png` for additional synthetic captures of an existing build. Duplicate filenames are rejected.
+- Open `mobile/artifacts/index.html` for local build products, manifests, test output and available debug symbols. Each build records the commit and whether local changes were present. Older groups use capture dates when a build stamp is unavailable. Run `node scripts/build.mjs index` to refresh both indexes.
+- For a provisioned iPhone build, set `EXPO_PUBLIC_SERVER` and `APPLE_TEAM_ID` in your shell and run `npm run build:phone` from mobile. This archives a signed device app locally without installing it. If your generated workspace predates build numbering, regenerate it once with Expo as described above. Direct Xcode builds bypass the catalog.
+- Both folders are gitignored. Keep signed builds, private logs and personal data local. CI retains synthetic UI captures, reports, failure traces and unsigned simulator builds for seven days. Local archives stay until removed.
+
 ## Automated UI testing
 
 Run `npm ci` in the repo root and `npm ci` inside mobile. Run the following commands from mobile.
 
-| Command                           | Result                                                                                                                                                                            |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run preview`                 | Starts a React Native Web demo at http://127.0.0.1:4187 with sample meals and an in-memory database.                                                                              |
-| `npx playwright install chromium` | Installs the test browser once.                                                                                                                                                   |
-| `npm run test:ui`                 | Tests goals, validation, logging, editing, deletion, favorites, lost responses, offline cache and small screens. Saves a dashboard screenshot and failure traces in test-results. |
-| `npm run test:ios`                | Builds the iOS app and widget against the local demo, runs Maestro on a new iPhone 16 simulator and deletes only that simulator on exit.                                          |
+| Command | Result |
+| --- | --- |
+| `npm run preview` | Starts a React Native Web demo at http://127.0.0.1:4187 with sample meals and an in-memory database. |
+| `npx playwright install chromium` | Installs the test browser once. |
+| `npm run test:ui` | Tests goals, validation, logging, editing, deletion, favorites, lost responses, offline cache and small screens. Archives screenshots, a Playwright report and failure traces. |
+| `npm run test:ios` | Builds the iOS app and widget against the local demo, runs Maestro on a new iPhone 16 simulator and deletes only that simulator on exit. |
 
-Stop the preview before running either UI suite because they share the same port. When a Maestro step fails, check the screenshot and UI hierarchy saved under mobile/test-results/native before rerunning. The preview always uses fake data. Web tests use the same React Native components, with substitutes for Keychain, native icons and deletion confirmation. Use the iOS build for HealthKit, widget and permission testing.
+Stop the preview before running either UI suite because they share the same port. When a Maestro step fails, check the screenshot and UI hierarchy saved under `mobile/artifacts/<date>/<build>/native` before rerunning. The preview always uses fake data. Web tests use the same React Native components, with substitutes for Keychain, native icons and deletion confirmation. Use the iOS build for HealthKit, widget and permission testing.
 
-On a Mac, finish Xcode setup and install an iOS simulator runtime. Install Maestro with `brew tap mobile-dev-inc/tap` and `brew install mobile-dev-inc/tap/maestro openjdk@21`. The test script finds Homebrew Java without editing your shell profile. It saves native build output and screenshots under mobile/test-results/native.
+On a Mac, finish Xcode setup and install an iOS simulator runtime. Install Maestro with `brew tap mobile-dev-inc/tap` and `brew install mobile-dev-inc/tap/maestro openjdk@21`. The test script finds Homebrew Java without editing your shell profile. It saves native build output and screenshots under `mobile/artifacts/<date>/<build>/native`.
 
 ## Continuous delivery
 

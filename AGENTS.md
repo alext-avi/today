@@ -52,7 +52,7 @@ Ports are fixed and shared, so run suites that use the same port one at a time:
 
 To run the integration test without touching the developer's local D1 state, pass the same `--persist-to <scratch dir>` to both `wrangler d1 migrations apply DB --local` and `wrangler dev --local`.
 
-`npm run test:ios` creates its own `Today UI <pid>` simulator and deletes only that one. It needs Xcode, an iOS simulator runtime, CocoaPods, Maestro and Homebrew `openjdk@21` (the script sets `JAVA_HOME` itself; the system `java` stub does not work). Debug output, screenshots and the UI hierarchy land in `mobile/test-results/native/<timestamp>/`. The Maestro flow taps fields by accessibility id, so a field pushed under the keyboard fails the run: check the failure screenshot before assuming flakiness.
+`npm run test:ios` creates its own `Today UI <pid>` simulator and deletes only that one. It needs Xcode, an iOS simulator runtime, CocoaPods, Maestro and Homebrew `openjdk@21` (the script sets `JAVA_HOME` itself; the system `java` stub does not work). Debug output, screenshots and the UI hierarchy land in `mobile/artifacts/<date>/<build>/native/<timestamp>/`. The Maestro flow taps fields by accessibility id, so a field pushed under the keyboard fails the run: check the failure screenshot before assuming flakiness.
 
 CI (`.github/workflows/verify.yml`) runs the Worker job (unit, integration, deploy dry run), the browser job and an iOS compile-only job. Only Worker and browser gate the production deploy from `main`.
 

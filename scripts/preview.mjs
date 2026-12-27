@@ -1,3 +1,4 @@
+import { join } from "node:path";
 // Loopback only. The persistent simulator and ephemeral tests never use hosted credentials.
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
@@ -185,7 +186,9 @@ createServer(async (req, res) => {
     if (!/^[@a-zA-Z0-9_./-]+$/.test(file) || file.includes(".."))
       return send(404, {});
     const data = await readFile(
-      new URL("../mobile/dist/" + file, import.meta.url),
+      process.env.TODAY_ARTIFACTS
+        ? join(process.env.TODAY_ARTIFACTS, "dist", file)
+        : new URL("../mobile/dist/" + file, import.meta.url),
     );
     send(200, data, mime[file.split(".").pop()] || "application/octet-stream");
   } catch (e) {
