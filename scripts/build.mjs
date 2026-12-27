@@ -6,7 +6,6 @@ import {
   readFileSync,
   writeFileSync,
   copyFileSync,
-  cpSync,
   constants,
   existsSync,
 } from "node:fs";
@@ -39,16 +38,28 @@ export function label(date, sequence, pr = "") {
     (pr ? "-PR" + pr : "")
   );
 }
-export function allocate(root, date, pr, run) {
+export function allocate(root, date, pr, run, privateRoot) {
   const day = join(root, date);
   mkdirSync(day, { recursive: true });
+  const privateDay = privateRoot && join(privateRoot, date);
+  if (privateDay) mkdirSync(privateDay, { recursive: true, mode: 0o700 });
+  // Older builds may have lost their reservation when one tree was cleared.
+  const existing = new Set(
+    [day, privateDay]
+      .filter(Boolean)
+      .flatMap((d) => readdirSync(d).map((name) => name.split("-")[0])),
+  );
   // Reserve the sequence atomically, including across parallel local builds.
   for (let i = run ?? 1; ; i++) {
     const id = label(date, i, pr);
-    const reservation = join(day, ".numbers", String(i));
+    if (existing.has(id.split("-")[0])) {
+      if (run) throw Error("Build number already used");
+      continue;
+    }
     mkdirSync(join(day, ".numbers"), { recursive: true });
     try {
-      mkdirSync(reservation);
+      mkdirSync(join(day, ".numbers", String(i)));
+      if (privateDay) mkdirSync(join(privateDay, id), { mode: 0o700 });
     } catch (e) {
       if (e.code === "EEXIST" && !run) continue;
       throw e;
@@ -226,11 +237,12 @@ function main() {
     date,
     env.TODAY_PR,
     env.GITHUB_ACTIONS ? Number(env.GITHUB_RUN_NUMBER) : undefined,
+    join(mobile, "artifacts"),
   );
   const git = (...args) =>
     execFileSync("git", args, { cwd: mobile, encoding: "utf8" }).trim();
   const artifacts = join(mobile, "artifacts", date, id);
-  mkdirSync(artifacts, { recursive: true, mode: 0o700 });
+
   const record = {
     id,
     date,
@@ -282,8 +294,6 @@ function main() {
     const source = join(artifacts, mode);
     if (existsSync(source)) collect(dir, source, mode);
   }
-  if (mode === "web" && result.status === 0)
-    cpSync(join(mobile, "dist"), join(artifacts, "dist"), { recursive: true });
   manifest(result.status === 0 ? "passed" : "failed");
   catalog();
   if (result.error) throw result.error;

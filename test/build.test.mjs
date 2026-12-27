@@ -80,3 +80,18 @@ test("catalog sorts three-digit sequences and isolates interrupted metadata", (t
     }
   }
 });
+test("private builds retain their sequence after screenshot cleanup", (t) => {
+  const root = scratch(t),
+    gallery = join(root, "gallery"),
+    artifacts = join(root, "artifacts");
+  const date = "2026-12-27";
+  const first = allocate(gallery, date, "21", undefined, artifacts);
+  const file = join(artifacts, date, first.id, "build.json");
+  writeFileSync(file, "original");
+  rmSync(gallery, { recursive: true });
+  assert.equal(
+    allocate(gallery, date, "22", undefined, artifacts).id,
+    "261227.02-PR22",
+  );
+  assert.equal(readFileSync(file, "utf8"), "original");
+});
