@@ -1,3 +1,4 @@
+import { ResponseError, uploadOutcomes, type Outcome } from "./outcomes";
 import {
   catalog,
   keys,
@@ -78,7 +79,7 @@ export type EventRow = {
   duration: number;
   id: string;
 };
-type Outcome = Pick<EventRow, "source" | "operation" | "at" | "status">;
+
 const pending = new Map<string, Outcome>();
 export function failure(source: string, operation: string, status = 503) {
   pending.set(source + operation, {
@@ -96,8 +97,9 @@ export function flush(key: string) {
     const queued = [...pending.values()];
     const device = (await native?.outcomes()) ?? [];
     const events = [...queued, ...device.filter((e) => e.at <= through)];
-    for (let i = 0; i < events.length; i += 20)
-      await api(key, "diagnostics", { events: events.slice(i, i + 20) });
+    await uploadOutcomes(events, (events) =>
+      api(key, "diagnostics", { events }),
+    );
     if (device.length) await native?.acknowledge(through);
     for (const item of queued)
       if (pending.get(item.source + item.operation) === item)
@@ -110,6 +112,8 @@ export function flush(key: string) {
   return uploading;
 }
 export const native = requireOptionalNativeModule<{
+  voiceEstimates: () => boolean;
+  setVoiceEstimates: (enabled: boolean) => void;
   registerPush: () => Promise<string>;
   slotAlertsEnabled: () => boolean;
   enableSlotAlerts: (value: boolean) => Promise<boolean>;
@@ -124,6 +128,9 @@ export const native = requireOptionalNativeModule<{
     url: string,
     token: string,
     targetsToken: string,
+    logToken: string,
+    favoriteToken: string,
+    favoritesFingerprint: string,
   ) => Promise<void>;
   exportMeal: (
     id: string,
@@ -186,7 +193,8 @@ export async function api<T = Today>(
     const data = await response.json();
     connected = true;
     if (!response.ok)
-      throw new Error(
+      throw new ResponseError(
+        response.status,
         (data.error || "Refresh to check your diary.") +
           (response.headers.get("X-Today-Request-Id")
             ? " · Ref " +
@@ -413,6 +421,18 @@ export async function cache(d: Today, key: string) {
       Crypto.CryptoDigestAlgorithm.SHA256,
       "targets:" + key,
     ),
+    await Crypto.digestStringAsync(
+      Crypto.CryptoDigestAlgorithm.SHA256,
+      "voice-log:" + key,
+    ),
+    await Crypto.digestStringAsync(
+      Crypto.CryptoDigestAlgorithm.SHA256,
+      "voice-favorite:" + key,
+    ),
+    await Crypto.digestStringAsync(
+      Crypto.CryptoDigestAlgorithm.SHA256,
+      JSON.stringify(d.saved.map((f) => f.name)),
+    ),
   );
 }
 export async function disconnect() {
@@ -421,7 +441,7 @@ export async function disconnect() {
   await native?.acknowledge(Date.now()).catch(() => {});
   if (!preview) await Secure.deleteItemAsync("today-key");
   await Storage.multiRemove(["today", "activity", "export", "cursor"]);
-  await native?.snapshot("", "", "", "");
+  await native?.snapshot("", "", "", "", "", "", "");
 }
 export async function sync(key: string) {
   const bridge = native;

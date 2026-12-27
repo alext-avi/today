@@ -66,3 +66,8 @@ kill -0 "$server"
 xcrun simctl install "$device" "$app"
 cd "$out"
 maestro --device "$device" test --test-output-dir "$out" "$root/mobile/.maestro/diary.yaml"
+# Exercise the same Swift payloads on the simulator without requiring a microphone.
+xcrun --sdk iphonesimulator swiftc -target "$(uname -m)-apple-ios16.0-simulator" \
+  -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -parse-as-library \
+  "$root/mobile/targets/watch/_shared/VoiceMeals.swift" "$root/test/VoiceSmoke.swift" -o "$out/VoiceSmoke"
+xcrun simctl spawn "$device" "$out/VoiceSmoke"

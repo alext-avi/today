@@ -66,6 +66,17 @@ Under Settings, set wake time and bedtime in 24-hour HH:MM format on the same ca
 
 Open Today on iPhone to sync the read-only Watch app. Add Daily target and select a nutrient, or use the existing Calorie pace and Protein pace complications to rectangular watch-face slots. WatchConnectivity transfers the most recent summary, including the diary zone and waking hours. The Watch never receives the diary key or food entries. Refresh on the Watch asks the paired phone to fetch fresh totals using its limited widget credential. If the phone or server is unavailable, check the last sync time and open Today on the phone to reconnect. WidgetKit controls complication and widget refresh timing.
 
+### Log with Siri on iPhone
+
+Open the updated Today app once after connecting to refresh its private credentials and favorite names. Unlock the phone when prompted. Siri asks for confirmation before writing. If you reconnect with different credentials or someone changes the selected favorite, start the request again. After logging, Today clears the matching reminder only when the server confirms the meal is still in that slot.
+
+- “Siri, log a meal in Today.” Describe the food and portion, for example “two eggs on toast for breakfast.” The optional “for breakfast” ending uses your configured slot name. Omit it to leave the meal unassigned.
+- “Siri, log a favorite in Today.” Choose a regular, or try “Log my smoothie in Today” if the favorite is named “my smoothie.” Wait for the portion and nutrition readback. Say cancel to stop.
+- “List my favorites in Today,” “Save a favorite in Today,” or “Manage a favorite in Today.” Read, rename, correct calories, protein or serving label, or remove a regular. These leave previous meals alone. A serving label change does not recalculate nutrients.
+- In Shortcuts, configure Log a meal with optional calories, protein, serving and slot. Supply “Also save as a new favorite” only to request both operations together. Existing names are protected from accidental replacement.
+
+Estimates are off by default. In Settings → Siri, enable on-device estimation on a supported iOS 26 or later iPhone with Apple Intelligence available. Only the food and portion go to the local model. Check the estimate, especially for mixed dishes. Decline it to enter calories. When unavailable, Siri asks for calories directly. Unknown protein stays blank. No cloud model or API key is required. Saving needs network access to your Today server. If an acknowledgement is unclear, check the diary before asking again. Refresh Today to pick up changes from MCP and sync HealthKit. Watch Siri stays read-only.
+
 On iPhone, try “Siri, set my fiber target in Today” or “Set a target in Today” and choose Calories. Specify minimum or maximum and the amount in the unit above. Confirm the amount and unit before saving. “Remove my fiber target in Today” also requires confirmation. The phone uses an unlocked, app-private Keychain credential limited to those two actions. Connect or refresh Today once after updating. Pull to refresh after remote changes.
 
 Try “Siri, check my fiber in Today”, “Siri, check my calorie pace in Today” or “Siri, check my protein pace in Today”. These authenticated App Shortcuts read the current summary on iPhone and the last synced summary on Apple Watch. They do not log food or call an AI service.

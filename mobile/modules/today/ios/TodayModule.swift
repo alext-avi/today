@@ -140,47 +140,71 @@ public final class TodayModule: Module {
       WatchLink.shared.publish()
     }
 
+    Function("voiceEstimates") { UserDefaults.standard.bool(forKey: "voiceEstimates") }
+    Function("setVoiceEstimates") { (enabled: Bool) in
+      UserDefaults.standard.set(enabled, forKey: "voiceEstimates")
+    }
     AsyncFunction("snapshot") {
-      (json: String, endpoint: String, token: String, targetsToken: String) throws in
+      (
+        json: String, endpoint: String, token: String, targetsToken: String, logToken: String,
+        favoriteToken: String, fingerprint: String
+      ) throws in
       guard let defaults = UserDefaults(suiteName: group) else { throw TodayError.unavailable }
       let query: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword, kSecAttrAccessGroup as String: group,
         kSecAttrService as String: "TodayWidget", kSecAttrAccount as String: "summary",
       ]
-      let targetQuery: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "TodayTargets",
+      let credentials = [
+        ("TodayTargets", targetsToken), ("TodayVoiceLog", logToken),
+        ("TodayVoiceFavorites", favoriteToken),
       ]
+      let queries: [[String: Any]] =
+        credentials.map { service, _ in
+          [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
+        } + [query]
       defaults.removeObject(forKey: "today")
       defaults.removeObject(forKey: "endpoint")
       defer {
         WidgetCenter.shared.reloadAllTimelines()
         WatchLink.shared.publish()
       }
-      let targetsStatus = SecItemDelete(targetQuery as CFDictionary)
-      let widgetStatus = SecItemDelete(query as CFDictionary)
-      guard [targetsStatus, widgetStatus].allSatisfy({ $0 == errSecSuccess || $0 == errSecItemNotFound })
-      else { throw TodayError.unavailable }
-      if !json.isEmpty {
-        var item = targetQuery
-        item[kSecAttrAccount as String] = endpoint
-        item[kSecValueData as String] = Data(targetsToken.utf8)
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else {
-          throw TodayError.unavailable
-        }
+      let statuses = queries.map { SecItemDelete($0 as CFDictionary) }
+      guard statuses.allSatisfy({ $0 == errSecSuccess || $0 == errSecItemNotFound }) else {
+        throw TodayError.unavailable
       }
       if !json.isEmpty {
-        var item = query
-        item[kSecValueData as String] = Data(token.utf8)
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else {
-          SecItemDelete(targetQuery as CFDictionary)
-          throw TodayError.unavailable
+        for (i, base) in queries.enumerated() {
+          var item = base
+          let shared = i == credentials.count
+          if !shared { item[kSecAttrAccount as String] = endpoint }
+          item[kSecValueData as String] = Data((shared ? token : credentials[i].1).utf8)
+          item[kSecAttrAccessible as String] =
+            shared
+            ? kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            : kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+          guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else {
+            for q in queries { SecItemDelete(q as CFDictionary) }
+            throw TodayError.unavailable
+          }
         }
         defaults.set(json, forKey: "today")
         defaults.set(endpoint, forKey: "endpoint")
+      }
+      if UserDefaults.standard.string(forKey: "favoriteNamesHash") != fingerprint {
+        UserDefaults.standard.set(fingerprint, forKey: "favoriteNamesHash")
+        // The AppShortcutsProvider lives in the app executable, outside this pod.
+        (NSClassFromString("TodayFavoriteIndex") as? VoiceIndex.Type)?.refresh()
       }
     }
   }
 }
 private enum TodayError: Error { case unavailable, invalidDate }
+
+@objc public protocol VoiceIndex { static func refresh() }
+
+public enum VoiceSync {
+  public static func publish(slot: String?, day: String) async {
+    WatchLink.shared.publish()
+    if let slot { await MealReminders.logged(slot: slot, day: day) }
+  }
+}

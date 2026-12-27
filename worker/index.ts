@@ -1,3 +1,4 @@
+import { voice, voiceAuthorized, voiceRoute } from "./voice.ts";
 import { type PushEnv, configured, dispatch, register } from "./push.ts";
 import {
   OAuthAuthorizationServer,
@@ -154,6 +155,20 @@ const routes = {
         const key = request.headers
           .get("Authorization")
           ?.match(/^Bearer (.+)$/)?.[1];
+        const operation = path.slice(4);
+        if (voiceRoute(operation)) {
+          if (!voiceAuthorized(operation, env.OWNER_KEY, key))
+            return json({ error: "Unauthorized" }, 401);
+          trace.authenticated = true;
+          if (request.method !== "POST")
+            return json({ error: "Invalid method" }, 405);
+          return json(
+            await voice(env.DB, store)(
+              operation,
+              await readJson(request, 8192),
+            ),
+          );
+        }
         if (path === "/v1/widget" && matchesWidget(env.OWNER_KEY, key)) {
           trace.authenticated = true;
           return json(nativeSummary(await store.totals()));

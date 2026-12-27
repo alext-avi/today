@@ -1,3 +1,4 @@
+import { ResponseError, uploadOutcomes } from "../mobile/outcomes.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { database } from "./database.mjs";
@@ -65,4 +66,30 @@ test("scheduled cleanup removes only events older than seven days", async () => 
       .results.map((r) => r.id),
     ["edge", "new"],
   );
+});
+
+test("an older Worker can accept mixed Siri diagnostics after rollback", async () => {
+  const events = ["meal", "favorite", "budget"].map((operation) => ({
+    source: "siri",
+    operation,
+    status: 200,
+    at: 1,
+  }));
+  const sent = [];
+  await uploadOutcomes(events, async (batch) => {
+    sent.push(batch.map((e) => e.operation));
+    if (sent.length === 1) throw new ResponseError(400, "unsupported");
+  });
+  assert.deepEqual(sent, [
+    ["meal", "favorite", "budget"],
+    ["network", "network", "budget"],
+  ]);
+  let calls = 0;
+  await assert.rejects(
+    uploadOutcomes(events, async () => {
+      calls++;
+      throw new ResponseError(503, "offline");
+    }),
+  );
+  assert.equal(calls, 1);
 });

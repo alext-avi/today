@@ -2,6 +2,7 @@
 # The caller passes only the product from a successful xcodebuild.
 set -euo pipefail
 app="$1"
+node "$(dirname "$0")/check-intents.mjs" "$app"
 : "${TODAY_ARTIFACTS:?Missing build directory}"
 : "${TODAY_BUNDLE_VERSION:?Missing version}"
 for bundle in "$app" "$app"/PlugIns/*.appex "$app"/Watch/*.app "$app"/Watch/*.app/PlugIns/*.appex; do

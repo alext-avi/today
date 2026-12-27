@@ -372,3 +372,81 @@ if (local) {
   await call("remove_saved", { name: "new-" + id });
   console.log("Local MCP goal, write, retry, edit and undo passed");
 }
+
+if (local) {
+  const scoped = (scope) => ({
+    Authorization: "Bearer " + hash(scope + ":" + key).digest("hex"),
+    "X-Today-Source": "siri",
+  });
+  const logging = scoped("voice-log"),
+    favorites = scoped("voice-favorite");
+  const post = async (route, headers, body = {}, status = 200) =>
+    request("/v1/" + route, { ...json(body), headers }, status);
+  for (const denied of [widget, scoped("targets"), favorites]) {
+    await post("voice_menu", denied, {}, 401);
+    await post("voice_log", denied, {}, 401);
+  }
+  for (const denied of [logging, widget, scoped("targets")])
+    await post("voice_favorite", denied, {}, 401);
+  for (const headers of [logging, favorites]) {
+    await request("/v1/today", { headers }, 401);
+    await post("remove_saved", headers, {}, 401);
+    await post("set_target", headers, {}, 401);
+  }
+  for (const headers of [logging, favorites])
+    await post("voice_both", headers, {}, 401);
+  const menu = async () => (await post("voice_menu", logging)).json();
+  const { day } = await menu();
+  const name = "Voice sample",
+    food = {
+      description: name,
+      serving: "One",
+      estimated: true,
+      calories: 222,
+      nutrients: { protein: 10 },
+    };
+  await post("voice_favorite", favorites, {
+    action: "create",
+    day,
+    name,
+    food,
+  });
+  const choices = await menu();
+  assert.deepEqual(Object.keys(choices).sort(), ["day", "favorites", "slots"]);
+  const { version } = choices.favorites.find((f) => f.name === name);
+  const id = randomUUID(),
+    saved = { name, version };
+  const before = (
+    await (await request("/v1/widget", { headers: widget })).json()
+  ).calories;
+  for (let i = 0; i < 2; i++) {
+    const result = await (
+      await post("voice_log", logging, { day, id, saved })
+    ).json();
+    assert.equal(result.calories, before + 222);
+    assert.ok(
+      !("entries" in result || "saved" in result || "pantry" in result),
+    );
+  }
+  await post("voice_favorite", favorites, { day, action: "remove", saved });
+  await post("voice_log", logging, { day, id, saved });
+  await post("voice_log", logging, { day, id: randomUUID(), saved }, 409);
+  await post(
+    "voice_log",
+    logging,
+    { day, id: randomUUID(), food, favorite: "bad" },
+    400,
+  );
+  await post("remove_meal", auth, { id, revision: 1 });
+  const together = {
+    Authorization:
+      favorites.Authorization + "." + logging.Authorization.slice(7),
+  };
+  const both = { day, id: randomUUID(), food, action: "both", name };
+  await post("voice_favorite", favorites, both, 400);
+  await post("voice_both", together, both);
+  await post("voice_both", together, both);
+  await post("remove_meal", auth, { id: both.id, revision: 1 });
+  await post("remove_saved", auth, { name });
+  console.log("Siri scope, favorite and replay checks passed");
+}
