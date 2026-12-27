@@ -4,12 +4,13 @@
   "main": "expo/AppEntry",
   "scripts": {
     "start": "expo start",
-    "ios": "expo run:ios",
+    "ios": "node ../scripts/build.mjs ios expo run:ios",
     "check": "tsc --noEmit",
-    "preview": "expo export -p web && node --experimental-strip-types ../scripts/preview.mjs",
-    "test:ui": "expo export -p web && playwright test",
-    "test:ios": "bash ../scripts/test-ios.sh",
-    "simulator": "bash ../scripts/test-ios.sh --preview"
+    "preview": "node ../scripts/build.mjs preview bash -c 'expo export -p web --output-dir \"$TODAY_ARTIFACTS/dist\" && node --experimental-strip-types ../scripts/preview.mjs'",
+    "test:ui": "node ../scripts/build.mjs web bash -c 'expo export -p web --output-dir \"$TODAY_ARTIFACTS/dist\" && playwright test'",
+    "test:ios": "node ../scripts/build.mjs native bash ../scripts/test-ios.sh",
+    "simulator": "node ../scripts/build.mjs simulator bash ../scripts/test-ios.sh --preview",
+    "build:phone": "node ../scripts/build.mjs phone bash ../scripts/build-phone.sh"
   },
   "dependencies": {
     "@bacons/apple-targets": "4.0.7",

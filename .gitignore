@@ -18,3 +18,7 @@ mobile/android/
 
 mobile/test-results/
 mobile/playwright-report/
+
+# Local build galleries may contain private screenshots.
+mobile/screenshots/
+mobile/artifacts/

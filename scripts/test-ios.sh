@@ -10,19 +10,20 @@ fi
 if [[ ${1:-} != --preview ]]; then maestro --version; fi
 runtime=$(xcrun simctl list runtimes -j | node -e 'const list=JSON.parse(require("fs").readFileSync(0)).runtimes.filter(r=>r.isAvailable&&r.identifier.includes("SimRuntime.iOS-"));console.log(list.at(-1)?.identifier||"")')
 if [[ -z "$runtime" ]]; then echo "Install iOS with xcodebuild -downloadPlatform iOS first."; exit 1; fi
-mkdir -p mobile/test-results/native
-out="$root/mobile/test-results/native"
-if [[ ${1:-} == --preview ]]; then out="$root/.expo/preview"; mkdir -p "$out"; fi
-if [[ ! -e mobile/ios/Today.xcworkspace ]]; then (cd mobile && CI=1 npx expo prebuild -p ios --no-install); fi
+out="${TODAY_ARTIFACTS:?Run npm run test:ios or npm run simulator}/native"
+mkdir -p "$out"
+if [[ ! -e mobile/ios/Today.xcodeproj/project.pbxproj ]]; then (cd mobile && CI=1 npx expo prebuild -p ios --no-install); fi
 (cd mobile/ios && pod install > "$out/pods.log" 2>&1) || { tail -20 "$out/pods.log"; exit 1; }
 export EXPO_PUBLIC_SERVER="http://127.0.0.1:4187"
-derived="$HOME/Library/Developer/Xcode/DerivedData/Today-UITests"
 if [[ ${1:-} == --preview ]]; then
   export EXPO_PUBLIC_SERVER="http://127.0.0.1:4189"
-  derived="$HOME/Library/Developer/Xcode/DerivedData/Today-Preview"
 fi
-xcodebuild -workspace mobile/ios/Today.xcworkspace -scheme Today -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$derived" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES build > "$out/build.log" 2>&1 || { grep -E 'error:|BUILD FAILED' "$out/build.log" | tail -25; exit 1; }
+# Keep each archive independent of simultaneous builds in other worktrees.
+derived=$(mktemp -d "${TMPDIR:-/tmp}/today-xcode.XXXXXXXX")
+trap 'rm -rf "$derived"' EXIT
+xcodebuild -workspace mobile/ios/Today.xcworkspace -scheme Today -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$derived" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CURRENT_PROJECT_VERSION="${TODAY_BUNDLE_VERSION:-1}" CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES build > "$out/build.log" 2>&1 || { grep -E 'error:|BUILD FAILED' "$out/build.log" | tail -25; exit 1; }
 app="$derived/Build/Products/Release-iphonesimulator/Today.app"
+bash scripts/archive-ios.sh "$app"
 test -d "$app/PlugIns/TodayWidget.appex"
 test -d "$app/Watch/TodayWatch.app/PlugIns/TodayComplications.appex"
 test -f "$app/Metadata.appintents/extract.actionsdata"
@@ -31,7 +32,7 @@ if [[ ${1:-} == --preview ]]; then
   if [[ -z "$device" ]]; then device=$(xcrun simctl create "Today Preview" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime"); fi
   node --experimental-strip-types scripts/preview.mjs --simulator &
   server=$!
-  trap 'kill "$server" 2>/dev/null || true' EXIT
+  trap 'rm -rf "$derived"; kill "$server" 2>/dev/null || true' EXIT
   xcrun simctl bootstatus "$device" -b
   kill -0 "$server"
   xcrun simctl install "$device" "$app"
@@ -51,6 +52,7 @@ fi
 # This flow owns a fresh simulator, never a physical phone or an existing simulator.
 device=$(xcrun simctl create "Today UI $$" com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$runtime")
 cleanup() {
+  rm -rf "$derived"
   if [[ -n "${server:-}" ]]; then kill "$server" 2>/dev/null || true; fi
   xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
   xcrun simctl delete "$device"
