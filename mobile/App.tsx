@@ -228,7 +228,7 @@ function Dashboard() {
     setPanel(null);
     if (!(await forgetDevice()))
       throw Error(
-        "Signed out, but the widget and Siri couldn’t be cleared. Remove the Today widget, and revoke this iPhone from another one if you’re giving it away.",
+        "You’re signed out, but the widget may still show old totals. Remove the Today widget to clear them.",
       );
   }
   function enter(session: Session) {

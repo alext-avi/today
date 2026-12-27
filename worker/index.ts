@@ -247,10 +247,11 @@ const routes = {
       if (operator || guarded.includes(path))
         await limit(env.IP_LIMIT, from + (operator ? "/operator" : path));
       // Open to anyone, and each one is a KV write. The free plan allows 1,000 a day,
-      // so no single network may use more than 600.
+      // so no single network may use more than 800. Hosted
+      // clients register from their vendor's address, which many people share.
       const budget =
         path === "/oauth/register" && request.method === "POST"
-          ? 5
+          ? 12
           : path === "/authorize" && ["GET", "POST"].includes(request.method)
             ? 20
             : 0;

@@ -52,7 +52,7 @@ Ten tries an hour are allowed per Apple Account.
 
 ### Free plan limits
 
-Sign-in pages and OAuth registration are open to the internet, so each network gets an hourly budget. A flood from many networks can still use up the free plan's 1,000 daily KV writes. Connected AI clients then stop refreshing until the next day. The iPhone app and secret keys keep working. The paid Workers plan removes that daily limit.
+Sign-in pages and OAuth registration are open to the internet, so each network gets an hourly budget. A flood from many networks can still use up the free plan's 1,000 daily KV writes. Connected AI clients then stop refreshing until the next day. The iPhone app and secret keys keep working. Hosted clients that register from one shared address also share one budget. If one says there were too many tries, wait an hour or use a secret key. The paid Workers plan removes that daily limit.
 
 ### Changing the server keys
 

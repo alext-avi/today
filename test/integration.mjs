@@ -614,8 +614,8 @@ const register = async () =>
   ).status;
 move();
 const flood = [];
-for (let i = 0; i < 8; i++) flood.push(await register());
-assert.deepEqual(flood, [201, 201, 201, 201, 201, 429, 429, 429]);
+for (let i = 0; i < 14; i++) flood.push(await register());
+assert.deepEqual(flood, [...Array(12).fill(201), 429, 429]);
 move();
 assert.equal(await register(), 201, "another network is unaffected");
 console.log("Sign-in rate limit passed");
