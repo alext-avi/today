@@ -10,7 +10,7 @@ test("names, secret keys, sign-out and account deletion", async ({ page }) => {
   await page.getByLabel("First name").fill("Sam");
   await page.getByLabel("Last name").fill("");
   await page.getByText("Save name").click();
-  await expect(page.getByText("This iPhone", { exact: false })).toBeVisible();
+  await expect(page.getByText(/^This iPhone · Signed in/)).toBeVisible();
   await expect(page.getByText("Create key")).toBeVisible();
 
   await page.getByLabel("Key name").fill("Desk script");
@@ -52,4 +52,41 @@ test("a revoked session clears the diary from the screen", async ({ page }) => {
   await page.getByText("Account and connections").click();
   await expect(page.getByText(/signed out/)).toBeVisible();
   await expect(page.getByText("Food diary")).toHaveCount(0);
+});
+test("signing out works without a connection", async ({ page }) => {
+  page.on("dialog", (d) => d.accept());
+  await page.goto("/");
+  await page.getByLabel("Settings", { exact: true }).click();
+  await page.getByText("Account and connections").click();
+  await expect(page.getByRole("radio", { name: "30 days" })).toBeChecked();
+  await page.route("**/v1/sign_out", (r) => r.abort());
+  await page.getByText("Sign out", { exact: true }).click();
+  await expect(page.getByText("Open demo diary")).toBeVisible();
+  await expect(page.getByText("Food diary")).toHaveCount(0);
+});
+test("a confirmed revoke waits for a refresh already running", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Settings", { exact: true }).click();
+  await page.getByText("Account and connections").click();
+  await page.getByLabel("Key name").fill("Lost laptop");
+  await page.getByText("Create key").click();
+  await expect(page.getByTestId("access-Lost laptop")).toBeVisible();
+  let refreshing = false;
+  await page.route("**/v1/today", async (r) => {
+    refreshing = true;
+    await new Promise((done) => setTimeout(done, 1500));
+    await r.continue();
+  });
+  // Start a refresh while the question is on screen, then confirm.
+  await page.evaluate(() => {
+    window.confirm = () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      return true;
+    };
+  });
+  await page.getByText("Revoke Lost laptop").click();
+  await expect(page.getByTestId("access-Lost laptop")).toHaveCount(0);
+  expect(refreshing).toBe(true);
 });

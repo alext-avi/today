@@ -9,6 +9,7 @@ import {
 import { catalog, keys, type Direction, type Nutrient } from "./nutrients";
 import { MealSlots, SlotPicker, SlotReminders } from "./ui/MealSlots";
 import { Diagnostics } from "./ui/Diagnostics";
+import * as Apple from "expo-apple-authentication";
 import { Account } from "./ui/Account";
 import { SignIn } from "./ui/SignIn";
 import React, { useState, useEffect, useRef } from "react";
@@ -50,6 +51,7 @@ import {
   setAlerts,
   day,
   forgetDevice,
+  restore,
   Session,
   SignedOut,
   native,
@@ -187,7 +189,10 @@ function Dashboard() {
     return () => clearInterval(timer);
   }, []);
   const current = data && data.day === day(data.zone) ? data : null;
-  async function run(fn: () => Promise<void>) {
+  // Background refreshes skip while something is running. A choice someone just
+  // confirmed waits its turn instead, so it is never silently dropped.
+  async function run(fn: () => Promise<void>, wait = false) {
+    while (wait && lock.current) await new Promise((r) => setTimeout(r, 100));
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
@@ -195,7 +200,7 @@ function Dashboard() {
     try {
       await fn();
     } catch (e) {
-      if (e instanceof SignedOut) await leave();
+      if (e instanceof SignedOut) await leave().catch(() => {});
       setError(errorText(e));
     } finally {
       setBusy(false);
@@ -217,12 +222,18 @@ function Dashboard() {
     setNotice("");
     setEvents([]);
     setPanel(null);
-    await forgetDevice().catch(() => {});
+    await forgetDevice();
   }
   function enter(session: Session) {
     return run(async () => {
-      await forgetDevice();
-      await secret.save(session);
+      try {
+        await forgetDevice();
+        await secret.save(session);
+      } catch (e) {
+        // Don't leave a session behind that this phone can't use.
+        await api(session.token, "sign_out", {}).catch(() => {});
+        throw e;
+      }
       setKey(session.token);
       await refresh(session.token);
     });
@@ -282,15 +293,34 @@ function Dashboard() {
     }
     void flush(k);
   }
-  useEffect(() => {
-    void run(async () => {
-      const [session, c, r, w] = await Promise.all([
-        secret.read(),
+  const [locked, setLocked] = useState(false);
+  const start = () =>
+    run(async () => {
+      let session: Session | null;
+      try {
+        session = await restore();
+        setLocked(false);
+      } catch {
+        setLocked(true);
+        throw Error("Unlock your iPhone, then open Today again.");
+      }
+      const [c, r, w] = await Promise.all([
         Storage.getItem("today"),
         Storage.getItem("activity"),
         Storage.getItem("export"),
       ]);
       setReady(true);
+      if (session?.apple && native) {
+        const state = await Apple.getCredentialStateAsync(session.apple).catch(
+          () => null,
+        );
+        if (state === Apple.AppleAuthenticationCredentialState.REVOKED) {
+          await api(session.token, "sign_out", {}).catch(() => {});
+          throw new SignedOut(
+            "Today no longer has access to your Apple Account. Sign in again.",
+          );
+        }
+      }
       const k = session?.token;
       if (k) {
         setKey(k);
@@ -300,7 +330,15 @@ function Dashboard() {
         await refresh(k, "today", undefined, r === "1", w === "1");
       }
     }).finally(() => setReady(true));
-  }, []);
+  useEffect(() => void start(), []);
+  // iOS can start the app in the background while the phone is locked.
+  useEffect(() => {
+    if (!locked) return;
+    const sub = AppState.addEventListener("change", (v) => {
+      if (v === "active") void start();
+    });
+    return () => sub.remove();
+  }, [locked]);
   useEffect(() => {
     if (!key) return;
     const reload = () => {
@@ -520,7 +558,11 @@ function Dashboard() {
             Your calories and nutrients, one day at a time.
           </Text>
           <Text style={s.small}>{endpoint || "No server configured"}</Text>
-          <SignIn busy={busy} enter={enter} />
+          {locked ? (
+            <Button text="Try again" disabled={busy} press={start} />
+          ) : (
+            <SignIn busy={busy} enter={enter} />
+          )}
           {warning}
         </ScrollView>
       </SafeAreaView>
@@ -781,6 +823,7 @@ function Dashboard() {
                 token={key}
                 busy={busy}
                 run={run}
+                error={error}
                 changed={() => refresh(key)}
                 leave={leave}
               />

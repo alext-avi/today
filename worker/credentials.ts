@@ -35,7 +35,7 @@ export function matches(key: unknown, value: unknown) {
   return timingSafeEqual(digest(key), digest(value));
 }
 // Identifies which server key made a value, without a second setting to keep in step.
-const version = (key: string) =>
+export const version = (key: string) =>
   createHash("sha256")
     .update("version:" + key)
     .digest("hex")

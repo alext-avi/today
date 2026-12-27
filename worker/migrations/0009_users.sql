@@ -131,7 +131,8 @@ CREATE TABLE invites (
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
 );
-CREATE TABLE invite_attempts (
+-- Hourly counters: invite tries per Apple Account, and OAuth client registrations.
+CREATE TABLE attempts (
   subject TEXT NOT NULL,
   hour INTEGER NOT NULL,
   count INTEGER NOT NULL,
@@ -160,16 +161,16 @@ CREATE TABLE devices (
 );
 CREATE INDEX user_devices ON devices(user_id);
 CREATE INDEX session_devices ON devices(session_id);
+-- Outlives the device row, so signing out and in again can't repeat a reminder.
 CREATE TABLE deliveries (
   day TEXT NOT NULL,
   user_id TEXT NOT NULL,
   slot TEXT NOT NULL,
-  installation TEXT NOT NULL REFERENCES devices(installation) ON DELETE CASCADE,
+  installation TEXT NOT NULL,
   PRIMARY KEY(day,user_id,slot,installation),
   FOREIGN KEY(user_id,slot) REFERENCES slots(user_id,id) ON DELETE CASCADE
 );
 CREATE INDEX slot_deliveries ON deliveries(user_id,slot);
-CREATE INDEX device_deliveries ON deliveries(installation);
 -- user_id is NULL for sampled failures that happen before anyone is identified.
 CREATE TABLE events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -182,6 +183,7 @@ CREATE TABLE events (
   duration INTEGER NOT NULL
 );
 CREATE INDEX user_events ON events(user_id,seq);
+CREATE INDEX event_age ON events(at);
 CREATE TRIGGER prune_events AFTER INSERT ON events BEGIN
   DELETE FROM events WHERE seq <= NEW.seq-20000;
 END;

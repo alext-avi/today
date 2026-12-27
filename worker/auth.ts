@@ -74,13 +74,16 @@ export async function authorize(
       scope: auth.scope,
       props: { userId, connection, source },
     });
-    // The library replaces this client's earlier grant, so drop its row too.
-    await db
-      .prepare(
-        "DELETE FROM connections WHERE user_id=? AND client_id=? AND id!=?",
-      )
-      .bind(userId, auth.clientId, connection)
-      .run();
+    // The library just replaced a registered client's earlier grant, so drop its
+    // row too. A URL client id is shared by every installation of that client, and
+    // the library keeps their grants, so each keeps its own row.
+    if (!auth.clientId.startsWith("https://"))
+      await db
+        .prepare(
+          "DELETE FROM connections WHERE user_id=? AND client_id=? AND id!=?",
+        )
+        .bind(userId, auth.clientId, connection)
+        .run();
     headers.set("Location", result.redirectTo);
     return new Response(null, { headers, status: 302 });
   }

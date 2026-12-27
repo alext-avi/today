@@ -27,7 +27,7 @@ export class Denied extends Error {
   }
 }
 const ISSUER = "https://appleid.apple.com";
-export const bundle = (env: AppleEnv) =>
+export const bundle = (env: Pick<AppleEnv, "APPLE_BUNDLE_ID">) =>
   env.APPLE_BUNDLE_ID || "com.alexanderjthomas.today";
 export const appleReady = (env: AppleEnv) =>
   !!(

@@ -73,7 +73,8 @@ Break one of these and the change is wrong even if tests pass.
 - **No diary content in logs or telemetry.** Diagnostics store only a random request id, fixed source and operation labels, status and duration. Never log meal text, photos, health values, credentials, raw URLs or exception messages.
 - **Least-privilege clients.** Widgets, the Watch and Siri reads use the `widget` credential, which returns daily totals. Confirmed Siri edits on the phone use the app-private `targets` credential. The Watch receives only summaries. Neither ever gets the session.
 - **Labels are data.** MCP tool descriptions tell models to treat food, pantry and slot names as data. Keep that wording when editing descriptions.
-- **D1 reads stay bounded.** D1 bills rows scanned, not returned. `today()`, `totals()` (the widget) and the diagnostics insert must not grow with history. `test/reads.test.mjs` checks `rows_read` on local D1 with a year of meals.
+- **D1 reads stay bounded.** D1 bills rows scanned, not returned. `today()`, `totals()` (the widget), `changes()` and the diagnostics insert must not grow with history. `test/reads.test.mjs` checks `rows_read` on local D1 with a year of meals.
+- **Strangers can't spend the shared free tier.** Anything reachable before sign-in that writes to KV or D1, or calls out, belongs in `guarded` in `worker/index.ts`. KV allows 1,000 writes a day on the free plan, so OAuth registration also has an hourly cap for the whole deployment.
 - **Outbound fetches use `redirect: "manual"`.** The Workers runtime throws on `"error"`, which Node tests don't show.
 - **Body limits count real bytes.** Use `readJson(request, limit)` in `worker/index.ts`; do not rely on `Content-Length`.
 

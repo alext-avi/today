@@ -116,7 +116,7 @@ jobs:
           # Stop before touching production if sign-in could not work afterwards. Names only.
           present=$(./node_modules/.bin/wrangler secret list -c wrangler.ci.local.json --format json | jq -r '.[].name')
           for name in HASH_KEY ENCRYPTION_KEY OPERATOR_KEY APPLE_TEAM_ID APPLE_KEY_ID APPLE_SERVICES_ID APPLE_PRIVATE_KEY; do
-            grep -qx "$name" <<< "$present" || { echo "::error::Set the $name Worker secret first. See README, Host your own Worker."; exit 1; }
+            grep -qx "$name" <<< "$present" || { echo "::error::Set the $name Worker secret first. Only names are checked, so confirm the values too. See README, Host your own Worker."; exit 1; }
           done
           ./node_modules/.bin/wrangler deploy --dry-run -c wrangler.ci.local.json
           ./node_modules/.bin/wrangler d1 migrations apply DB --remote -c wrangler.ci.local.json

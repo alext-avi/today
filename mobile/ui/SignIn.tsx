@@ -54,7 +54,7 @@ async function withApple(invite: string): Promise<Session | null> {
     zone: zone(),
   });
   await Secure.deleteItemAsync(nameItem);
-  return session;
+  return { ...session, apple: credential.user };
 }
 export function SignIn({
   busy,
@@ -102,6 +102,7 @@ export function SignIn({
             label="Invite code · new accounts only"
             value={invite}
             set={setInvite}
+            capitals="characters"
           />
           {!preview && (
             <Apple.AppleAuthenticationButton

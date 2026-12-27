@@ -1,6 +1,7 @@
 // Writes random local-only secrets to .dev.vars once. Never use them in production.
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 const random = () => randomBytes(32).toString("hex");
 const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
 const pem = privateKey.export({ type: "pkcs8", format: "pem" }).trim();
@@ -26,5 +27,18 @@ try {
   console.log("Created .dev.vars");
 } catch (e) {
   if (e.code !== "EEXIST") throw e;
+  // Names only. Never print a value.
+  const present = parseEnv(
+    readFileSync(new URL("../.dev.vars", import.meta.url), "utf8"),
+  );
+  const missing = Object.keys(vars).filter((name) => !present[name]);
+  if (missing.length) {
+    console.error(
+      ".dev.vars is missing " +
+        missing.join(", ") +
+        ". Add them, or move the file away and run this again.",
+    );
+    process.exit(1);
+  }
   console.log(".dev.vars already exists. Left it unchanged.");
 }

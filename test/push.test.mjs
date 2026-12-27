@@ -154,3 +154,43 @@ test("a phone that changes accounts, or signs out, stops the earlier alerts", as
   assert.equal(received.length, 1);
   assert.ok(d);
 });
+test("signing out and in again does not repeat a reminder", async () => {
+  const { env } = await setup();
+  let sent = 0;
+  const deliver = async () => (sent++, 200);
+  await dispatch(env, at("12:45"), deliver);
+  env.DB.prepare("DELETE FROM credentials").bind().run();
+  await register(env, session(env), destination);
+  await dispatch(env, at("12:47"), deliver);
+  assert.equal(sent, 1);
+});
+test("one person can't crowd out or break another's reminders", async () => {
+  const { env } = await setup();
+  const other = person(env.DB, "America/New_York", at("12:45"), "person-two");
+  await other.apply("save_slot", slot);
+  for (let i = 0; i < 30; i++)
+    await register(env, session(env, "person-two"), {
+      installation: crypto.randomUUID(),
+      token: i.toString(16).padStart(2, "0").repeat(32),
+    });
+  const count = env.DB.prepare(
+    "SELECT count(*) AS n FROM devices WHERE user_id='person-two'",
+  )
+    .bind()
+    .first("n");
+  assert.equal(count, 10);
+  const sent = [];
+  const original = env.DB.prepare;
+  env.DB.prepare = (q) => {
+    const statement = original.call(env.DB, q);
+    if (!q.includes("INSERT OR IGNORE INTO deliveries")) return statement;
+    return {
+      bind: (...args) => {
+        if (args[0] === "person-two") throw Error("broken row");
+        return statement.bind(...args);
+      },
+    };
+  };
+  await dispatch(env, at("12:45"), async (_, d) => (sent.push(d.token), 200));
+  assert.deepEqual(sent, [destination.token]);
+});

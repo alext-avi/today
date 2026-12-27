@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Alert, Share, Text, View } from "react-native";
-import { api, endpoint, preview, savedKeys } from "../diary";
+import { api, endpoint, preview, savedKeys, SignedOut } from "../diary";
 import { useTheme } from "./Theme";
 import { Button, Field, Toggle } from "./Controls";
 type Access = {
@@ -48,12 +48,14 @@ export function Account({
   token,
   busy,
   run,
+  error,
   changed,
   leave,
 }: {
   token: string;
   busy: boolean;
-  run: (work: () => Promise<void>) => Promise<void>;
+  run: (work: () => Promise<void>, wait?: boolean) => Promise<void>;
+  error: string;
   changed: () => Promise<void>;
   leave: () => Promise<void>;
 }) {
@@ -84,8 +86,13 @@ export function Account({
   return (
     <>
       <View style={s.group}>
-        <Field label="First name" value={first} set={setFirst} />
-        <Field label="Last name" value={last} set={setLast} />
+        <Field
+          label="First name"
+          value={first}
+          set={setFirst}
+          capitals="words"
+        />
+        <Field label="Last name" value={last} set={setLast} capitals="words" />
       </View>
       <Button
         text="Save name"
@@ -131,6 +138,8 @@ export function Account({
               : a.write
                 ? " · Can change your diary"
                 : " · Read only"}
+            {(a.kind === "session" ? " · Signed in " : " · Added ") +
+              date(a.createdAt)}
             {" · Last used " + date(a.usedAt)}
             {a.expiresAt
               ? (a.expiresAt < Date.now() ? " · Expired " : " · Expires ") +
@@ -162,7 +171,7 @@ export function Account({
                         await savedKeys.change(a.id);
                         setSaved(await savedKeys.read());
                       }
-                    }),
+                    }, true),
                 )
               }
             />
@@ -212,6 +221,7 @@ export function Account({
             <Button
               text={text}
               muted={days !== value}
+              checked={days === value}
               press={() => setDays(value)}
             />
           </View>
@@ -230,13 +240,28 @@ export function Account({
           })
         }
       />
+      {!!error && <Text style={s.warn}>{error}</Text>}
+      <Text style={s.small}>
+        Signing out clears your diary and any saved keys from this iPhone. The
+        keys keep working until you revoke them.
+      </Text>
       <Button
         muted
         text="Sign out"
         disabled={busy}
         press={() =>
           run(async () => {
-            await post("sign_out", {});
+            try {
+              await post("sign_out", {});
+            } catch (e) {
+              if (e instanceof SignedOut) throw e;
+              return confirm(
+                "Sign out without a connection?",
+                "Today couldn’t be reached. This iPhone will be cleared, but its access stays active until you revoke it from another iPhone or it goes unused for 180 days.",
+                "Sign out",
+                () => void run(leave, true),
+              );
+            }
             await leave();
           })
         }
@@ -254,7 +279,7 @@ export function Account({
               void run(async () => {
                 await post("delete_account", { confirm: "delete my account" });
                 await leave();
-              }),
+              }, true),
           )
         }
       />

@@ -8,7 +8,7 @@ The app and remote MCP server share one Cloudflare D1 database. One deployment s
 
 Use Node 22.18+ and npm. Install dependencies with `npm ci`. Run `node scripts/local-vars.mjs` once to create `.dev.vars` with random local secrets. Keep that file private. Run `npx wrangler d1 migrations apply DB --local` and `npm run dev`. Use http://localhost:8787 as the origin.
 
-Run `npm run check && npm test` for the Worker tests. With the local server running use `node --env-file=.dev.vars test/integration.mjs` for a local sign-in, OAuth and MCP test. It runs a stand-in for Apple on port 8790, creates two synthetic people, checks that neither can reach the other's diary, and deletes both. The Worker honors `APPLE_TEST_ORIGIN` only when its own ORIGIN is http://localhost:8787. To keep your local diary untouched, pass the same `--persist-to` directory to both the migrations command and `wrangler dev`.
+Run `npm run check && npm test` for the Worker tests. With the local server running use `node --env-file=.dev.vars test/integration.mjs` for a local sign-in, OAuth and MCP test. It runs a stand-in for Apple on port 8790, creates two synthetic people, checks that neither can reach the other's diary, and deletes both. The Worker honors `APPLE_TEST_ORIGIN` only when its own ORIGIN is http://localhost:8787. The iPhone app can't sign in to this local Worker, which trusts the stand-in instead of Apple. Use `npm run simulator` to try the app. To keep your local diary untouched, pass the same `--persist-to` directory to both the migrations command and `wrangler dev`.
 
 ## Host your own Worker
 
@@ -19,7 +19,7 @@ Run `npm run check && npm test` for the Worker tests. With the local server runn
    - Enable the Sign in with Apple capability on the app's App ID.
    - Create a Services ID linked to that App ID. Add your Worker's domain, and `https://YOUR-HOST/apple/callback` as the return URL. The MCP approval page uses it.
    - Create a Sign in with Apple private key and download it once.
-5. Store each secret with `npx wrangler secret put NAME -c wrangler.local.json`. Never put them in `vars`, the app or Git.
+5. Store each secret with `npx wrangler secret put NAME -c wrangler.local.json`. For a key file, redirect it instead of pasting, because the prompt keeps only the first line: `npx wrangler secret put APPLE_PRIVATE_KEY -c wrangler.local.json < AuthKey_XXXX.p8`. Never put them in `vars`, the app or Git.
 
    | Secret | Value |
    | --- | --- |
@@ -28,13 +28,13 @@ Run `npm run check && npm test` for the Worker tests. With the local server runn
    | `OPERATOR_KEY` | A third random value. Issues invites and reads diagnostics. It can't open a diary. |
    | `APPLE_TEAM_ID`, `APPLE_KEY_ID` | From your Apple developer account. |
    | `APPLE_SERVICES_ID` | The Services ID from step 4. |
-   | `APPLE_PRIVATE_KEY` | The contents of the downloaded key file. |
+   | `APPLE_PRIVATE_KEY` | The downloaded key file, redirected as above. |
 
    If you change the app's bundle identifier, also set `APPLE_BUNDLE_ID`.
-6. Check that /health says `"ready": true` and that anonymous /v1/today and /mcp requests return 401.
+6. Check that /health says `"ready": true` (`false` means a secret above is missing or under 32 characters) and that anonymous /v1/today and /mcp requests return 401.
 7. Create a private `.env.operator` with `OPERATOR_KEY` and `TODAY_URL` in KEY=value form, and `chmod 600` it. Run `npm run invite` for a code, then sign in on your iPhone with it.
 
-If you ran an earlier version, delete its `OWNER_KEY`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` secrets, `OWNER_GITHUB_ID` and `ZONE` from vars, your GitHub OAuth app and any `.env.owner` file. Nothing reads them. Connections approved by that version stop working, so connect each client again.
+If you ran an earlier version, delete its `OWNER_KEY`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` secrets, `OWNER_GITHUB_ID` and `ZONE` from vars, your GitHub OAuth app and any `.env.owner` file. Nothing reads them. Connections approved by that version stop working, so connect each client again. If you deploy by hand, copy `ratelimits` and `CHAT_ENABLED` from wrangler.jsonc into `wrangler.local.json`. Without them there are no request limits. Move an old `.dev.vars` away and run `node scripts/local-vars.mjs` again.
 
 ### Invites
 
@@ -51,7 +51,7 @@ Ten tries an hour are allowed per Apple Account.
 
 ### Changing the server keys
 
-Copy the current `HASH_KEY` to `HASH_KEY_PREVIOUS` and set a new `HASH_KEY`. Each session and key moves to the new one the next time it's used. Remove the previous key once everything you care about has been used, at most 180 days for phones. Anything unused by then must sign in again. Unredeemed invite codes stop working when the previous key is removed. `ENCRYPTION_KEY` and `ENCRYPTION_KEY_PREVIOUS` work the same way, but Apple tokens move only when the person signs in again.
+Copy the current `HASH_KEY` to `HASH_KEY_PREVIOUS` and set a new `HASH_KEY`. Each session and key moves to the new one the next time it's used. Remove the previous key once everything you care about has been used, at most 180 days for phones. Anything unused by then must sign in again. Unredeemed invite codes stop working when the previous key is removed. `ENCRYPTION_KEY` and `ENCRYPTION_KEY_PREVIOUS` work the same way, but the hourly cleanup moves the Apple tokens, up to 200 an hour. Wait a day before removing the previous key. If it goes too soon, deleting an account can't revoke the app's access at Apple.
 
 ## Connect a client
 
@@ -111,7 +111,7 @@ For simulator testing, install the iOS and watchOS runtimes in Xcode. Pair an Ap
 
 ## iOS
 
-On a Mac with a configured Xcode, CocoaPods and Node, run `cd mobile && npm ci`. Set EXPO_PUBLIC_SERVER in mobile/.env.local to your Worker origin. This public URL is bundled into the app. Change the bundle and App Group identifiers consistently when using your own team: app.json, the three expo-target.config.js files under mobile/targets, the `group` constant in mobile/targets/widget/_shared/Pace.swift, mobile/.maestro/diary.yaml, scripts/test-ios.sh and the generated.entitlements file in each target folder.
+On a Mac with a configured Xcode, CocoaPods and Node, run `cd mobile && npm ci`. Set EXPO_PUBLIC_SERVER in mobile/.env.local to your Worker origin. This public URL is bundled into the app. Change the bundle and App Group identifiers consistently when using your own team: the Worker's `APPLE_BUNDLE_ID`, app.json, the three expo-target.config.js files under mobile/targets, the `group` constant in mobile/targets/widget/_shared/Pace.swift, mobile/.maestro/diary.yaml, scripts/test-ios.sh and the generated.entitlements file in each target folder.
 
 Run `npx expo prebuild --clean -p ios` from mobile. This regenerates the ignored ios directory. Keep custom native code in modules and targets. Open ios/Today.xcworkspace, select your signing team for Today, TodayWidget, TodayWatch and TodayComplications and run on your iPhone. Use a Release build for standalone use away from Metro. Expo Go lacks these native extensions.
 
@@ -121,11 +121,11 @@ In-app chat is off. It uses a separate, billable OpenAI API key, and the operato
 
 ## Privacy and sync
 
-Food, times, goals, saved meals and revisions are private to each person's account. Whoever operates the deployment can read its database. It holds each person's Apple user id, time zone and, if shared, name, but never an email address. Sessions, widget credentials, secret keys and invite codes are stored only as keyed hashes, and Apple refresh tokens are encrypted. Removed meals are retained as tombstones for sync. Sign out revokes this phone's session and its widget and Siri credentials, and clears local data. Your diary and Apple Health records stay. A phone or widget unused for 180 days must sign in again.
+Food, times, goals, saved meals and revisions are private to each person's account. Whoever operates the deployment can read its database. It holds each person's Apple user id, time zone and, if shared, name, but never an email address. Sessions, widget credentials, secret keys and invite codes are stored only as keyed hashes, and Apple refresh tokens are encrypted. Removed meals are retained as tombstones for sync. Sign out revokes this phone's session and its widget and Siri credentials, and clears local data, including secret keys saved in its Keychain. Those keys keep working until you revoke them. Without a connection you can still clear the phone, then revoke its session from another one. Sign out before you give a phone away. Deleting the app alone leaves the session active until you revoke it. Your diary and Apple Health records stay. A phone or widget unused for 180 days must sign in again.
 
 Delete account removes your diary, goals, keys, connections and diagnostics from the database and revokes the app's access at Apple. If Apple is unreachable, that step retries hourly for up to 30 days. Samples already in Apple Health stay there. Remove them in the Health app.
 
-Changing time zone under Account and connections moves the current day's meals to the day they fall on in the new zone. Earlier days don't change.
+Changing time zone under Account and connections moves the current day's meals to the day they fall on in the new zone. Finished days don't change, even if you switch back.
 
 Revoke a lost phone, app or key from another signed-in iPhone. Do not publish deployment config, credentials, health records or screenshots of personal data.
 

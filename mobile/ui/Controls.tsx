@@ -6,16 +6,21 @@ export function Button({
   press,
   muted = false,
   disabled = false,
+  checked,
 }: {
   text: string;
   press: () => void;
   muted?: boolean;
   disabled?: boolean;
+  // Set for one of a group of choices.
+  checked?: boolean;
 }) {
   const { s, ink, soft, dim } = useTheme();
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={checked === undefined ? "button" : "radio"}
+      accessibilityState={{ disabled, checked }}
+      aria-checked={checked}
       disabled={disabled}
       onPress={press}
       style={({ pressed }) => [
@@ -44,12 +49,15 @@ export function Field({
   set,
   numeric,
   secure,
+  capitals,
 }: {
   label: string;
   value: string;
   set: (x: string) => void;
   numeric?: boolean;
   secure?: boolean;
+  // For names and codes: fixed capitals and no autocorrect.
+  capitals?: "words" | "characters";
 }) {
   const { s } = useTheme();
   return (
@@ -63,8 +71,8 @@ export function Field({
         onChangeText={set}
         keyboardType={numeric ? "decimal-pad" : "default"}
         secureTextEntry={secure}
-        autoCapitalize={secure ? "none" : "sentences"}
-        autoCorrect={!secure}
+        autoCapitalize={capitals ?? (secure ? "none" : "sentences")}
+        autoCorrect={!secure && !capitals}
       />
     </View>
   );

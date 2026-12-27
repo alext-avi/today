@@ -149,7 +149,20 @@ export function day(zone: string) {
 // Only a simulator build or the web preview can point at the loopback demo server.
 export const demo = preview || /^http:\/\/127\.0\.0\.1:\d+$/.test(endpoint);
 // Issued together by the server at sign-in, and revoked together at sign-out.
-export type Session = { token: string; widget: string; targets: string };
+export type Session = {
+  token: string;
+  widget: string;
+  targets: string;
+  // Apple's id for this person, to notice if they withdraw access.
+  apple?: string;
+};
+function parsed<T>(raw: string | null): T | null {
+  try {
+    return JSON.parse(raw ?? "null");
+  } catch {
+    return null;
+  }
+}
 const locked = { keychainAccessible: Secure.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 let previewSession: Session | null = {
   token: "demo",
@@ -159,12 +172,9 @@ let previewSession: Session | null = {
 export const secret = {
   async read(): Promise<Session | null> {
     if (preview) return previewSession;
-    try {
-      const s = JSON.parse((await Secure.getItemAsync("today-session")) ?? "");
-      return s?.token && s.widget && s.targets ? s : null;
-    } catch {
-      return null;
-    }
+    // Throws while the phone is locked, which must not look like being signed out.
+    const s = parsed<Session>(await Secure.getItemAsync("today-session"));
+    return s?.token && s.widget && s.targets ? s : null;
   },
   async save(session: Session) {
     if (preview) previewSession = session;
@@ -178,18 +188,16 @@ export const secret = {
   async clear() {
     previewSession = null;
     if (!preview)
-      for (const item of ["today-session", "today-mcp-keys"])
+      // today-key held the owner key before accounts existed.
+      for (const item of ["today-session", "today-mcp-keys", "today-key"])
         await Secure.deleteItemAsync(item);
   },
 };
 // MCP keys the person chose to keep. The server can't show them again.
 export const savedKeys = {
   async read(): Promise<Record<string, string>> {
-    try {
-      return JSON.parse((await Secure.getItemAsync("today-mcp-keys")) ?? "{}");
-    } catch {
-      return {};
-    }
+    if (preview) return {};
+    return parsed(await Secure.getItemAsync("today-mcp-keys")) ?? {};
   },
   async change(id: string, key?: string) {
     const all = await savedKeys.read();
@@ -212,7 +220,8 @@ export async function api<T = Today>(
   const controller = new AbortController();
   const timeout = setTimeout(
     () => controller.abort(),
-    route === "chat" ? 45000 : 12000,
+    // Sign-in waits for Apple twice on the server.
+    route === "chat" ? 45000 : route === "session" ? 30000 : 12000,
   );
   let connected = false;
   try {
@@ -243,6 +252,8 @@ export async function api<T = Today>(
   } catch (e) {
     if (!connected && route !== "diagnostics")
       failure("app", "network", controller.signal.aborted ? 408 : 503);
+    if (!connected && controller.signal.aborted)
+      throw Error("That took too long. Check your connection and try again.");
     throw e;
   } finally {
     clearTimeout(timeout);
@@ -458,20 +469,37 @@ export async function cache(d: Today) {
 }
 // Clears everything about the current person from this phone. The Health cursor
 // goes too: the next person has a different change feed.
+// Every step runs even if another fails. Throws only if the session or the saved
+// diary is still here. A widget failure shows on the next refresh.
 export async function forgetDevice() {
-  await secret.clear();
   pending.clear();
   registered = undefined;
-  await Storage.multiRemove([
-    "today",
-    "activity",
-    "export",
-    "cursor",
-    installationKey,
+  const [session, diary] = await Promise.allSettled([
+    secret.clear(),
+    Storage.multiRemove([
+      "today",
+      "activity",
+      "export",
+      "cursor",
+      installationKey,
+    ]),
+    native?.enableSlotAlerts(false),
+    native?.acknowledge(Date.now()),
+    native?.snapshot("", "", "", ""),
   ]);
-  await native?.enableSlotAlerts(false).catch(() => {});
-  await native?.acknowledge(Date.now()).catch(() => {});
-  await native?.snapshot("", "", "", "");
+  if (session.status === "rejected" || diary.status === "rejected")
+    throw Error(
+      "Couldn’t clear the last diary from this iPhone. Restart the app and try again.",
+    );
+}
+// iOS keeps Keychain items after an app is deleted. On the first launch of a new
+// install, clear them so the phone's next owner doesn't open someone's diary.
+export async function restore(): Promise<Session | null> {
+  const session = await secret.read();
+  if (preview || (await Storage.getItem("installed"))) return session;
+  await forgetDevice();
+  await Storage.setItem("installed", "1");
+  return null;
 }
 export async function sync(key: string) {
   const bridge = native;

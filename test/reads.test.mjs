@@ -97,3 +97,30 @@ test("the widget reads only today's meals and goals", async () => {
   // Six meals and one goals row, with room for index lookups but not a second day.
   assert.ok(rows < 12, "read " + rows);
 });
+test("a caught-up Health sync does not reread old meals", async () => {
+  const last = (
+    await db
+      .prepare("SELECT max(seq) AS n FROM entry_changes WHERE user_id='one'")
+      .all()
+  ).results[0].n;
+  const caughtUp = await reads((d) => diary(d, "one", zone, now).changes(last));
+  assert.equal(caughtUp.result.length, 0);
+  assert.ok(caughtUp.rows < 10, "read " + caughtUp.rows);
+  const behind = await reads((d) =>
+    diary(d, "one", zone, now).changes(last - 5),
+  );
+  assert.equal(behind.result.length > 0, true);
+  assert.ok(behind.rows < 50, "read " + behind.rows);
+});
+test("hourly event cleanup reads nothing when nothing expired", async () => {
+  const { rows } = await reads((d) => diagnostics(d).prune(Date.now()));
+  assert.ok(rows < 5, "read " + rows);
+});
+test("a search for an unknown reference is bounded", async () => {
+  await db.prepare("UPDATE events SET user_id='one'").run();
+  const { result, rows } = await reads((d) =>
+    diagnostics(d).recent("one", "deadbeef"),
+  );
+  assert.equal(result.length, 0);
+  assert.ok(rows < 5000, "read " + rows);
+});

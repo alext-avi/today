@@ -705,7 +705,7 @@ export function diary(
         await sql(
           // Each event references current values. Paginate by the last change per meal
           // so intermediate revisions don't export the same sample repeatedly.
-          "WITH latest AS (SELECT entry,MAX(seq) AS seq FROM entry_changes WHERE user_id=?1 AND seq>?2 GROUP BY entry ORDER BY seq LIMIT 100) SELECT latest.seq," +
+          "WITH latest AS (SELECT entry,MAX(seq) AS seq FROM entry_changes INDEXED BY change_feed WHERE user_id=?1 AND seq>?2 GROUP BY entry ORDER BY seq LIMIT 100) SELECT latest.seq," +
             fields +
             ",deleted FROM latest JOIN entries ON entries.user_id=?1 AND latest.entry=entries.id ORDER BY latest.seq",
           user,

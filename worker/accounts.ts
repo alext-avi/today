@@ -15,6 +15,7 @@ import {
   encrypt,
   hash,
   mint,
+  version,
   type Principal,
   type VaultEnv,
 } from "./credentials.ts";
@@ -84,6 +85,15 @@ export const saveAppleToken = (
   env.DB.prepare(
     "INSERT INTO apple_tokens(user_id,client_id,token) VALUES(?,?,?) ON CONFLICT(user_id,client_id) DO UPDATE SET token=excluded.token",
   ).bind(userId, client, encrypt(env, token, client));
+// Counts this try and returns how many there have been this hour.
+export async function attempts(db: D1Database, subject: string, now: number) {
+  return (await db
+    .prepare(
+      "INSERT INTO attempts(subject,hour,count) VALUES(?,?,1) ON CONFLICT(subject,hour) DO UPDATE SET count=count+1 RETURNING count",
+    )
+    .bind(subject, Math.floor(now / HOUR))
+    .first<number>("count"))!;
+}
 // Codes are read aloud and retyped, so ignore case, spaces and dashes.
 const normalize = (code: string) =>
   code.toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -99,12 +109,7 @@ async function usableInvite(
       403,
       "invite_required",
     );
-  const attempts = await env.DB.prepare(
-    "INSERT INTO invite_attempts(subject,hour,count) VALUES(?,?,1) ON CONFLICT(subject,hour) DO UPDATE SET count=count+1 RETURNING count",
-  )
-    .bind(hash(env, "attempt", sub).hash, Math.floor(now / HOUR))
-    .first<number>("count");
-  if (attempts! > 10)
+  if ((await attempts(env.DB, hash(env, "attempt", sub).hash, now)) > 10)
     throw new Denied("Too many tries. Wait an hour.", 429, "slow_down");
   const id = await env.DB.prepare(
     "SELECT id FROM invites WHERE hash IN (?,?) AND uses_left>0 AND expires_at>?",
@@ -322,9 +327,12 @@ export function account(env: AccountEnv, who: Principal) {
   };
 }
 export async function flushRevocations(env: AccountEnv, now = Date.now()) {
-  await env.DB.prepare("DELETE FROM apple_revocations WHERE created_at<?")
+  const expired = await env.DB.prepare(
+    "DELETE FROM apple_revocations WHERE created_at<?",
+  )
     .bind(now - 30 * DAY)
     .run();
+  if (expired.meta.changes) console.warn("Apple revocation abandoned");
   const { results } = await env.DB.prepare(
     "SELECT id,client_id,token FROM apple_revocations ORDER BY tried_at,id LIMIT 10",
   )
@@ -338,7 +346,9 @@ export async function flushRevocations(env: AccountEnv, now = Date.now()) {
         row.client_id,
         decrypt(env, row.token, row.client_id),
       );
-    } catch {}
+    } catch {
+      console.warn("Apple revocation token unreadable or Apple unreachable");
+    }
     await env.DB.prepare(
       done
         ? "DELETE FROM apple_revocations WHERE id=?1 AND ?2=?2"
@@ -348,11 +358,37 @@ export async function flushRevocations(env: AccountEnv, now = Date.now()) {
       .run();
   }
 }
+// After ENCRYPTION_KEY changes, moves stored Apple tokens to the new key so the
+// previous one can be removed. Nobody has to sign in again.
+export async function reseal(env: AccountEnv) {
+  if (!env.ENCRYPTION_KEY_PREVIOUS) return;
+  for (const table of ["apple_tokens", "apple_revocations"]) {
+    const { results } = await env.DB.prepare(
+      `SELECT rowid AS id,client_id,token FROM ${table} WHERE token NOT LIKE ? LIMIT 200`,
+    )
+      .bind(version(env.ENCRYPTION_KEY) + ".%")
+      .all<{ id: number; client_id: string; token: string }>();
+    const moves = [];
+    for (const row of results)
+      try {
+        const text = decrypt(env, row.token, row.client_id);
+        moves.push(
+          env.DB.prepare(
+            // A sign-in may have replaced it meanwhile.
+            `UPDATE ${table} SET token=? WHERE rowid=? AND token=?`,
+          ).bind(encrypt(env, text, row.client_id), row.id, row.token),
+        );
+      } catch {
+        console.warn("Apple token needs an encryption key that is gone");
+      }
+    if (moves.length) await env.DB.batch(moves);
+  }
+}
 export async function cleanUp(env: AccountEnv, now: number) {
   const run = (q: string, ...args: unknown[]) =>
     env.DB.prepare(q).bind(...args);
   await env.DB.batch([
-    run("DELETE FROM invite_attempts WHERE hour<?", Math.floor(now / HOUR)),
+    run("DELETE FROM attempts WHERE hour<?", Math.floor(now / HOUR)),
     run(
       "DELETE FROM invites WHERE expires_at<? OR uses_left=0",
       now - 30 * DAY,
@@ -370,6 +406,7 @@ export async function cleanUp(env: AccountEnv, now: number) {
       new Date(now - 2 * DAY).toISOString().slice(0, 10),
     ),
   ]);
+  await reseal(env);
   await flushRevocations(env, now);
 }
 export function invites(env: AccountEnv) {
@@ -403,7 +440,12 @@ export function invites(env: AccountEnv) {
     },
     async revoke(raw: unknown) {
       const { id } = accessInput.parse(raw);
-      await db.prepare("DELETE FROM invites WHERE id=?").bind(id).run();
+      const gone = await db
+        .prepare("DELETE FROM invites WHERE id=?")
+        .bind(id)
+        .run();
+      if (!gone.meta.changes)
+        throw new Denied("No invite has that id.", 404, "not_found");
     },
   };
 }

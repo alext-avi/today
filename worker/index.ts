@@ -1,6 +1,7 @@
 import { type PushEnv, configured, dispatch, register } from "./push.ts";
 import {
   OAuthAuthorizationServer,
+  OAuthError,
   OAuthResourceServer,
 } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "agents/mcp/server";
@@ -8,6 +9,7 @@ import { z } from "zod";
 import { authorize, canWrite } from "./auth.ts";
 import {
   account,
+  attempts,
   cleanUp,
   flushRevocations,
   invites,
@@ -45,10 +47,26 @@ const ready = (env: Env) =>
   strong(env.OPERATOR_KEY) &&
   appleReady(env);
 // Paths that cost a write or a call to Apple before anyone is identified.
-const guarded = (path: string) =>
-  ["/v1/session", "/authorize", "/apple/callback", "/oauth/register"].includes(
-    path,
-  ) || path.startsWith("/operator/");
+const guarded = [
+  "/v1/session",
+  "/authorize",
+  "/apple/callback",
+  "/oauth/register",
+  "/oauth/token",
+];
+// One home or phone usually holds a whole IPv6 /64, so count that as one address.
+export function network(ip: string | null) {
+  if (!ip?.includes(":")) return ip ?? "unknown";
+  const [head, tail] = ip.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const gap =
+    tail === undefined ? 0 : Math.max(0, 8 - left.length - right.length);
+  return [...left, ...Array(gap).fill("0"), ...right]
+    .slice(0, 4)
+    .map((part) => part.replace(/^0+(?=.)/, "").toLowerCase())
+    .join(":");
+}
 // Enforce limits on the bytes received, not a client-supplied Content-Length.
 async function readJson(request: Request, limit: number): Promise<unknown> {
   if (Number(request.headers.get("content-length")) > limit)
@@ -146,6 +164,16 @@ function authorizationServer(env: Env) {
     clientRegistrationEndpoint: "/oauth/register",
     clientRegistrationTTL: 86400,
     clientIdMetadataDocumentEnabled: true,
+    // The default keeps a copy of any document a stranger names, one KV write each.
+    clientIdMetadataDocumentFallback: false,
+    // Ends the grant itself once its approval is gone, including grants from the
+    // single-owner version, so clients reconnect instead of refreshing forever.
+    tokenExchangeCallback: async ({ props }) => {
+      if (!(await connected(env, props)))
+        throw new OAuthError("invalid_grant", {
+          description: "Access was revoked. Reconnect.",
+        });
+    },
   });
 }
 // Returns the person's time zone when the approval still stands.
@@ -203,18 +231,21 @@ const routes = {
       return json({ error: "Invalid origin" }, 403);
     // Everything a principal can reach is bound to their user id here.
     const enter = async (who: { userId: string; zone: string }) => {
+      // Refused requests stay unidentified, so they are sampled, not stored one by one.
+      await limit(env.USER_LIMIT, who.userId);
       trace.authenticated = true;
       trace.user = who.userId;
-      await limit(env.USER_LIMIT, who.userId);
       return diary(env.DB, who.userId, who.zone);
     };
     try {
-      if (guarded(path))
+      const operator = path.startsWith("/operator/");
+      if (operator || guarded.includes(path))
         await limit(
           env.IP_LIMIT,
-          (request.headers.get("cf-connecting-ip") ?? "unknown") + path,
+          network(request.headers.get("cf-connecting-ip")) +
+            (operator ? "/operator" : path),
         );
-      if (path.startsWith("/operator/")) {
+      if (operator) {
         // Issues invites and reads telemetry. It has no route to anyone's diary.
         if (!matches(env.OPERATOR_KEY, bearer(request)))
           return json({ error: "Check your operator key." }, 401);
@@ -457,6 +488,13 @@ const routes = {
         });
         return await api.fetch(request, env, ctx);
       }
+      // Registration is open to anyone and each one is a KV write. The free plan
+      // allows 1,000 a day in all, so leave most of them for connected clients.
+      if (
+        path === "/oauth/register" &&
+        (await attempts(env.DB, "register", Date.now())) > 20
+      )
+        throw new TooMany();
       if (path.startsWith("/.well-known/") || path.startsWith("/oauth/"))
         return await oauth.fetch(request, env, ctx);
       return json({ error: "Not found" }, 404);
@@ -469,7 +507,16 @@ const routes = {
         return json({ error: e.message, code: e.code }, e.status);
       if (e instanceof Conflict) return json({ error: e.message }, 409);
       if (e instanceof z.ZodError || e instanceof SyntaxError)
-        return json({ error: "Check the fields and portion amounts." }, 400);
+        return json(
+          {
+            error: ["/v1/session", "/v1/profile", "/v1/create_key"].includes(
+              path,
+            )
+              ? "Check what you entered. Names can be up to 60 characters."
+              : "Check the fields and portion amounts.",
+          },
+          400,
+        );
       return json(
         { error: "Service unavailable. Refresh before retrying." },
         503,

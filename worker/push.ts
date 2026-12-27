@@ -1,9 +1,10 @@
 import { importPKCS8, SignJWT } from "jose";
 import { z } from "zod";
+import { bundle, type AppleEnv } from "./apple.ts";
 import { localDay } from "./diary.ts";
 import { reminderTime } from "./slots.ts";
 
-export type PushEnv = {
+export type PushEnv = Pick<AppleEnv, "APPLE_BUNDLE_ID"> & {
   DB: D1Database;
   APNS_KEY_ID?: string;
   APNS_TEAM_ID?: string;
@@ -42,6 +43,12 @@ export async function register(
     return true;
   }
   if (!configured(env)) return false;
+  // Keep a person's ten newest phones, so nobody can fill the shared reminder run.
+  await env.DB.prepare(
+    "DELETE FROM devices WHERE user_id=?1 AND installation!=?2 AND rowid NOT IN (SELECT rowid FROM devices WHERE user_id=?1 AND installation!=?2 ORDER BY rowid DESC LIMIT 9)",
+  )
+    .bind(who.userId, installation)
+    .run();
   // Tokens can move on reinstall or to another account. Keep one destination per
   // installation and token, tied to the session so signing out stops alerts.
   await env.DB.prepare(
@@ -89,7 +96,7 @@ async function send(env: PushEnv, { token, name, slot, day }: Delivery) {
     signal: AbortSignal.timeout(8000),
     headers: {
       authorization: "bearer " + (await bearer(env)),
-      "apns-topic": "com.alexanderjthomas.today",
+      "apns-topic": bundle(env),
       "apns-push-type": "alert",
       "apns-expiration": "0",
       "apns-collapse-id": day + "-" + slot,
@@ -112,9 +119,9 @@ export async function dispatch(env: PushEnv, now: Date, deliver = send) {
     const [h, m] = value.split(":").map(Number);
     return h * 60 + m;
   };
-  const slots = await db
+  const { results } = await db
     .prepare(
-      "SELECT s.user_id,s.id,s.name,s.time,s.remind_at,s.revision,u.zone FROM slots s JOIN users u ON u.id=s.user_id WHERE s.remind=1 AND EXISTS(SELECT 1 FROM devices d WHERE d.user_id=s.user_id)",
+      "SELECT s.user_id,s.id,s.name,s.time,s.remind_at,s.revision,u.zone,d.installation,d.token FROM slots s JOIN users u ON u.id=s.user_id JOIN devices d ON d.user_id=s.user_id WHERE s.remind=1",
     )
     .bind()
     .all<{
@@ -125,9 +132,11 @@ export async function dispatch(env: PushEnv, now: Date, deliver = send) {
       remind_at: string | null;
       revision: number;
       zone: string;
+      installation: string;
+      token: string;
     }>();
   const clocks = new Map<string, string>();
-  for (const s of slots.results) {
+  const due = results.flatMap((s) => {
     let clock = clocks.get(s.zone);
     if (!clock) {
       clock = new Intl.DateTimeFormat("en-GB", {
@@ -139,13 +148,30 @@ export async function dispatch(env: PushEnv, now: Date, deliver = send) {
       clocks.set(s.zone, clock);
     }
     const age = minutes(clock) - minutes(reminderTime(s.time, s.remind_at));
-    if (age < 0 || age >= 5) continue;
-    const day = localDay(now, s.zone);
-    const devices = await db
-      .prepare("SELECT installation,token FROM devices WHERE user_id=?")
-      .bind(s.user_id)
-      .all<{ installation: string; token: string }>();
-    for (const { installation, token } of devices.results) {
+    return age < 0 || age >= 5 ? [] : [{ ...s, day: localDay(now, s.zone) }];
+  });
+  if (!due.length) return;
+  // Later minutes of the window skip what the first one already claimed.
+  const claimed = await db
+    .prepare(
+      "SELECT day,user_id,slot,installation FROM deliveries WHERE day IN (SELECT value FROM json_each(?))",
+    )
+    .bind(JSON.stringify([...new Set(due.map((s) => s.day))]))
+    .all<{
+      day: string;
+      user_id: string;
+      slot: string;
+      installation: string;
+    }>();
+  const key = (...parts: string[]) => parts.join("/");
+  const done = new Set(
+    claimed.results.map((c) => key(c.day, c.user_id, c.slot, c.installation)),
+  );
+  for (const s of due) {
+    const { day, installation, token } = s;
+    if (done.has(key(day, s.user_id, s.id, installation))) continue;
+    // One person's failure must not stop everyone after them.
+    try {
       // Recheck attribution and subscription in the same statement as the daily claim.
       const claim = await db
         .prepare(
@@ -174,6 +200,8 @@ export async function dispatch(env: PushEnv, now: Date, deliver = send) {
           .bind(s.user_id, day, s.id, installation)
           .run();
       if (status !== 200) console.warn("Meal reminder delivery failed", status);
+    } catch {
+      console.warn("Meal reminder skipped");
     }
   }
 }

@@ -9,6 +9,7 @@ import {
   cleanUp,
   flushRevocations,
   invites,
+  reseal,
   signIn,
 } from "../worker/accounts.ts";
 import {
@@ -491,4 +492,26 @@ test("no action lets one person read or change another's diary", async () => {
   await assert.rejects(a.apply("save_meal", { ...meal, name: "full" }));
   await b.apply("save_meal", { ...meal, name: "Mine" });
   assert.equal(localDay(new Date(0), "UTC"), "1970-01-01");
+});
+test("changing the encryption key doesn't lose the ability to revoke at Apple", async () => {
+  const env = setup();
+  const ann = await join(env, "ann");
+  const bob = await join(env, "bob");
+  await account(env, bob.who).remove({ confirm: "delete my account" });
+  const next = {
+    ...env,
+    ENCRYPTION_KEY: "m".repeat(40),
+    ENCRYPTION_KEY_PREVIOUS: env.ENCRYPTION_KEY,
+  };
+  await reseal(next);
+  const done = { ...next, ENCRYPTION_KEY_PREVIOUS: undefined };
+  await account(done, ann.who).remove({ confirm: "delete my account" });
+  await flushRevocations(done);
+  assert.equal(count(env, "apple_revocations"), 0);
+});
+test("revoking an unknown invite says so", async () => {
+  await assert.rejects(
+    invites(setup()).revoke({ id: crypto.randomUUID() }),
+    denied("not_found"),
+  );
 });
