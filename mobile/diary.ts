@@ -1,3 +1,4 @@
+import { ResponseError, uploadOutcomes, type Outcome } from "./outcomes";
 import {
   catalog,
   keys,
@@ -78,7 +79,7 @@ export type EventRow = {
   duration: number;
   id: string;
 };
-type Outcome = Pick<EventRow, "source" | "operation" | "at" | "status">;
+
 const pending = new Map<string, Outcome>();
 export function failure(source: string, operation: string, status = 503) {
   pending.set(source + operation, {
@@ -96,8 +97,9 @@ export function flush(key: string) {
     const queued = [...pending.values()];
     const device = (await native?.outcomes()) ?? [];
     const events = [...queued, ...device.filter((e) => e.at <= through)];
-    for (let i = 0; i < events.length; i += 20)
-      await api(key, "diagnostics", { events: events.slice(i, i + 20) });
+    await uploadOutcomes(events, (events) =>
+      api(key, "diagnostics", { events }),
+    );
     if (device.length) await native?.acknowledge(through);
     for (const item of queued)
       if (pending.get(item.source + item.operation) === item)
@@ -110,6 +112,8 @@ export function flush(key: string) {
   return uploading;
 }
 export const native = requireOptionalNativeModule<{
+  voiceEstimates: () => boolean;
+  setVoiceEstimates: (enabled: boolean) => void;
   registerPush: () => Promise<string>;
   unregisterPush: () => Promise<void>;
   slotAlertsEnabled: () => boolean;
@@ -125,6 +129,9 @@ export const native = requireOptionalNativeModule<{
     url: string,
     token: string,
     targetsToken: string,
+    logToken: string,
+    favoriteToken: string,
+    favoritesFingerprint: string,
   ) => Promise<void>;
   exportMeal: (
     sync: string,
@@ -154,6 +161,8 @@ export type Session = {
   token: string;
   widget: string;
   targets: string;
+  log: string;
+  favorite: string;
   // Apple's id for this person, to notice if they withdraw access.
   apple?: string;
 };
@@ -169,13 +178,15 @@ let previewSession: Session | null = {
   token: "demo",
   widget: "demo",
   targets: "demo",
+  log: "demo",
+  favorite: "demo",
 };
 export const secret = {
   async read(): Promise<Session | null> {
     if (preview) return previewSession;
     // Throws while the phone is locked, which must not look like being signed out.
     const s = parsed<Session>(await Secure.getItemAsync("today-session"));
-    return s?.token && s.widget && s.targets ? s : null;
+    return s?.token && s.widget && s.targets && s.log && s.favorite ? s : null;
   },
   async save(session: Session) {
     if (preview) previewSession = session;
@@ -245,7 +256,8 @@ export async function api<T = Today>(
     if (response.status === 401 && data.code === "signed_out")
       throw new SignedOut("You’ve been signed out. Sign in again.");
     if (!response.ok)
-      throw new Error(
+      throw new ResponseError(
+        response.status,
         (data.error || "Refresh to check your diary.") +
           (response.headers.get("X-Today-Request-Id")
             ? " · Ref " +
@@ -470,6 +482,12 @@ export async function cache(d: Today) {
     endpoint,
     session.widget,
     session.targets,
+    session.log,
+    session.favorite,
+    await Crypto.digestStringAsync(
+      Crypto.CryptoDigestAlgorithm.SHA256,
+      JSON.stringify(d.saved.map((f) => f.name)),
+    ),
   );
 }
 // Clears everything about the current person from this phone. The Health cursor
@@ -488,7 +506,7 @@ export async function forgetDevice() {
       "cursor",
       installationKey,
     ]),
-    native?.snapshot("", "", "", ""),
+    native?.snapshot("", "", "", "", "", "", ""),
     native?.enableSlotAlerts(false),
     // The server can't be told when signing out offline, so refuse alerts here.
     native?.unregisterPush(),

@@ -176,16 +176,39 @@ struct ProteinIntent: AppIntent {
     return .result(dialog: "\(answer)")
   }
 }
-@available(iOS 16.0, *)
-struct TodayShortcuts: AppShortcutsProvider {
-  static var appShortcuts: [AppShortcut] {
-    AppShortcut(
-      intent: CheckTargetIntent(),
-      phrases: [
-        "Check my \(\.$nutrient) target in \(.applicationName)",
-        "Check my \(\.$nutrient) in \(.applicationName)",
-      ], shortTitle: "Check target", systemImageName: "chart.bar")
-    #if os(iOS)
+// The metadata extractor skips conditional statements inside the shortcut builder.
+// Keep each platform's complete phrase list visible to the compiler.
+#if os(iOS)
+  @available(iOS 16.0, *)
+  struct TodayShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+      AppShortcut(
+        intent: CheckTargetIntent(),
+        phrases: [
+          "Check my \(\.$nutrient) target in \(.applicationName)",
+          "Check my \(\.$nutrient) in \(.applicationName)",
+        ], shortTitle: "Check target", systemImageName: "chart.bar")
+      AppShortcut(
+        intent: LogMealIntent(),
+        phrases: ["Log a meal in \(.applicationName)", "Log food in \(.applicationName)"],
+        shortTitle: "Log a meal", systemImageName: "fork.knife")
+      AppShortcut(
+        intent: LogFavoriteIntent(),
+        phrases: [
+          "Log \(\.$favorite) in \(.applicationName)", "Log a favorite in \(.applicationName)",
+        ], shortTitle: "Log favorite", systemImageName: "star.fill")
+      AppShortcut(
+        intent: SaveFavoriteIntent(), phrases: ["Save a favorite in \(.applicationName)"],
+        shortTitle: "Save favorite", systemImageName: "star")
+      AppShortcut(
+        intent: ManageFavoriteIntent(),
+        phrases: [
+          "Manage a favorite in \(.applicationName)",
+          "Manage \(\.$favorite) in \(.applicationName)",
+        ], shortTitle: "Manage favorite", systemImageName: "pencil")
+      AppShortcut(
+        intent: ListFavoritesIntent(), phrases: ["List my favorites in \(.applicationName)"],
+        shortTitle: "List favorites", systemImageName: "list.bullet")
       AppShortcut(
         intent: SetTargetIntent(),
         phrases: [
@@ -196,16 +219,38 @@ struct TodayShortcuts: AppShortcutsProvider {
         intent: RemoveTargetIntent(),
         phrases: ["Remove my \(\.$nutrient) target in \(.applicationName)"],
         shortTitle: "Remove target", systemImageName: "minus.circle")
-    #endif
-    AppShortcut(
-      intent: BudgetIntent(),
-      phrases: [
-        "Check my calorie pace in \(.applicationName)", "Check my budget in \(.applicationName)",
-      ], shortTitle: "Calorie pace", systemImageName: "sun.max")
-    AppShortcut(
-      intent: ProteinIntent(),
-      phrases: [
-        "Check my protein pace in \(.applicationName)", "Check my protein in \(.applicationName)",
-      ], shortTitle: "Protein pace", systemImageName: "chart.bar")
+      AppShortcut(
+        intent: BudgetIntent(),
+        phrases: [
+          "Check my calorie pace in \(.applicationName)", "Check my budget in \(.applicationName)",
+        ], shortTitle: "Calorie pace", systemImageName: "sun.max")
+      AppShortcut(
+        intent: ProteinIntent(),
+        phrases: [
+          "Check my protein pace in \(.applicationName)", "Check my protein in \(.applicationName)",
+        ], shortTitle: "Protein pace", systemImageName: "chart.bar")
+    }
   }
-}
+#else
+  @available(iOS 16.0, *)
+  struct TodayShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+      AppShortcut(
+        intent: CheckTargetIntent(),
+        phrases: [
+          "Check my \(\.$nutrient) target in \(.applicationName)",
+          "Check my \(\.$nutrient) in \(.applicationName)",
+        ], shortTitle: "Check target", systemImageName: "chart.bar")
+      AppShortcut(
+        intent: BudgetIntent(),
+        phrases: [
+          "Check my calorie pace in \(.applicationName)", "Check my budget in \(.applicationName)",
+        ], shortTitle: "Calorie pace", systemImageName: "sun.max")
+      AppShortcut(
+        intent: ProteinIntent(),
+        phrases: [
+          "Check my protein pace in \(.applicationName)", "Check my protein in \(.applicationName)",
+        ], shortTitle: "Protein pace", systemImageName: "chart.bar")
+    }
+  }
+#endif

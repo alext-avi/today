@@ -102,6 +102,7 @@ async function send(env: PushEnv, { token, name, slot, day }: Delivery) {
       "content-type": "application/json",
     },
     body: JSON.stringify({
+      todayReminder: { day, slot },
       aps: {
         alert: { title: "Today", body: "You haven’t logged " + name + " yet." },
         sound: "default",

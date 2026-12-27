@@ -264,7 +264,9 @@ test("malformed regulars and pantry items are skipped, not fatal", async () => {
   };
   for (const table of ["regulars", "pantry_items"])
     for (const [name, json] of Object.entries(bad))
-      db.prepare(`INSERT INTO ${table} VALUES('person-one',?,?)`)
+      db.prepare(
+        `INSERT INTO ${table}(user_id,name,food) VALUES('person-one',?,?)`,
+      )
         .bind(name, json)
         .run();
   const result = await d.apply("log_meal", entry);
@@ -288,7 +290,7 @@ test("malformed regulars and pantry items are skipped, not fatal", async () => {
 test("library items saved by a newer Worker still load", async () => {
   const db = database(),
     d = person(db, zone, now);
-  db.prepare("INSERT INTO regulars VALUES('person-one',?,?)")
+  db.prepare("INSERT INTO regulars(user_id,name,food) VALUES('person-one',?,?)")
     .bind("Later", JSON.stringify({ ...food, addedLater: 3 }))
     .run();
   assert.deepEqual((await d.today()).saved, [

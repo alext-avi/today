@@ -455,6 +455,82 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   console.log("Local MCP goal, write, retry, edit and undo passed");
 }
 {
+  const logging = as(ann.log),
+    favorites = as(ann.favorite);
+  const post = async (route, headers, body = {}, status = 200) =>
+    request("/v1/" + route, { ...json(body), headers }, status);
+  for (const denied of [widget, limited, favorites]) {
+    await post("voice_menu", denied, {}, 401);
+    await post("voice_log", denied, {}, 401);
+  }
+  for (const denied of [logging, widget, limited])
+    await post("voice_favorite", denied, {}, 401);
+  for (const headers of [logging, favorites]) {
+    await request("/v1/today", { headers }, 401);
+    await post("remove_saved", headers, {}, 401);
+    await post("set_target", headers, {}, 401);
+  }
+  for (const headers of [logging, favorites])
+    await post("voice_both", headers, {}, 401);
+  const menu = async () => (await post("voice_menu", logging)).json();
+  const { day } = await menu();
+  const name = "Voice sample",
+    food = {
+      description: name,
+      serving: "One",
+      estimated: true,
+      calories: 222,
+      nutrients: { protein: 10 },
+    };
+  await post("voice_favorite", favorites, {
+    action: "create",
+    day,
+    name,
+    food,
+  });
+  const otherMenu = await (await post("voice_menu", as(bob.log))).json();
+  assert.ok(!otherMenu.favorites.some((f) => f.name === name));
+  await post("voice_both", as(ann.favorite + "." + bob.log), {}, 401);
+  const choices = await menu();
+  assert.deepEqual(Object.keys(choices).sort(), ["day", "favorites", "slots"]);
+  const { version } = choices.favorites.find((f) => f.name === name);
+  const id = randomUUID(),
+    saved = { name, version };
+  const before = (
+    await (await request("/v1/widget", { headers: widget })).json()
+  ).calories;
+  for (let i = 0; i < 2; i++) {
+    const result = await (
+      await post("voice_log", logging, { day, id, saved })
+    ).json();
+    assert.equal(result.calories, before + 222);
+    assert.ok(
+      !("entries" in result || "saved" in result || "pantry" in result),
+    );
+  }
+  await post("voice_favorite", favorites, { day, action: "remove", saved });
+  await post("voice_log", logging, { day, id, saved });
+  await post("voice_log", logging, { day, id: randomUUID(), saved }, 409);
+  await post(
+    "voice_log",
+    logging,
+    { day, id: randomUUID(), food, favorite: "bad" },
+    400,
+  );
+  await post("remove_meal", auth, { id, revision: 1 });
+  const together = {
+    Authorization:
+      favorites.Authorization + "." + logging.Authorization.slice(7),
+  };
+  const both = { day, id: randomUUID(), food, action: "both", name };
+  await post("voice_favorite", favorites, both, 400);
+  await post("voice_both", together, both);
+  await post("voice_both", together, both);
+  await post("remove_meal", auth, { id: both.id, revision: 1 });
+  await post("remove_saved", auth, { name });
+  console.log("Siri scope, favorite and replay checks passed");
+}
+{
   // A second person sees none of it, through REST, OAuth or a key.
   const meal = {
     id: "shared-" + randomUUID(),
@@ -529,7 +605,13 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     await request(path, { headers: as(writer.key) }, 401);
   await request("/v1/create_key", json({}, as(writer.key)), 401);
   await request("/operator/invites", { headers: as(writer.key) }, 401);
-  for (const bearer of [bob.token, bob.widget, bob.targets])
+  for (const bearer of [
+    bob.token,
+    bob.widget,
+    bob.targets,
+    bob.log,
+    bob.favorite,
+  ])
     await rpc("tools/list", {}, bearer, 401);
   console.log("Two people, OAuth and keys stay separate and scoped");
 
@@ -569,7 +651,14 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   assert.equal((await ended.json()).error, "invalid_grant");
 
   const second = await session(other);
+  await request(
+    "/v1/voice_both",
+    json({}, as(bob.favorite + "." + second.log)),
+    401,
+  );
   await read("/v1/sign_out", json({}, as(second.token)));
+  await request("/v1/voice_menu", json({}, as(second.log)), 401);
+  await request("/v1/voice_favorite", json({}, as(second.favorite)), 401);
   for (const [path, token] of [
     ["/v1/today", second.token],
     ["/v1/widget", second.widget],

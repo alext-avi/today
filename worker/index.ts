@@ -1,3 +1,4 @@
+import { voice, voiceRoute, voiceRoutes } from "./voice.ts";
 import { type PushEnv, configured, dispatch, register } from "./push.ts";
 import {
   insufficientScope,
@@ -303,6 +304,34 @@ const routes = {
             return { ...data, goals: null };
           return data;
         };
+        const operation = path.slice(4);
+        if (voiceRoute(operation)) {
+          const parts = bearer(request)?.split(".") ?? [];
+          const both = operation === "voice_both";
+          if (parts.length !== (both ? 2 : 1))
+            return json({ error: "Unauthorized" }, 401);
+          const who = await authenticate(env, parts[0]);
+          if (!who || who.kind !== voiceRoutes[operation])
+            return json({ error: "Unauthorized" }, 401);
+          if (both) {
+            const logging = await authenticate(env, parts[1]);
+            if (
+              logging?.kind !== "log" ||
+              logging.userId !== who.userId ||
+              !who.parent ||
+              logging.parent !== who.parent
+            )
+              return json({ error: "Unauthorized" }, 401);
+          }
+          if (request.method !== "POST")
+            return json({ error: "Invalid method" }, 405);
+          return json(
+            await voice(env.DB, await enter(who))(
+              operation,
+              await readJson(request, 8192),
+            ),
+          );
+        }
         const who = await authenticate(env, bearer(request));
         // Each kind of credential reaches only its own routes. MCP keys reach none.
         const allowed =

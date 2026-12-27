@@ -1,3 +1,5 @@
+import { previewBody } from "./preview-body.mjs";
+import { voice, voiceRoute } from "../worker/voice.ts";
 import { join } from "node:path";
 // Loopback only. The persistent simulator and ephemeral tests never use hosted credentials.
 import { createHash } from "node:crypto";
@@ -24,6 +26,8 @@ const tokens = {
   token: "demo",
   widget: hash("widget:demo"),
   targets: hash("targets:demo"),
+  log: hash("voice-log:demo"),
+  favorite: hash("voice-favorite:demo"),
 };
 function person() {
   db.prepare(
@@ -124,6 +128,23 @@ createServer(async (req, res) => {
           return send(401, {});
         return send(200, await service().totals());
       }
+      const op = path.slice(4);
+      if (voiceRoute(op)) {
+        if (
+          req.method !== "POST" ||
+          req.headers.authorization !==
+            "Bearer " +
+              (op === "voice_both"
+                ? tokens.favorite + "." + tokens.log
+                : op === "voice_favorite"
+                  ? tokens.favorite
+                  : tokens.log)
+        )
+          return send(401, {});
+        const data = await previewBody(req, 8192);
+        if (data === null) return send(413, {});
+        return send(200, await voice(db, service())(op, JSON.parse(data)));
+      }
       const siri =
         ["/v1/set_target", "/v1/remove_target"].includes(path) &&
         req.headers.authorization === "Bearer " + tokens.targets;
@@ -151,11 +172,8 @@ createServer(async (req, res) => {
           !Object.hasOwn(accountRoutes, action))
       )
         return send(404, {});
-      let body = "";
-      for await (const chunk of req) {
-        body += chunk;
-        if (body.length > 16384) return send(413, {});
-      }
+      const body = await previewBody(req, 16384);
+      if (body === null) return send(413, {});
       if (action === "diagnostics") {
         await diagnostics(db).receive("demo", JSON.parse(body));
         return send(200, { ok: true });

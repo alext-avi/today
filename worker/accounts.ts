@@ -184,14 +184,21 @@ export async function signIn(env: AccountEnv, raw: unknown, now = Date.now()) {
     { name: "iPhone", write: true },
     now,
   );
-  const child = (kind: "widget" | "targets", name: string, write: boolean) =>
-    mint(env, userId!, kind, { name, write, parent: session.id }, now);
+  const child = (
+    kind: "widget" | "targets" | "log" | "favorite",
+    name: string,
+    write: boolean,
+  ) => mint(env, userId!, kind, { name, write, parent: session.id }, now);
   const widget = child("widget", "Widgets and Watch", false);
+  const log = child("log", "Siri meals", true);
+  const favorite = child("favorite", "Siri favorites", true);
   const targets = child("targets", "Siri targets", true);
   await env.DB.batch([
     session.statement,
     widget.statement,
     targets.statement,
+    log.statement,
+    favorite.statement,
     saveAppleToken(env, userId!, client, apple.refreshToken),
   ]);
   return {
@@ -199,6 +206,8 @@ export async function signIn(env: AccountEnv, raw: unknown, now = Date.now()) {
     token: session.token,
     widget: widget.token,
     targets: targets.token,
+    log: log.token,
+    favorite: favorite.token,
   };
 }
 export function account(env: AccountEnv, who: Principal) {

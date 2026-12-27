@@ -16,8 +16,10 @@ export type VaultEnv = {
   ENCRYPTION_KEY: string;
   ENCRYPTION_KEY_PREVIOUS?: string;
 };
-export type Kind = "session" | "widget" | "targets" | "mcp";
+export type Kind =
+  "session" | "widget" | "targets" | "log" | "favorite" | "mcp";
 export type Principal = {
+  parent?: string;
   id: string;
   kind: Kind;
   userId: string;
@@ -136,17 +138,18 @@ export async function authenticate(
   now = Date.now(),
 ): Promise<Principal | null> {
   const kind = token?.match(
-    /^today_(session|widget|targets|mcp)_[A-Za-z0-9_-]{43}$/,
+    /^today_(session|widget|targets|log|favorite|mcp)_[A-Za-z0-9_-]{43}$/,
   )?.[1] as Kind | undefined;
   if (!token || !kind) return null;
   const [current, previous] = candidates(env, kind, token);
   const row = (
     await env.DB.prepare(
-      "SELECT c.id,c.hash,c.user_id,c.can_write,c.used_at,u.zone FROM credentials c JOIN users u ON u.id=c.user_id WHERE c.hash IN (?,?) AND c.kind=? AND (c.expires_at IS NULL OR c.expires_at>?) AND (c.kind='mcp' OR c.used_at>?)",
+      "SELECT c.id,c.parent,c.hash,c.user_id,c.can_write,c.used_at,u.zone FROM credentials c JOIN users u ON u.id=c.user_id WHERE c.hash IN (?,?) AND c.kind=? AND (c.expires_at IS NULL OR c.expires_at>?) AND (c.kind='mcp' OR c.used_at>?)",
     )
       .bind(current, previous, kind, now, now - IDLE)
       .all<{
         id: string;
+        parent: string | null;
         hash: string;
         user_id: string;
         can_write: number;
@@ -166,6 +169,7 @@ export async function authenticate(
     } catch {} // Bookkeeping. It is retried on the next request.
   return {
     id: row.id,
+    ...(row.parent ? { parent: row.parent } : {}),
     kind,
     userId: row.user_id,
     zone: row.zone,

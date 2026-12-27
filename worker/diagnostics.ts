@@ -23,6 +23,8 @@ const clientEvent = z
       "budget",
       "protein",
       "target",
+      "meal",
+      "favorite",
       "network",
       "authorize",
     ]),
@@ -154,6 +156,10 @@ export function begin(request: Request) {
           "revoke_access",
           "sign_out",
           "delete_account",
+          "voice_menu",
+          "voice_log",
+          "voice_favorite",
+          "voice_both",
         ].includes(name)
         ? name
         : "other"

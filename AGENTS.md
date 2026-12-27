@@ -16,6 +16,7 @@ A calorie and nutrient diary for several people on one deployment. One Cloudflar
 | `worker/auth.ts` | MCP consent page and Apple web sign-in |
 | `worker/diagnostics.ts` | Allowlisted request telemetry (no diary content), client event intake |
 | `worker/chat.ts` | OpenAI meal-draft chat, off unless `CHAT_ENABLED` is `"true"`; returns drafts only, never writes |
+| `worker/voice.ts` | Scoped Siri menu, meal and favorite endpoints. Keep these out of MCP tool registration. |
 | `worker/migrations/` | D1 migrations, applied in filename order by Wrangler and by `test/database.mjs` |
 | `mobile/App.tsx` | The whole Expo dashboard: session, refresh, forms, panels |
 | `mobile/diary.ts` | API client, offline cache validation (`cachedToday`), widget snapshot, Health sync driver |
@@ -72,7 +73,7 @@ Break one of these and the change is wrong even if tests pass.
 - **Meals are never hard-deleted.** Removal sets `deleted=1`. The `entry_changes` table, filled by triggers, feeds HealthKit export; HealthKit samples use sync identifier `today.<user id>.<meal id>.<type>` (the feed's `sync` field, because meal ids repeat across people) with the revision as sync version.
 - **Migrations are additive and backward compatible.** The deploy job applies migrations before publishing the Worker, so the previous Worker must keep working against the new schema. Never edit a migration that has shipped; add a new numbered file. `test/database.mjs` replays every migration for unit tests. The tables from 0001 to 0008 (`meals`, `goals`, `saved` and so on) are unused leftovers of the single-owner version. Don't read or write them.
 - **No diary content in logs or telemetry.** Diagnostics store only a random request id, fixed source and operation labels, status and duration. Never log meal text, photos, health values, credentials, raw URLs or exception messages.
-- **Least-privilege clients.** Widgets, the Watch and Siri reads use the `widget` credential, which returns daily totals. Confirmed Siri edits on the phone use the app-private `targets` credential. The Watch receives only summaries. Neither ever gets the session.
+- **Least-privilege clients.** Widgets, the Watch and Siri reads use the `widget` credential, which returns daily totals. Confirmed Siri edits on the phone use the app-private `targets` credential. Separate app-private logging and favorite credentials are required together to save and log. The Watch receives only summaries. Neither ever gets the session.
 - **Labels are data.** MCP tool descriptions tell models to treat food, pantry and slot names as data. Keep that wording when editing descriptions.
 - **D1 reads stay bounded.** D1 bills rows scanned, not returned. `today()`, `totals()` (the widget), `changes()` and the diagnostics insert must not grow with history. `test/reads.test.mjs` checks `rows_read` on local D1 with a year of meals.
 - **Strangers can't spend the shared free tier.** Anything reachable before sign-in that writes to KV or D1, or calls out, belongs in `guarded` in `worker/index.ts`. KV allows 1,000 writes a day on the free plan, so OAuth registration and consent also have an hourly budget per network. Budget by network, never for the whole deployment, or one stranger can lock everyone out. Refusing must not write.

@@ -78,11 +78,15 @@ WHEN OLD.nutrients != NEW.nutrients OR OLD.calories != NEW.calories OR OLD.delet
   OR OLD.estimated != NEW.estimated
 BEGIN INSERT INTO entry_changes(user_id,entry) VALUES(NEW.user_id,NEW.id); END;
 CREATE TABLE regulars (
+  version TEXT NOT NULL DEFAULT (lower(hex(randomblob(32)))),
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name TEXT NOT NULL COLLATE NOCASE,
   food TEXT NOT NULL,
   PRIMARY KEY(user_id,name)
 );
+CREATE TRIGGER regular_revision AFTER UPDATE OF food,name ON regulars BEGIN
+  UPDATE regulars SET version=lower(hex(randomblob(32))) WHERE user_id=NEW.user_id AND name=NEW.name;
+END;
 CREATE TABLE pantry_items (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name TEXT NOT NULL COLLATE NOCASE,
@@ -101,7 +105,7 @@ CREATE TABLE credentials (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   parent TEXT REFERENCES credentials(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK(kind IN ('session','widget','targets','mcp')),
+  kind TEXT NOT NULL CHECK(kind IN ('session','widget','targets','log','favorite','mcp')),
   hash TEXT NOT NULL UNIQUE,
   key_version TEXT NOT NULL,
   name TEXT NOT NULL,

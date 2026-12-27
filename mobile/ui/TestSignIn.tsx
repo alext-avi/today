@@ -17,8 +17,8 @@ async function session(person: string): Promise<Session> {
   });
   const data = await response.json();
   if (!response.ok) throw Error(data.error ?? stopped);
-  const { token, widget, targets } = data;
-  return { token, widget, targets };
+  const { token, widget, targets, log, favorite } = data;
+  return { token, widget, targets, log, favorite };
 }
 export function TestSignIn({
   disabled,
