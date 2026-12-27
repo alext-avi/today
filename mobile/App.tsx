@@ -1029,6 +1029,11 @@ function Dashboard() {
                 )}
                 <ThemePicker />
                 <Button muted text="Diagnostics" press={inspect} />
+                {process.env.EXPO_PUBLIC_TODAY_BUILD && (
+                  <Text style={s.small}>
+                    Build {process.env.EXPO_PUBLIC_TODAY_BUILD}
+                  </Text>
+                )}
                 {!preview && (
                   <>
                     <Text style={s.section}>Apple Health</Text>
