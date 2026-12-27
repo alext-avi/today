@@ -157,11 +157,13 @@ export async function authenticate(
   if (!row) return null;
   // Hourly precision keeps this to one write an hour, and moves old hashes to the new key.
   if (row.used_at < now - HOUR || row.hash !== current)
-    await env.DB.prepare(
-      "UPDATE credentials SET used_at=?,hash=?,key_version=? WHERE id=?",
-    )
-      .bind(now, current, version(env.HASH_KEY), row.id)
-      .run();
+    try {
+      await env.DB.prepare(
+        "UPDATE credentials SET used_at=?,hash=?,key_version=? WHERE id=?",
+      )
+        .bind(now, current, version(env.HASH_KEY), row.id)
+        .run();
+    } catch {} // Bookkeeping. It is retried on the next request.
   return {
     id: row.id,
     kind,

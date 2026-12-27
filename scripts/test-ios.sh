@@ -44,7 +44,7 @@ if [[ ${1:-} == --preview ]]; then
   fi
   xcrun simctl launch --terminate-running-process "$device" com.alexanderjthomas.today
   open -a Simulator --args -CurrentDeviceUDID "$device"
-  echo "Today Preview is running. Use demo as the key on first launch. Press Ctrl+C to stop the preview server."
+  echo "Today Preview is running. Choose Open demo diary on first launch. Press Ctrl+C to stop the preview server."
   wait "$server"
   exit 0
 fi

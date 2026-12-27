@@ -23,6 +23,8 @@ export async function serveApple(privateKey, port = 8790) {
   return { ...apple, close: () => server.close() };
 }
 export async function fakeApple(privateKey) {
+  // Real key ids are unique, and the Worker caches keys by id.
+  const kid = crypto.randomUUID();
   const signing = await generateKeyPair("RS256");
   const team = privateKey
     ? { publicKey: createPublicKey(privateKey) }
@@ -32,13 +34,11 @@ export async function fakeApple(privateKey) {
     revoked = [];
   let down = false;
   const keys = {
-    keys: [
-      { ...(await exportJWK(signing.publicKey)), kid: "test", alg: "RS256" },
-    ],
+    keys: [{ ...(await exportJWK(signing.publicKey)), kid, alg: "RS256" }],
   };
   const identity = (sub, audience, nonce, options = {}) =>
     new SignJWT(nonce ? { nonce } : {})
-      .setProtectedHeader({ alg: "RS256", kid: "test" })
+      .setProtectedHeader({ alg: "RS256", kid })
       .setIssuer(options.issuer ?? "https://appleid.apple.com")
       .setAudience(audience)
       .setSubject(sub)

@@ -9,7 +9,7 @@ import { z } from "zod";
 import { authorize, canWrite } from "./auth.ts";
 import {
   account,
-  attempts,
+  allowed as within,
   cleanUp,
   flushRevocations,
   invites,
@@ -55,7 +55,8 @@ const guarded = [
   "/oauth/token",
 ];
 // One home or phone usually holds a whole IPv6 /64, so count that as one address.
-export function network(ip: string | null) {
+export function network(address: string | null) {
+  const ip = address?.replace(/^::ffff:(?=[\d.]+$)/i, "");
   if (!ip?.includes(":")) return ip ?? "unknown";
   const [head, tail] = ip.split("::");
   const left = head ? head.split(":") : [];
@@ -187,9 +188,12 @@ async function connected(env: Env, props: Connection) {
       .all<{ used_at: number; zone: string }>()
   ).results[0];
   if (row && row.used_at < Date.now() - 3600000)
-    await env.DB.prepare("UPDATE connections SET used_at=? WHERE id=?")
-      .bind(Date.now(), props.connection)
-      .run();
+    // Only bookkeeping: a full write quota must not stop someone reading.
+    try {
+      await env.DB.prepare("UPDATE connections SET used_at=? WHERE id=?")
+        .bind(Date.now(), props.connection)
+        .run();
+    } catch {}
   return row?.zone ?? null;
 }
 // Ends grants in KV so clients are told to reconnect instead of refreshing forever.
@@ -239,12 +243,19 @@ const routes = {
     };
     try {
       const operator = path.startsWith("/operator/");
+      const from = network(request.headers.get("cf-connecting-ip"));
       if (operator || guarded.includes(path))
-        await limit(
-          env.IP_LIMIT,
-          network(request.headers.get("cf-connecting-ip")) +
-            (operator ? "/operator" : path),
-        );
+        await limit(env.IP_LIMIT, from + (operator ? "/operator" : path));
+      // Open to anyone, and each one is a KV write. The free plan allows 1,000 a day,
+      // so no single network may use more than 600.
+      const budget =
+        path === "/oauth/register" && request.method === "POST"
+          ? 5
+          : path === "/authorize" && ["GET", "POST"].includes(request.method)
+            ? 20
+            : 0;
+      if (budget && !(await within(env, path, from, budget)))
+        return json({ error: "Too many tries. Wait an hour." }, 429);
       if (operator) {
         // Issues invites and reads telemetry. It has no route to anyone's diary.
         if (!matches(env.OPERATOR_KEY, bearer(request)))
@@ -488,13 +499,6 @@ const routes = {
         });
         return await api.fetch(request, env, ctx);
       }
-      // Registration is open to anyone and each one is a KV write. The free plan
-      // allows 1,000 a day in all, so leave most of them for connected clients.
-      if (
-        path === "/oauth/register" &&
-        (await attempts(env.DB, "register", Date.now())) > 20
-      )
-        throw new TooMany();
       if (path.startsWith("/.well-known/") || path.startsWith("/oauth/"))
         return await oauth.fetch(request, env, ctx);
       return json({ error: "Not found" }, 404);

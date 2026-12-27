@@ -131,7 +131,8 @@ CREATE TABLE invites (
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
 );
--- Hourly counters: invite tries per Apple Account, and OAuth client registrations.
+-- Hourly counters by keyed hash: invite tries per Apple Account, and OAuth
+-- registrations and consent pages per network. No address is stored.
 CREATE TABLE attempts (
   subject TEXT NOT NULL,
   hour INTEGER NOT NULL,

@@ -191,6 +191,9 @@ export const secret = {
       // today-key held the owner key before accounts existed.
       for (const item of ["today-session", "today-mcp-keys", "today-key"])
         await Secure.deleteItemAsync(item);
+    // Deleting reports no failure, so look.
+    if (!preview && (await Secure.getItemAsync("today-session")))
+      throw Error("Session not cleared");
   },
 };
 // MCP keys the person chose to keep. The server can't show them again.
@@ -456,7 +459,8 @@ export async function scheduleSlots(d: Today, key: string) {
   await native.syncSlotAlerts(JSON.stringify({ day, zone, slots }));
 }
 export async function cache(d: Today) {
-  const session = await secret.read();
+  // The phone may have locked while the request was in flight. Try next time.
+  const session = await secret.read().catch(() => null);
   if (!session) return;
   const { day, zone, asOf, goals, calories, protein, targets } = d;
   await Storage.setItem("today", JSON.stringify(d));
@@ -469,12 +473,12 @@ export async function cache(d: Today) {
 }
 // Clears everything about the current person from this phone. The Health cursor
 // goes too: the next person has a different change feed.
-// Every step runs even if another fails. Throws only if the session or the saved
-// diary is still here. A widget failure shows on the next refresh.
+// Every step runs even if another fails. Throws if the session or saved diary is
+// still here. Returns whether the widget, Watch and Siri were cleared too.
 export async function forgetDevice() {
   pending.clear();
   registered = undefined;
-  const [session, diary] = await Promise.allSettled([
+  const [session, diary, widget] = await Promise.allSettled([
     secret.clear(),
     Storage.multiRemove([
       "today",
@@ -483,19 +487,22 @@ export async function forgetDevice() {
       "cursor",
       installationKey,
     ]),
+    native?.snapshot("", "", "", ""),
     native?.enableSlotAlerts(false),
     native?.acknowledge(Date.now()),
-    native?.snapshot("", "", "", ""),
   ]);
   if (session.status === "rejected" || diary.status === "rejected")
     throw Error(
       "Couldn’t clear the last diary from this iPhone. Restart the app and try again.",
     );
+  return widget.status === "fulfilled";
 }
 // iOS keeps Keychain items after an app is deleted. On the first launch of a new
 // install, clear them so the phone's next owner doesn't open someone's diary.
 export async function restore(): Promise<Session | null> {
-  const session = await secret.read();
+  const session = await secret.read().catch(() => {
+    throw Error("Unlock your iPhone, then open Today again.");
+  });
   if (preview || (await Storage.getItem("installed"))) return session;
   await forgetDevice();
   await Storage.setItem("installed", "1");

@@ -21,16 +21,17 @@ Run `npm run check && npm test` for the Worker tests. With the local server runn
    - Create a Sign in with Apple private key and download it once.
 5. Store each secret with `npx wrangler secret put NAME -c wrangler.local.json`. For a key file, redirect it instead of pasting, because the prompt keeps only the first line: `npx wrangler secret put APPLE_PRIVATE_KEY -c wrangler.local.json < AuthKey_XXXX.p8`. Never put them in `vars`, the app or Git.
 
-   | Secret | Value |
-   | --- | --- |
-   | `HASH_KEY` | Random, for example `openssl rand -hex 32`. Hashes sessions, keys and invite codes. |
-   | `ENCRYPTION_KEY` | A different random value. Encrypts Apple refresh tokens. Keep a copy in a password manager. |
-   | `OPERATOR_KEY` | A third random value. Issues invites and reads diagnostics. It can't open a diary. |
-   | `APPLE_TEAM_ID`, `APPLE_KEY_ID` | From your Apple developer account. |
-   | `APPLE_SERVICES_ID` | The Services ID from step 4. |
-   | `APPLE_PRIVATE_KEY` | The downloaded key file, redirected as above. |
+   | Secret                          | Value                                                                                       |
+   | ------------------------------- | ------------------------------------------------------------------------------------------- |
+   | `HASH_KEY`                      | Random, for example `openssl rand -hex 32`. Hashes sessions, keys and invite codes.         |
+   | `ENCRYPTION_KEY`                | A different random value. Encrypts Apple refresh tokens. Keep a copy in a password manager. |
+   | `OPERATOR_KEY`                  | A third random value. Issues invites and reads diagnostics. It can't open a diary.          |
+   | `APPLE_TEAM_ID`, `APPLE_KEY_ID` | From your Apple developer account.                                                          |
+   | `APPLE_SERVICES_ID`             | The Services ID from step 4.                                                                |
+   | `APPLE_PRIVATE_KEY`             | The downloaded key file, redirected as above.                                               |
 
    If you change the app's bundle identifier, also set `APPLE_BUNDLE_ID`.
+
 6. Check that /health says `"ready": true` (`false` means a secret above is missing or under 32 characters) and that anonymous /v1/today and /mcp requests return 401.
 7. Create a private `.env.operator` with `OPERATOR_KEY` and `TODAY_URL` in KEY=value form, and `chmod 600` it. Run `npm run invite` for a code, then sign in on your iPhone with it.
 
@@ -40,14 +41,18 @@ If you ran an earlier version, delete its `OWNER_KEY`, `GITHUB_CLIENT_ID` and `G
 
 New accounts need a code. Signing in again doesn't.
 
-| Command | Result |
-| --- | --- |
-| `npm run invite` | One code, one use, valid for 14 days. It is shown once. |
-| `npm run invite -- create --uses 5 --days 30` | A code five people can use. |
-| `npm run invite -- list` | Ids, uses left and expiry. Codes are stored only as hashes. |
-| `npm run invite -- revoke ID` | Ends a code. Existing accounts stay. |
+| Command                                       | Result                                                      |
+| --------------------------------------------- | ----------------------------------------------------------- |
+| `npm run invite`                              | One code, one use, valid for 14 days. It is shown once.     |
+| `npm run invite -- create --uses 5 --days 30` | A code five people can use.                                 |
+| `npm run invite -- list`                      | Ids, uses left and expiry. Codes are stored only as hashes. |
+| `npm run invite -- revoke ID`                 | Ends a code. Existing accounts stay.                        |
 
 Ten tries an hour are allowed per Apple Account.
+
+### Free plan limits
+
+Sign-in pages and OAuth registration are open to the internet, so each network gets an hourly budget. A flood from many networks can still use up the free plan's 1,000 daily KV writes. Connected AI clients then stop refreshing until the next day. The iPhone app and secret keys keep working. The paid Workers plan removes that daily limit.
 
 ### Changing the server keys
 
@@ -143,12 +148,12 @@ The first launch seeds three example meals. Enable Apple Health in Settings to t
 
 Run `npm ci` in the repo root and `npm ci` inside mobile. Run the following commands from mobile.
 
-| Command | Result |
-| --- | --- |
-| `npm run preview` | Starts a React Native Web demo at http://127.0.0.1:4187 with sample meals and an in-memory database. |
-| `npx playwright install chromium` | Installs the test browser once. |
-| `npm run test:ui` | Tests goals, validation, logging, editing, deletion, favorites, lost responses, offline cache and small screens. Saves a dashboard screenshot and failure traces in test-results. |
-| `npm run test:ios` | Builds the iOS app and widget against the local demo, runs Maestro on a new iPhone 16 simulator and deletes only that simulator on exit. |
+| Command                           | Result                                                                                                                                                                            |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run preview`                 | Starts a React Native Web demo at http://127.0.0.1:4187 with sample meals and an in-memory database.                                                                              |
+| `npx playwright install chromium` | Installs the test browser once.                                                                                                                                                   |
+| `npm run test:ui`                 | Tests goals, validation, logging, editing, deletion, favorites, lost responses, offline cache and small screens. Saves a dashboard screenshot and failure traces in test-results. |
+| `npm run test:ios`                | Builds the iOS app and widget against the local demo, runs Maestro on a new iPhone 16 simulator and deletes only that simulator on exit.                                          |
 
 Stop the preview before running either UI suite because they share the same port. When a Maestro step fails, check the screenshot and UI hierarchy saved under mobile/test-results/native before rerunning. The preview always uses fake data. Web tests use the same React Native components, with substitutes for Keychain, native icons and deletion confirmation. Use the iOS build for HealthKit, widget and permission testing.
 

@@ -6,6 +6,7 @@ import { database } from "./database.mjs";
 import { bundleId, fakeApple } from "./apple.mjs";
 import {
   account,
+  allowed,
   cleanUp,
   flushRevocations,
   invites,
@@ -514,4 +515,33 @@ test("revoking an unknown invite says so", async () => {
     invites(setup()).revoke({ id: crypto.randomUUID() }),
     denied("not_found"),
   );
+});
+test("an hourly budget is per subject, and refusing writes nothing", async () => {
+  const env = setup();
+  const tries = [];
+  for (let i = 0; i < 50; i++)
+    tries.push(await allowed(env, "/oauth/register", "192.0.2.1", 5, 0));
+  assert.equal(tries.filter(Boolean).length, 5);
+  assert.equal(
+    env.DB.prepare("SELECT count FROM attempts").bind().first("count"),
+    5,
+  );
+  assert.ok(await allowed(env, "/oauth/register", "192.0.2.2", 5, 0));
+  assert.ok(await allowed(env, "/oauth/register", "192.0.2.1", 5, 3600000));
+  assert.ok(
+    !JSON.stringify(
+      env.DB.prepare("SELECT * FROM attempts").bind().all().results,
+    ).includes("192.0.2"),
+  );
+});
+test("reading still works when the database refuses writes", async () => {
+  const env = setup();
+  const ann = await join(env, "ann");
+  const prepare = env.DB.prepare;
+  env.DB.prepare = (q) => {
+    if (/^(INSERT|UPDATE|DELETE)/.test(q))
+      return { bind: () => ({ run: async () => Promise.reject(Error()) }) };
+    return prepare.call(env.DB, q);
+  };
+  assert.ok(await authenticate(env, ann.token, Date.now() + 2 * 3600000));
 });

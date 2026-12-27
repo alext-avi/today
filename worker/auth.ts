@@ -80,7 +80,7 @@ export async function authorize(
     if (!auth.clientId.startsWith("https://"))
       await db
         .prepare(
-          "DELETE FROM connections WHERE user_id=? AND client_id=? AND id!=?",
+          "DELETE FROM connections WHERE user_id=? AND client_id=? AND rowid<(SELECT rowid FROM connections WHERE id=?)",
         )
         .bind(userId, auth.clientId, connection)
         .run();

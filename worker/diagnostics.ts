@@ -74,7 +74,9 @@ export function diagnostics(db: D1Database) {
             // The inner limit keeps a search that finds nothing from reading everything.
             "SELECT request_id AS id,at,source,operation,status,duration FROM (SELECT * FROM events WHERE " +
               (user === null ? "?1 IS NULL" : "user_id=?1") +
-              " ORDER BY seq DESC LIMIT 2000) WHERE at>=? AND (?=0 OR status>=400 OR status=204) AND request_id LIKE ? ORDER BY seq DESC LIMIT 100",
+              " ORDER BY seq DESC LIMIT " +
+              (user === null ? 20000 : 2000) +
+              ") WHERE at>=? AND (?=0 OR status>=400 OR status=204) AND request_id LIKE ? ORDER BY seq DESC LIMIT 100",
           )
           .bind(user, Date.now() - 604800000, +issues, ref + "%")
           .all()
@@ -161,7 +163,9 @@ export function begin(request: Request) {
           ? "callback"
           : path === "/oauth/token"
             ? "token"
-            : "other";
+            : path === "/oauth/register"
+              ? "register"
+              : "other";
   return {
     source,
     operation,

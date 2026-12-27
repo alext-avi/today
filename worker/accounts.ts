@@ -85,14 +85,21 @@ export const saveAppleToken = (
   env.DB.prepare(
     "INSERT INTO apple_tokens(user_id,client_id,token) VALUES(?,?,?) ON CONFLICT(user_id,client_id) DO UPDATE SET token=excluded.token",
   ).bind(userId, client, encrypt(env, token, client));
-// Counts this try and returns how many there have been this hour.
-export async function attempts(db: D1Database, subject: string, now: number) {
-  return (await db
-    .prepare(
-      "INSERT INTO attempts(subject,hour,count) VALUES(?,?,1) ON CONFLICT(subject,hour) DO UPDATE SET count=count+1 RETURNING count",
-    )
-    .bind(subject, Math.floor(now / HOUR))
-    .first<number>("count"))!;
+// Counts this try and says whether it is within the hourly budget. Past the budget
+// it stops writing, so refusing someone costs nothing.
+export async function allowed(
+  env: AccountEnv,
+  purpose: string,
+  subject: string,
+  max: number,
+  now = Date.now(),
+) {
+  const count = await env.DB.prepare(
+    "INSERT INTO attempts(subject,hour,count) VALUES(?,?,1) ON CONFLICT(subject,hour) DO UPDATE SET count=count+1 WHERE count<? RETURNING count",
+  )
+    .bind(hash(env, purpose, subject).hash, Math.floor(now / HOUR), max)
+    .first<number>("count");
+  return typeof count === "number";
 }
 // Codes are read aloud and retyped, so ignore case, spaces and dashes.
 const normalize = (code: string) =>
@@ -109,7 +116,7 @@ async function usableInvite(
       403,
       "invite_required",
     );
-  if ((await attempts(env.DB, hash(env, "attempt", sub).hash, now)) > 10)
+  if (!(await allowed(env, "attempt", sub, 10, now)))
     throw new Denied("Too many tries. Wait an hour.", 429, "slow_down");
   const id = await env.DB.prepare(
     "SELECT id FROM invites WHERE hash IN (?,?) AND uses_left>0 AND expires_at>?",

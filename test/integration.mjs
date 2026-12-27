@@ -4,6 +4,22 @@ import { serveApple } from "./apple.mjs";
 // Local only: it needs a stand-in for Apple. Create .dev.vars with
 // scripts/local-vars.mjs. Never point this at a deployed Worker.
 const base = "http://localhost:8787";
+// Sign-in budgets are hourly per network. A new documentation address for each
+// run, and each person, keeps reruns against the same database independent.
+let network;
+const move = () =>
+  (network =
+    "2001:db8:" +
+    randomUUID().slice(0, 4) +
+    ":" +
+    randomUUID().slice(0, 4) +
+    "::1");
+move();
+const fetch = (url, options = {}) =>
+  globalThis.fetch(url, {
+    ...options,
+    headers: { ...options.headers, "cf-connecting-ip": network },
+  });
 const { OPERATOR_KEY, APPLE_PRIVATE_KEY } = process.env;
 assert.ok(OPERATOR_KEY?.length >= 32 && APPLE_PRIVATE_KEY);
 const apple = await serveApple(APPLE_PRIVATE_KEY.replaceAll("\\n", "\n"));
@@ -102,6 +118,7 @@ async function connect(
   scope = "diary:read diary:write offline_access",
   client,
 ) {
+  move();
   const { client_id } =
     client ??
     (await read(
@@ -584,5 +601,22 @@ for (let i = 0; i < 40; i++)
   statuses.push((await fetch(base + "/v1/session", json({}))).status);
 assert.equal(statuses[0], 400);
 assert.equal(statuses.at(-1), 429);
+const register = async () =>
+  (
+    await fetch(
+      base + "/oauth/register",
+      json({
+        client_name: "Flood",
+        redirect_uris: [redirect_uri],
+        token_endpoint_auth_method: "none",
+      }),
+    )
+  ).status;
+move();
+const flood = [];
+for (let i = 0; i < 8; i++) flood.push(await register());
+assert.deepEqual(flood, [201, 201, 201, 201, 201, 429, 429, 429]);
+move();
+assert.equal(await register(), 201, "another network is unaffected");
 console.log("Sign-in rate limit passed");
 apple.close();

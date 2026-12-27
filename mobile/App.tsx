@@ -200,8 +200,12 @@ function Dashboard() {
     try {
       await fn();
     } catch (e) {
-      if (e instanceof SignedOut) await leave().catch(() => {});
-      setError(errorText(e));
+      let text = errorText(e);
+      if (e instanceof SignedOut)
+        await leave().catch((left) => {
+          text += " " + errorText(left);
+        });
+      setError(text);
     } finally {
       setBusy(false);
       lock.current = false;
@@ -222,7 +226,10 @@ function Dashboard() {
     setNotice("");
     setEvents([]);
     setPanel(null);
-    await forgetDevice();
+    if (!(await forgetDevice()))
+      throw Error(
+        "Signed out, but the widget and Siri couldn’t be cleared. Remove the Today widget, and revoke this iPhone from another one if you’re giving it away.",
+      );
   }
   function enter(session: Session) {
     return run(async () => {
@@ -293,52 +300,54 @@ function Dashboard() {
     }
     void flush(k);
   }
-  const [locked, setLocked] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  // Asks iOS whether this person withdrew Today's access to their Apple Account.
+  // Unknown, slow and offline answers all count as still allowed.
+  async function withdrawn(session: Session) {
+    if (!session.apple || !native) return false;
+    const state = await Promise.race([
+      Apple.getCredentialStateAsync(session.apple).catch(() => null),
+      new Promise<null>((r) => setTimeout(() => r(null), 2000)),
+    ]);
+    return state === Apple.AppleAuthenticationCredentialState.REVOKED;
+  }
   const start = () =>
     run(async () => {
-      let session: Session | null;
-      try {
-        session = await restore();
-        setLocked(false);
-      } catch {
-        setLocked(true);
-        throw Error("Unlock your iPhone, then open Today again.");
-      }
-      const [c, r, w] = await Promise.all([
-        Storage.getItem("today"),
-        Storage.getItem("activity"),
-        Storage.getItem("export"),
-      ]);
-      setReady(true);
-      if (session?.apple && native) {
-        const state = await Apple.getCredentialStateAsync(session.apple).catch(
-          () => null,
-        );
-        if (state === Apple.AppleAuthenticationCredentialState.REVOKED) {
-          await api(session.token, "sign_out", {}).catch(() => {});
-          throw new SignedOut(
-            "Today no longer has access to your Apple Account. Sign in again.",
-          );
-        }
-      }
+      // Until this succeeds, offer Try again instead of the sign-in form.
+      setBlocked(true);
+      const session = await restore();
+      const [c, r, w] = await Promise.all(
+        ["today", "activity", "export"].map((item) =>
+          Storage.getItem(item).catch(() => null),
+        ),
+      );
+      setBlocked(false);
       const k = session?.token;
       if (k) {
         setKey(k);
         setActivity(r === "1");
         setWrite(w === "1");
         setData(cachedToday(c));
-        await refresh(k, "today", undefined, r === "1", w === "1");
       }
+      setReady(true);
+      if (!session || !k) return;
+      if (await withdrawn(session)) {
+        await api(k, "sign_out", {}).catch(() => {});
+        throw new SignedOut(
+          "Today no longer has access to your Apple Account. Sign in again.",
+        );
+      }
+      await refresh(k, "today", undefined, r === "1", w === "1");
     }).finally(() => setReady(true));
   useEffect(() => void start(), []);
   // iOS can start the app in the background while the phone is locked.
   useEffect(() => {
-    if (!locked) return;
+    if (!blocked) return;
     const sub = AppState.addEventListener("change", (v) => {
       if (v === "active") void start();
     });
     return () => sub.remove();
-  }, [locked]);
+  }, [blocked]);
   useEffect(() => {
     if (!key) return;
     const reload = () => {
@@ -558,7 +567,7 @@ function Dashboard() {
             Your calories and nutrients, one day at a time.
           </Text>
           <Text style={s.small}>{endpoint || "No server configured"}</Text>
-          {locked ? (
+          {blocked ? (
             <Button text="Try again" disabled={busy} press={start} />
           ) : (
             <SignIn busy={busy} enter={enter} />
