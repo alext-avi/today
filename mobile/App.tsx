@@ -120,6 +120,9 @@ function Dashboard() {
     lock = useRef(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
+  const [voiceEstimates, setVoiceEstimates] = useState(
+    () => native?.voiceEstimates?.() ?? false,
+  );
   const [events, setEvents] = useState<EventRow[]>([]);
 
   function inspect() {
@@ -1036,6 +1039,20 @@ function Dashboard() {
                 )}
                 {!preview && (
                   <>
+                    <Text style={s.section}>Siri</Text>
+                    <Toggle
+                      text="Estimate meals on this iPhone"
+                      value={voiceEstimates}
+                      change={(value) => {
+                        native?.setVoiceEstimates(value);
+                        setVoiceEstimates(value);
+                      }}
+                    />
+                    <Text style={s.small}>
+                      Say “Log a meal in Today” or “Manage a favorite in Today.”
+                      When Apple Intelligence is unavailable or off, Siri asks
+                      for calories. Review estimates before saving.
+                    </Text>
                     <Text style={s.section}>Apple Health</Text>
                     <Toggle
                       text="Show active energy"

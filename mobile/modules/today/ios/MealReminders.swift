@@ -28,6 +28,12 @@ enum MealReminders {
     return true
   }
 
+  static func logged(slot:String, day:String) {
+    let id = prefix + slot + "." + day
+    center.removePendingNotificationRequests(withIdentifiers:[id])
+    center.removeDeliveredNotifications(withIdentifiers:[id])
+  }
+
   static func sync(_ json: String) async throws {
     let existing = await center.pendingNotificationRequests().filter { $0.identifier.hasPrefix(prefix) }
     var wanted = [String: UNNotificationRequest]()

@@ -1,10 +1,11 @@
+import { voice, voiceRoute, voiceToken } from "../worker/voice.ts";
 // Loopback only. The persistent simulator and ephemeral tests never use hosted credentials.
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { database } from "../test/database.mjs";
 import { diagnostics } from "../worker/diagnostics.ts";
-import { diary, schemas } from "../worker/diary.ts";
+import { Conflict, diary, schemas } from "../worker/diary.ts";
 const persistent = process.argv.includes("--simulator");
 const port = persistent ? 4189 : 4187;
 const host = "127.0.0.1:" + port;
@@ -76,6 +77,20 @@ createServer(async (req, res) => {
           return send(401, {});
         return send(200, await service().totals());
       }
+      const op = path.slice(4);
+      if (voiceRoute(op)) {
+        if (
+          req.method !== "POST" ||
+          req.headers.authorization !== "Bearer " + voiceToken(op, "demo")
+        )
+          return send(401, {});
+        let data = "";
+        for await (const chunk of req) {
+          data += chunk;
+          if (Buffer.byteLength(data) > 8192) return send(413, {});
+        }
+        return send(200, await voice(db, service())(op, JSON.parse(data)));
+      }
       const siri =
         ["/v1/set_target", "/v1/remove_target"].includes(path) &&
         req.headers.authorization ===
@@ -132,6 +147,8 @@ createServer(async (req, res) => {
     );
     send(200, data, mime[file.split(".").pop()] || "application/octet-stream");
   } catch (e) {
-    send(400, { error: "Check your demo entry." });
+    send(e instanceof Conflict ? 409 : 400, {
+      error: "Check your demo entry.",
+    });
   }
 }).listen(port, "127.0.0.1", () => console.log("Today demo at http://" + host));

@@ -12,6 +12,7 @@ A single-owner calorie and nutrient diary. One Cloudflare Worker serves a privat
 | `worker/mcp.mjs` | Registers every key of `schemas` as an MCP tool with a description and annotations |
 | `worker/auth.mjs`, `worker/credentials.mjs` | Consent page, owner-key check (`matches`), optional GitHub identity check |
 | `worker/diagnostics.ts` | Allowlisted request telemetry (no diary content), client event intake |
+| `worker/voice.ts` | Scoped Siri menu, meal and favorite endpoints. Keep these out of MCP tool registration. |
 | `worker/chat.ts` | Optional OpenAI meal-draft chat; returns drafts only, never writes |
 | `worker/migrations/` | D1 migrations, applied in filename order by Wrangler and by `test/database.mjs` |
 | `mobile/App.tsx` | The whole Expo dashboard: session, refresh, forms, panels |
@@ -63,7 +64,7 @@ Break one of these and the change is wrong even if tests pass.
 - **Meals are never hard-deleted.** Removal sets `deleted=1`. The `changes` table, filled by triggers, feeds HealthKit export; HealthKit samples use sync identifier `today.<meal id>.<type>` with the revision as sync version.
 - **Migrations are additive and backward compatible.** The deploy job applies migrations before publishing the Worker, so the previous Worker must keep working against the new schema. Never edit a migration that has shipped; add a new numbered file. `test/database.mjs` replays every migration for unit tests.
 - **No diary content in logs or telemetry.** Diagnostics store only a random request id, fixed source and operation labels, status and duration. Never log meal text, photos, health values, credentials, raw URLs or exception messages.
-- **Least-privilege clients.** Widgets and Siri reads use the derived credential `sha256("widget:" + OWNER_KEY)`, which reads daily totals from `/v1/widget`. Confirmed Siri edits on the phone use a separate app-private `sha256("targets:" + OWNER_KEY)` scoped to set_target and remove_target. The Watch receives only summaries.
+- **Least-privilege clients.** Widgets and Siri reads use the derived credential `sha256("widget:" + OWNER_KEY)`, which reads daily totals from `/v1/widget`. Confirmed Siri edits on the phone use a separate app-private `sha256("targets:" + OWNER_KEY)` scoped to set_target and remove_target. Siri meal logging and favorite editing use separate app-private credentials. A combined save and log requires both. The Watch receives only summaries.
 - **Labels are data.** MCP tool descriptions tell models to treat food, pantry and slot names as data. Keep that wording when editing descriptions.
 - **D1 reads stay bounded.** D1 bills rows scanned, not returned. `today()`, `totals()` (the widget) and the diagnostics insert must not grow with history. `test/reads.test.mjs` checks `rows_read` on local D1 with a year of meals.
 - **Body limits count real bytes.** Use `readJson(request, limit)` in `worker/index.ts`; do not rely on `Content-Length`.

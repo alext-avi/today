@@ -110,6 +110,8 @@ export function flush(key: string) {
   return uploading;
 }
 export const native = requireOptionalNativeModule<{
+  voiceEstimates: () => boolean;
+  setVoiceEstimates: (enabled: boolean) => void;
   registerPush: () => Promise<string>;
   slotAlertsEnabled: () => boolean;
   enableSlotAlerts: (value: boolean) => Promise<boolean>;
@@ -124,6 +126,9 @@ export const native = requireOptionalNativeModule<{
     url: string,
     token: string,
     targetsToken: string,
+    logToken: string,
+    favoriteToken: string,
+    favoritesFingerprint: string,
   ) => Promise<void>;
   exportMeal: (
     id: string,
@@ -413,6 +418,18 @@ export async function cache(d: Today, key: string) {
       Crypto.CryptoDigestAlgorithm.SHA256,
       "targets:" + key,
     ),
+    await Crypto.digestStringAsync(
+      Crypto.CryptoDigestAlgorithm.SHA256,
+      "voice-log:" + key,
+    ),
+    await Crypto.digestStringAsync(
+      Crypto.CryptoDigestAlgorithm.SHA256,
+      "voice-favorite:" + key,
+    ),
+    await Crypto.digestStringAsync(
+      Crypto.CryptoDigestAlgorithm.SHA256,
+      JSON.stringify(d.saved.map((f) => f.name)),
+    ),
   );
 }
 export async function disconnect() {
@@ -421,7 +438,7 @@ export async function disconnect() {
   await native?.acknowledge(Date.now()).catch(() => {});
   if (!preview) await Secure.deleteItemAsync("today-key");
   await Storage.multiRemove(["today", "activity", "export", "cursor"]);
-  await native?.snapshot("", "", "", "");
+  await native?.snapshot("", "", "", "", "", "", "");
 }
 export async function sync(key: string) {
   const bridge = native;

@@ -363,7 +363,7 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
     );
   const calorieMode = (direction: Direction) =>
     sql("INSERT OR REPLACE INTO calorie_mode VALUES(1,?)", direction);
-  async function apply(action: Action, input: unknown) {
+  async function apply(action: Action, input: unknown, reviewedFood?: string) {
     switch (action) {
       case "get_today":
         schemas.get_today.parse(input);
@@ -546,6 +546,9 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
           sql(
             "INSERT INTO meals (id,day,eaten,description,serving,calories,protein,nutrients,estimated,original,slot_id) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE (? IS NULL OR EXISTS(SELECT 1 FROM meal_slots WHERE id=?)) AND " +
               (favorite ? favoriteGuard : "1") +
+              (reviewedFood !== undefined
+                ? " AND EXISTS(SELECT 1 FROM saved WHERE name=? COLLATE BINARY AND food=?)"
+                : "") +
               " ON CONFLICT(id) DO NOTHING",
             args.id,
             day,
@@ -561,6 +564,9 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
             args.slotId ?? null,
             args.slotId ?? null,
             ...(favorite ? [favorite] : []),
+            ...(reviewedFood !== undefined && "name" in args
+              ? [args.name, reviewedFood]
+              : []),
           ),
           favorite,
           f,
@@ -655,6 +661,7 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
     return today();
   }
   return {
+    day,
     today,
     totals,
     apply,

@@ -23,6 +23,8 @@ const clientEvent = z
       "budget",
       "protein",
       "target",
+      "meal",
+      "favorite",
       "network",
       "authorize",
     ]),
@@ -131,7 +133,17 @@ export function begin(request: Request) {
     ? "transport"
     : path.startsWith("/v1/")
       ? Object.hasOwn(schemas, name) ||
-        ["today", "widget", "chat", "changes", "push"].includes(name)
+        [
+          "today",
+          "widget",
+          "chat",
+          "changes",
+          "push",
+          "voice_menu",
+          "voice_log",
+          "voice_favorite",
+          "voice_both",
+        ].includes(name)
         ? name
         : "other"
       : path === "/authorize"
