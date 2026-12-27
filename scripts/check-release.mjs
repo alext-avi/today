@@ -47,7 +47,9 @@ function found(server) {
 if (process.argv[2]) {
   const code = readFileSync(join(process.argv[2], "main.jsbundle"), "latin1");
   const leaked = markers.filter((m) => code.includes(m));
-  if (leaked.length || !code.includes("Open demo diary"))
+  if (!code.includes("Open demo diary"))
+    throw Error("This isn't a build of the current app.");
+  if (leaked.length)
     throw Error("Rebuild without the bundler cache. Found: " + leaked);
   console.log("This app does not contain the test sign-in");
   process.exit();
