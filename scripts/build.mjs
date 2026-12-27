@@ -1,11 +1,11 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   mkdirSync,
+  renameSync,
   readdirSync,
   readFileSync,
   writeFileSync,
   copyFileSync,
-  cpSync,
   constants,
   existsSync,
 } from "node:fs";
@@ -38,16 +38,28 @@ export function label(date, sequence, pr = "") {
     (pr ? "-PR" + pr : "")
   );
 }
-export function allocate(root, date, pr, run) {
+export function allocate(root, date, pr, run, privateRoot) {
   const day = join(root, date);
   mkdirSync(day, { recursive: true });
+  const privateDay = privateRoot && join(privateRoot, date);
+  if (privateDay) mkdirSync(privateDay, { recursive: true, mode: 0o700 });
+  // Older builds may have lost their reservation when one tree was cleared.
+  const existing = new Set(
+    [day, privateDay]
+      .filter(Boolean)
+      .flatMap((d) => readdirSync(d).map((name) => name.split("-")[0])),
+  );
   // Reserve the sequence atomically, including across parallel local builds.
   for (let i = run ?? 1; ; i++) {
     const id = label(date, i, pr);
-    const reservation = join(day, ".numbers", String(i));
+    if (existing.has(id.split("-")[0])) {
+      if (run) throw Error("Build number already used");
+      continue;
+    }
     mkdirSync(join(day, ".numbers"), { recursive: true });
     try {
-      mkdirSync(reservation);
+      mkdirSync(join(day, ".numbers", String(i)));
+      if (privateDay) mkdirSync(join(privateDay, id), { mode: 0o700 });
     } catch (e) {
       if (e.code === "EEXIST" && !run) continue;
       throw e;
@@ -80,10 +92,11 @@ const escape = (s) =>
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+const numeric = new Intl.Collator("en", { numeric: true });
 export function index(root) {
   mkdirSync(root, { recursive: true });
   const groups = new Map();
-  for (const path of files(root).sort()) {
+  for (const path of files(root).sort(numeric.compare)) {
     const [day, id, ...rest] = relative(root, path).split("/");
     if (!/^\d{4}-\d\d-\d\d$/.test(day) || !rest.length) continue;
     const key = day + " / " + id;
@@ -130,14 +143,22 @@ export function artifactIndex(root) {
     if (!/^\d{4}-\d\d-\d\d$/.test(day)) continue;
     for (const entry of readdirSync(join(root, day), {
       withFileTypes: true,
-    }).reverse()) {
+    }).sort((a, b) => numeric.compare(b.name, a.name))) {
       if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
       const dir = join(root, day, entry.name);
       const url = day + "/" + encodeURIComponent(entry.name) + "/";
       const manifest = join(dir, "build.json");
-      const meta = existsSync(manifest)
-        ? JSON.parse(readFileSync(manifest, "utf8"))
-        : {};
+      let meta = {};
+      if (existsSync(manifest)) {
+        try {
+          const data = JSON.parse(readFileSync(manifest, "utf8"));
+          if (!data || typeof data !== "object" || Array.isArray(data))
+            throw Error();
+          meta = data;
+        } catch {
+          meta = { status: "Unreadable build metadata" };
+        }
+      }
       const links = readdirSync(dir, { withFileTypes: true })
         .filter(
           (f) => !f.name.startsWith(".") && (f.isDirectory() || f.isFile()),
@@ -159,9 +180,9 @@ export function artifactIndex(root) {
           "</h2><p>" +
           escape(
             [
-              meta.mode,
-              meta.status,
-              meta.commit?.slice(0, 8),
+              typeof meta.mode === "string" ? meta.mode : "",
+              typeof meta.status === "string" ? meta.status : "",
+              typeof meta.commit === "string" ? meta.commit.slice(0, 8) : "",
               meta.dirty ? "local changes" : "",
             ]
               .filter(Boolean)
@@ -216,11 +237,12 @@ function main() {
     date,
     env.TODAY_PR,
     env.GITHUB_ACTIONS ? Number(env.GITHUB_RUN_NUMBER) : undefined,
+    join(mobile, "artifacts"),
   );
   const git = (...args) =>
     execFileSync("git", args, { cwd: mobile, encoding: "utf8" }).trim();
   const artifacts = join(mobile, "artifacts", date, id);
-  mkdirSync(artifacts, { recursive: true, mode: 0o700 });
+
   const record = {
     id,
     date,
@@ -233,11 +255,14 @@ function main() {
     attempt: env.GITHUB_RUN_ATTEMPT,
   };
   function manifest(status) {
-    for (const folder of [dir, artifacts])
+    for (const folder of [dir, artifacts]) {
+      const temp = join(folder, ".build.json.tmp");
       writeFileSync(
-        join(folder, "build.json"),
+        temp,
         JSON.stringify({ ...record, status }, null, 2) + "\n",
       );
+      renameSync(temp, join(folder, "build.json"));
+    }
   }
   manifest(mode === "ci" ? "compile" : "started");
   artifactIndex(join(mobile, "artifacts"));
@@ -269,8 +294,6 @@ function main() {
     const source = join(artifacts, mode);
     if (existsSync(source)) collect(dir, source, mode);
   }
-  if (mode === "web" && result.status === 0)
-    cpSync(join(mobile, "dist"), join(artifacts, "dist"), { recursive: true });
   manifest(result.status === 0 ? "passed" : "failed");
   catalog();
   if (result.error) throw result.error;

@@ -57,3 +57,41 @@ test("catalog keeps same-named shots separate and leaves logs out", (t) => {
     /261227.01\/native\//,
   );
 });
+test("catalog sorts three-digit sequences and isolates interrupted metadata", (t) => {
+  const root = scratch(t);
+  for (const n of [99, 100]) {
+    const { dir } = allocate(root, "2026-12-27", undefined, n);
+    writeFileSync(join(dir, "sample.png"), "demo");
+    writeFileSync(
+      join(dir, "build.json"),
+      n === 99 ? "{" : JSON.stringify({ status: "passed" }),
+    );
+  }
+  for (const render of [index, artifactIndex]) {
+    render(root);
+    const html = readFileSync(join(root, "index.html"), "utf8");
+    assert.ok(
+      html.includes("261227.100") &&
+        html.indexOf("261227.100") < html.indexOf("261227.99"),
+    );
+    if (render === artifactIndex) {
+      assert.match(html, /Unreadable build metadata/);
+      assert.match(html, /passed/);
+    }
+  }
+});
+test("private builds retain their sequence after screenshot cleanup", (t) => {
+  const root = scratch(t),
+    gallery = join(root, "gallery"),
+    artifacts = join(root, "artifacts");
+  const date = "2026-12-27";
+  const first = allocate(gallery, date, "21", undefined, artifacts);
+  const file = join(artifacts, date, first.id, "build.json");
+  writeFileSync(file, "original");
+  rmSync(gallery, { recursive: true });
+  assert.equal(
+    allocate(gallery, date, "22", undefined, artifacts).id,
+    "261227.02-PR22",
+  );
+  assert.equal(readFileSync(file, "utf8"), "original");
+});
