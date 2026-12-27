@@ -46,7 +46,7 @@ Node 22.18+ is required (`--experimental-strip-types`, `node:sqlite`). Install w
 Ports are fixed and shared, so run suites that use the same port one at a time:
 
 - 8787: `wrangler dev`. `ORIGIN` in `wrangler.jsonc` is `http://localhost:8787` and any other host gets 421, so the port cannot change.
-- 8790: the integration test's stand-in for Apple. Sign-in paths have per-network limits, so the test sends a new made-up address for each person. The Worker refetches Apple's signing keys at most once a minute, so leave a minute between runs.
+- 8790: the stand-in for Apple, used by the integration test and `npm run test-login`. Sign-in paths have per-network limits, so the test sends a new made-up address for each person. The Worker refetches Apple's signing keys at most once a minute, so leave a minute between runs.
 - 4187: `npm run preview`, `npm run test:ui` and `npm run test:ios` all start the demo server here.
 - 4189: the owner's persistent **Today Preview** simulator server (`npm run simulator`). Leave it and its `today-preview.sqlite` alone.
 
@@ -63,6 +63,7 @@ Break one of these and the change is wrong even if tests pass.
 - **Every row belongs to someone.** `diary(db, userId, zone)` is the only way to a diary, and `enter()` in `worker/index.ts` is the only caller in the Worker. Every statement on a per-person table filters by `user_id`. A new per-person table needs `user_id ... REFERENCES users(id) ON DELETE CASCADE`, so account deletion covers it; `test/accounts.test.mjs` checks both.
 - **Credentials keep to their kind.** `session` reaches `/v1/*`, `widget` only `/v1/widget`, `targets` only set_target and remove_target, `mcp` only `/mcp`. OAuth tokens reach only `/mcp`, and only while their `connections` row exists. `OPERATOR_KEY` reaches only `/operator/*` and never a diary.
 - **D1 holds no usable secret.** Store tokens and codes with `hash()`, and anything that must be read back with `encrypt()`. Never log or return a stored hash.
+- **Test sign-in stays local.** `npm run test-login` stands in for Apple. Don't add a bypass to the Worker: `APPLE_TEST_ORIGIN` in `worker/apple.ts`, honored only at `http://localhost:8787`, is the only seam. `mobile/ui/TestSignIn.tsx` must stay behind the inlined check in `SignIn.tsx`; `npm run test:release` in `mobile` proves it is left out of other builds.
 - **Accounts start on iPhone with an invite.** Users are keyed on Apple's `sub`, never email. The web page signs in existing accounts only.
 - **Nothing that costs money per use is on.** Chat needs `CHAT_ENABLED`, not just a key.
 - **Targets are fixed.** Calories are required. Set daily minimums or maximums through `set_goals` or `set_target`. Only optional targets can be removed. Missing nutrient keys mean unknown. HealthKit active energy is display-only and never changes goals, remaining amounts or pace.

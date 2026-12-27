@@ -20,6 +20,7 @@ import {
   IDLE,
   matches,
 } from "../worker/credentials.ts";
+import { authorizeUrl } from "../worker/apple.ts";
 import { diary, schemas, localDay } from "../worker/diary.ts";
 const apple = await fakeApple();
 globalThis.fetch = (url, options) => apple.handle(url, options);
@@ -544,4 +545,52 @@ test("reading still works when the database refuses writes", async () => {
     return prepare.call(env.DB, q);
   };
   assert.ok(await authenticate(env, ann.token, Date.now() + 2 * 3600000));
+});
+test("only a Worker on localhost:8787 ever trusts a stand-in for Apple", async () => {
+  const usual = globalThis.fetch;
+  const asked = [];
+  // The stand-in answers on its own address. Real Apple has never heard of it.
+  globalThis.fetch = async (url, options) => {
+    const { origin } = new URL(url);
+    asked.push(origin);
+    return origin === "http://127.0.0.1:8790"
+      ? apple.handle(url, options)
+      : Response.json({ keys: [] });
+  };
+  try {
+    for (const ORIGIN of [
+      "https://today.test",
+      "https://localhost:8787",
+      "http://localhost:8787.today.test",
+      "http://localhost:8788",
+      "http://127.0.0.1:8787",
+      "http://localhost:8787/",
+    ]) {
+      const env = {
+        ...setup(),
+        ORIGIN,
+        APPLE_TEST_ORIGIN: "http://127.0.0.1:8790",
+      };
+      const { code } = await invites(env).create({});
+      await assert.rejects(
+        signIn(env, await apple.native("mallory", { invite: code })),
+      );
+      assert.equal(count(env, "users"), 0, ORIGIN);
+      assert.ok(
+        authorizeUrl(env, "s", "n").startsWith("https://appleid.apple.com/"),
+      );
+    }
+    assert.ok(!asked.includes("http://127.0.0.1:8790"));
+    const local = {
+      ...setup(),
+      ORIGIN: "http://localhost:8787",
+      APPLE_TEST_ORIGIN: "http://127.0.0.1:8790",
+    };
+    const { code } = await invites(local).create({});
+    assert.ok(
+      await signIn(local, await apple.native("tess", { invite: code })),
+    );
+  } finally {
+    globalThis.fetch = usual;
+  }
 });

@@ -37,6 +37,7 @@ jobs:
       - run: npm ci && npm ci --prefix mobile
       - run: cd mobile && npx playwright install --with-deps chromium
       - run: cd mobile && npm run check && npm run test:ui
+      - run: cd mobile && npm run test:release
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -115,6 +116,9 @@ jobs:
           origin=$(jq -er '.vars.ORIGIN | select(startswith("https://"))' wrangler.ci.local.json)
           # Stop before touching production if sign-in could not work afterwards. Names only.
           present=$(./node_modules/.bin/wrangler secret list -c wrangler.ci.local.json --format json | jq -r '.[].name')
+          if grep -qx APPLE_TEST_ORIGIN <<< "$present" || jq -e '.vars.APPLE_TEST_ORIGIN' wrangler.ci.local.json > /dev/null; then
+            echo "::error::APPLE_TEST_ORIGIN is for local testing. Remove it from production."; exit 1
+          fi
           for name in HASH_KEY ENCRYPTION_KEY OPERATOR_KEY APPLE_TEAM_ID APPLE_KEY_ID APPLE_SERVICES_ID APPLE_PRIVATE_KEY; do
             grep -qx "$name" <<< "$present" || { echo "::error::Set the $name Worker secret first. Only names are checked, so confirm the values too. See README, Host your own Worker."; exit 1; }
           done

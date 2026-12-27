@@ -9,7 +9,9 @@
     "preview": "expo export -p web && node --experimental-strip-types ../scripts/preview.mjs",
     "test:ui": "expo export -p web && playwright test",
     "test:ios": "bash ../scripts/test-ios.sh",
-    "simulator": "bash ../scripts/test-ios.sh --preview"
+    "simulator": "bash ../scripts/test-ios.sh --preview",
+    "simulator:local": "bash ../scripts/test-ios.sh --local",
+    "test:release": "node ../scripts/check-release.mjs"
   },
   "dependencies": {
     "@bacons/apple-targets": "4.0.7",

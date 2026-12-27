@@ -8,7 +8,8 @@
     "check": "tsc --noEmit",
     "format": "prettier --write 'worker/*.{mjs,ts}' 'test/*.mjs' 'scripts/*.mjs' 'mobile/*.{ts,tsx}' 'mobile/ui/*.{ts,tsx}' 'mobile/e2e/*.ts'",
     "diagnostics": "node scripts/diagnostics.mjs",
-    "invite": "node scripts/invite.mjs"
+    "invite": "node scripts/invite.mjs",
+    "test-login": "node --env-file-if-exists=.dev.vars scripts/test-login.mjs"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.5.0",

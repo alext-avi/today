@@ -6,6 +6,12 @@ import * as Secure from "expo-secure-store";
 import { api, demo, preview, SignedOut, type Session } from "../diary";
 import { useTheme } from "./Theme";
 import { Button, Field } from "./Controls";
+// Written out in full because the bundler replaces the variable. In a build for any
+// other server this is false, and the module is left out: scripts/check-release.mjs.
+const TestSignIn =
+  process.env.EXPO_PUBLIC_SERVER === "http://localhost:8787"
+    ? (require("./TestSignIn") as typeof import("./TestSignIn")).TestSignIn
+    : null;
 const nameItem = "today-apple-name";
 // Apple sends the name only the first time someone authorizes the app. Keep it
 // until the account exists, so a mistyped invite code doesn't lose it.
@@ -96,6 +102,8 @@ export function SignIn({
             void go(() => api<Session>("", "session", { demo: true }))
           }
         />
+      ) : TestSignIn ? (
+        <TestSignIn disabled={working || busy} go={(get) => void go(get)} />
       ) : (
         <>
           <Field

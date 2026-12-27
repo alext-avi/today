@@ -8,7 +8,19 @@ The app and remote MCP server share one Cloudflare D1 database. One deployment s
 
 Use Node 22.18+ and npm. Install dependencies with `npm ci`. Run `node scripts/local-vars.mjs` once to create `.dev.vars` with random local secrets. Keep that file private. Run `npx wrangler d1 migrations apply DB --local` and `npm run dev`. Use http://localhost:8787 as the origin.
 
-Run `npm run check && npm test` for the Worker tests. With the local server running use `node --env-file=.dev.vars test/integration.mjs` for a local sign-in, OAuth and MCP test. It runs a stand-in for Apple on port 8790, creates two synthetic people, checks that neither can reach the other's diary, and deletes both. The Worker honors `APPLE_TEST_ORIGIN` only when its own ORIGIN is http://localhost:8787. The iPhone app can't sign in to this local Worker, which trusts the stand-in instead of Apple. Use `npm run simulator` to try the app. To keep your local diary untouched, pass the same `--persist-to` directory to both the migrations command and `wrangler dev`.
+Run `npm run check && npm test` for the Worker tests. With the local server running use `node --env-file=.dev.vars test/integration.mjs` for a local sign-in, OAuth and MCP test. It runs a stand-in for Apple on port 8790, creates two synthetic people, checks that neither can reach the other's diary, and deletes both. The Worker honors `APPLE_TEST_ORIGIN` only when its own ORIGIN is http://localhost:8787. Use `npm run simulator` to try the app with demo data. To keep your local diary untouched, pass the same `--persist-to` directory to both the migrations command and `wrangler dev`.
+
+### Sign in without an Apple Account
+
+For testing on your computer only. With `npm run dev` running, choose one:
+
+- **App:** in `mobile`, run `npm run simulator:local`. It builds the app for your local Worker, opens it in its own Today Local simulator and starts the test sign-in. Choose Sign in as Test One or Test Two.
+- **MCP client in a browser:** run `npm run test-login`, connect the client to `http://localhost:8787/mcp`, choose Continue with Apple and pick a test person. Sign that person in once with the app or the command below first, because the page only signs in existing accounts.
+- **Scripts:** run `npm run test-login`, then `curl -d '{"person":"test-one"}' http://127.0.0.1:8790/test/session`. It returns a session token for `/v1/*`.
+
+Test people use the real sign-in, invite and session code. `test-login` only plays Apple's part. It uses port 8790, as the integration test does, so stop one before you start the other.
+
+It can't be turned on in production. A Worker accepts the stand-in only when its own `ORIGIN` is `http://localhost:8787`, and it refuses requests for any other host. The deploy job requires an https origin and stops if `APPLE_TEST_ORIGIN` is set. An app built for any other server doesn't contain the test sign-in, which `npm run test:release` in `mobile` checks.
 
 ## Host your own Worker
 
