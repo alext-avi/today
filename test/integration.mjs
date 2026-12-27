@@ -429,6 +429,7 @@ if (local) {
     );
   }
   await post("voice_favorite", favorites, { day, action: "remove", saved });
+  await post("voice_log", logging, { day, id, saved });
   await post("voice_log", logging, { day, id: randomUUID(), saved }, 409);
   await post(
     "voice_log",

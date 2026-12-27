@@ -5,9 +5,13 @@
   internal import TodayNative
 
   struct VoiceClient {
-    let base: String
+    private let connection: VoiceConnection
     private let defaults = UserDefaults(suiteName: group)
     init() throws {
+      connection = try Self.current()
+    }
+    private static func current() throws -> VoiceConnection {
+      let defaults = UserDefaults(suiteName: group)
       guard let endpoint = defaults?.string(forKey: "endpoint"), let url = URL(string: endpoint)
       else { throw MealVoiceError.connect }
       #if targetEnvironment(simulator)
@@ -16,27 +20,31 @@
         let demo = false
       #endif
       guard demo || url.scheme == "https" else { throw MealVoiceError.connect }
-      base = endpoint
-    }
-    private func request(_ command: VoiceRequest?) async throws -> Data {
-      let route = command?.route ?? "voice_menu"
-      let edit = command?.action != nil
       func credential(_ service: String) throws -> String {
         let query: [String: Any] = [
           kSecClass as String: kSecClassGenericPassword,
           kSecAttrService as String: service,
-          kSecAttrAccount as String: base, kSecReturnData as String: true,
+          kSecAttrAccount as String: endpoint, kSecReturnData as String: true,
         ]
         var item: CFTypeRef?
-        guard defaults?.string(forKey: "endpoint") == base,
+        guard defaults?.string(forKey: "endpoint") == endpoint,
           SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
           let key = item as? Data
         else { throw MealVoiceError.connect }
         return String(decoding: key, as: UTF8.self)
       }
-      var key = try credential(edit ? "TodayVoiceFavorites" : "TodayVoiceLog")
-      if route == "voice_both" { key += "." + (try credential("TodayVoiceLog")) }
-      guard let url = URL(string: base + "/v1/" + route) else { throw MealVoiceError.connect }
+      return try VoiceConnection(
+        endpoint: endpoint, logKey: credential("TodayVoiceLog"),
+        favoriteKey: credential("TodayVoiceFavorites"))
+    }
+    private func request(_ command: VoiceRequest?) async throws -> Data {
+      let route = command?.route ?? "voice_menu"
+      let edit = command?.action != nil
+      var key = edit ? connection.favoriteKey : connection.logKey
+      if route == "voice_both" { key += "." + connection.logKey }
+      guard let url = URL(string: connection.endpoint + "/v1/" + route) else {
+        throw MealVoiceError.connect
+      }
       var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 6)
       req.httpMethod = "POST"
       req.httpBody = try command.map { try JSONEncoder().encode($0) } ?? Data("{}".utf8)
@@ -50,9 +58,10 @@
       // Repeat the same encoded request only for replay-safe logs.
       for attempt in 0...1 {
         try Task.checkCancellation()
+        try connection.validate(Self.current())
         do {
           let (bytes, response) = try await URLSession.shared.data(for: req)
-          guard defaults?.string(forKey: "endpoint") == base else { throw MealVoiceError.connect }
+          try connection.validate(Self.current())
           switch (response as? HTTPURLResponse)?.statusCode {
           case 200:
             status = 200
@@ -82,8 +91,10 @@
           ? "Favorite removed. Logged meals are unchanged." : "Favorite saved. No meal was logged."
       }
       guard let summary = try? JSONDecoder().decode(Summary.self, from: data),
+        let receipt = try? JSONDecoder().decode(VoiceReceipt.self, from: data),
         summary.day == cmd.day
       else { throw MealVoiceError.uncertain }
+      try connection.validate(Self.current())
       // Only the decoded totals may cross into the shared widget and Watch store.
       if let json = try? JSONEncoder().encode(summary), summary.valid(Date()),
         SummaryStore().cached().map({ $0.asOf <= summary.asOf }) ?? true
@@ -91,7 +102,7 @@
         defaults?.set(String(decoding: json, as: UTF8.self), forKey: "today")
         WidgetCenter.shared.reloadAllTimelines()
       }
-      VoiceSync.publish(slot: cmd.slotId, day: cmd.day)
+      await VoiceSync.publish(slot: receipt.slot(for: cmd.slotId), day: cmd.day)
       let success = cmd.action == "both" ? "Logged and saved as a favorite." : "Meal logged."
       guard let goal = summary.goals else { return success }
       let left = goal.calories - summary.calories

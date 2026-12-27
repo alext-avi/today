@@ -25,6 +25,17 @@ struct VoiceSmoke {
     try JSONDecoder().decode(VoiceMenu.self, from: await post())
   }
   static func main() async throws {
+    let connection = VoiceConnection(endpoint: "demo", logKey: "one", favoriteKey: "two")
+    try connection.validate(connection)
+    for other in [
+      VoiceConnection(endpoint: "demo", logKey: "new", favoriteKey: "two"),
+      VoiceConnection(endpoint: "demo", logKey: "one", favoriteKey: "new"),
+    ] {
+      do {
+        try connection.validate(other)
+        fatalError("Accepted a changed connection")
+      } catch MealVoiceError.connect {}
+    }
     let day = try await menu().day
     let draft = try VoiceFood(
       description: "Demo oats", serving: "1 bowl", calories: 340, estimated: false,
@@ -42,7 +53,10 @@ struct VoiceSmoke {
     let log = VoiceRequest.log(day: day, slot: lunch.id, favorite: favorite)
     struct Totals: Decodable { let calories: Int }
     for _ in 0..<2 {
-      let result = try JSONDecoder().decode(Totals.self, from: await post(log))
+      let bytes = try await post(log)
+      let receipt = try JSONDecoder().decode(VoiceReceipt.self, from: bytes)
+      precondition(receipt.slot(for: lunch.id) == lunch.id && receipt.slot(for: "other") == nil)
+      let result = try JSONDecoder().decode(Totals.self, from: bytes)
       precondition(result.calories == 340)
     }
     _ = try await post(

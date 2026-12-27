@@ -1,3 +1,4 @@
+import { previewBody } from "./preview-body.mjs";
 import { voice, voiceRoute, voiceToken } from "../worker/voice.ts";
 // Loopback only. The persistent simulator and ephemeral tests never use hosted credentials.
 import { createHash } from "node:crypto";
@@ -84,11 +85,8 @@ createServer(async (req, res) => {
           req.headers.authorization !== "Bearer " + voiceToken(op, "demo")
         )
           return send(401, {});
-        let data = "";
-        for await (const chunk of req) {
-          data += chunk;
-          if (Buffer.byteLength(data) > 8192) return send(413, {});
-        }
+        const data = await previewBody(req, 8192);
+        if (data === null) return send(413, {});
         return send(200, await voice(db, service())(op, JSON.parse(data)));
       }
       const siri =
@@ -113,11 +111,8 @@ createServer(async (req, res) => {
         (action !== "diagnostics" && !Object.hasOwn(schemas, action))
       )
         return send(404, {});
-      let body = "";
-      for await (const chunk of req) {
-        body += chunk;
-        if (body.length > 16384) return send(413, {});
-      }
+      const body = await previewBody(req, 16384);
+      if (body === null) return send(413, {});
       if (action === "diagnostics") {
         await diagnostics(db).receive(JSON.parse(body));
         return send(200, { ok: true });

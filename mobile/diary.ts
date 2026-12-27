@@ -1,3 +1,4 @@
+import { ResponseError, uploadOutcomes, type Outcome } from "./outcomes";
 import {
   catalog,
   keys,
@@ -78,7 +79,7 @@ export type EventRow = {
   duration: number;
   id: string;
 };
-type Outcome = Pick<EventRow, "source" | "operation" | "at" | "status">;
+
 const pending = new Map<string, Outcome>();
 export function failure(source: string, operation: string, status = 503) {
   pending.set(source + operation, {
@@ -96,8 +97,9 @@ export function flush(key: string) {
     const queued = [...pending.values()];
     const device = (await native?.outcomes()) ?? [];
     const events = [...queued, ...device.filter((e) => e.at <= through)];
-    for (let i = 0; i < events.length; i += 20)
-      await api(key, "diagnostics", { events: events.slice(i, i + 20) });
+    await uploadOutcomes(events, (events) =>
+      api(key, "diagnostics", { events }),
+    );
     if (device.length) await native?.acknowledge(through);
     for (const item of queued)
       if (pending.get(item.source + item.operation) === item)
@@ -191,7 +193,8 @@ export async function api<T = Today>(
     const data = await response.json();
     connected = true;
     if (!response.ok)
-      throw new Error(
+      throw new ResponseError(
+        response.status,
         (data.error || "Refresh to check your diary.") +
           (response.headers.get("X-Today-Request-Id")
             ? " · Ref " +

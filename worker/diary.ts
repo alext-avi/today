@@ -363,7 +363,11 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
     );
   const calorieMode = (direction: Direction) =>
     sql("INSERT OR REPLACE INTO calorie_mode VALUES(1,?)", direction);
-  async function apply(action: Action, input: unknown, reviewedFood?: string) {
+  async function apply(
+    action: Action,
+    input: unknown,
+    reviewedVersion?: string,
+  ) {
     switch (action) {
       case "get_today":
         schemas.get_today.parse(input);
@@ -512,14 +516,29 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
       case "log_saved":
       case "log_meal": {
         const args = schemas[action].parse(input);
-        const original = originalRequest(args);
+        const original =
+          reviewedVersion === undefined
+            ? originalRequest(args)
+            : JSON.stringify({ ...args, reviewedVersion });
+        const priorLog = () =>
+          sql(
+            "SELECT original FROM meals WHERE id=? AND day=? AND deleted=0",
+            args.id,
+            day,
+          ).first("original");
+        // A committed log survives changes to its template. Check before reading it.
+        if (reviewedVersion !== undefined && (await priorLog()) === original)
+          break;
         const saved =
           "name" in args
             ? library(
                 (
                   await sql(
-                    "SELECT name,food FROM saved WHERE name=?",
+                    reviewedVersion === undefined
+                      ? "SELECT name,food FROM saved WHERE name=?"
+                      : "SELECT s.name,s.food FROM saved s JOIN saved_versions v ON v.name=s.name WHERE s.name=? COLLATE BINARY AND v.version=?",
                     args.name,
+                    ...(reviewedVersion === undefined ? [] : [reviewedVersion]),
                   ).all<Record<string, unknown>>()
                 ).results,
                 false,
@@ -527,12 +546,7 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
             : null;
         if ("name" in args && !saved) {
           // A lost acknowledgement can outlive the template. Never recreate a removed entry.
-          const prior = await sql(
-            "SELECT original FROM meals WHERE id=? AND day=? AND deleted=0",
-            args.id,
-            day,
-          ).first("original");
-          if (prior === original) break;
+          if ((await priorLog()) === original) break;
           throw new Conflict("Unknown saved meal");
         }
         const f = "name" in args ? saved! : args;
@@ -546,8 +560,8 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
           sql(
             "INSERT INTO meals (id,day,eaten,description,serving,calories,protein,nutrients,estimated,original,slot_id) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE (? IS NULL OR EXISTS(SELECT 1 FROM meal_slots WHERE id=?)) AND " +
               (favorite ? favoriteGuard : "1") +
-              (reviewedFood !== undefined
-                ? " AND EXISTS(SELECT 1 FROM saved WHERE name=? COLLATE BINARY AND food=?)"
+              (reviewedVersion !== undefined
+                ? " AND EXISTS(SELECT 1 FROM saved_versions WHERE name=? COLLATE BINARY AND version=?)"
                 : "") +
               " ON CONFLICT(id) DO NOTHING",
             args.id,
@@ -564,21 +578,14 @@ export function diary(db: D1Database, zone: string, now = new Date()) {
             args.slotId ?? null,
             args.slotId ?? null,
             ...(favorite ? [favorite] : []),
-            ...(reviewedFood !== undefined && "name" in args
-              ? [args.name, reviewedFood]
+            ...(reviewedVersion !== undefined && "name" in args
+              ? [args.name, reviewedVersion]
               : []),
           ),
           favorite,
           f,
         );
-        if (
-          !result.meta.changes &&
-          (await sql(
-            "SELECT original FROM meals WHERE id=? AND day=? AND deleted=0",
-            args.id,
-            day,
-          ).first("original")) !== original
-        )
+        if (!result.meta.changes && (await priorLog()) !== original)
           throw new Conflict(
             favorite
               ? "Check the diary and use a new favorite name with space in Regulars."

@@ -203,8 +203,8 @@ private enum TodayError: Error { case unavailable, invalidDate }
 @objc public protocol VoiceIndex { static func refresh() }
 
 public enum VoiceSync {
-  public static func publish(slot: String?, day: String) {
+  public static func publish(slot: String?, day: String) async {
     WatchLink.shared.publish()
-    if let slot { MealReminders.logged(slot: slot, day: day) }
+    if let slot { await MealReminders.logged(slot: slot, day: day) }
   }
 }

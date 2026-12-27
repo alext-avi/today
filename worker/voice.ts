@@ -47,20 +47,24 @@ const edit = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("remove"), saved: ref, day }),
 ]);
 const both = entry.extend({ action: z.literal("both"), name, food });
-const stale = () => new Conflict("Favorite changed. Review it again.");
+
 export function voice(db: D1Database, store: ReturnType<typeof diary>) {
   const sql = (q: string, ...args: unknown[]) => db.prepare(q).bind(...args);
-  const version = (name: string, raw: string) =>
-    hash(JSON.stringify([name, raw]));
   async function menu() {
-    const [saved, slots] = await db.batch<{ name: string; food: string }>([
-      sql("SELECT name,food FROM saved ORDER BY name LIMIT 100"),
+    const [saved, slots] = await db.batch<{
+      name: string;
+      food: string;
+      version: string;
+    }>([
+      sql(
+        "SELECT s.name,s.food,v.version FROM saved s JOIN saved_versions v ON v.name=s.name ORDER BY s.name LIMIT 100",
+      ),
       sql("SELECT id,name FROM meal_slots ORDER BY time,name LIMIT 12"),
     ]);
     return {
       day: store.day,
       slots: slots.results,
-      favorites: saved.results.flatMap(({ name, food: raw }) => {
+      favorites: saved.results.flatMap(({ name, food: raw, version }) => {
         try {
           const item = schemas.save_meal
             .strip()
@@ -70,7 +74,7 @@ export function voice(db: D1Database, store: ReturnType<typeof diary>) {
           return [
             {
               name,
-              version: version(name, raw),
+              version,
               food: { description, serving, calories, estimated, nutrients },
             },
           ];
@@ -79,14 +83,6 @@ export function voice(db: D1Database, store: ReturnType<typeof diary>) {
         }
       }),
     };
-  }
-  async function original(saved: z.infer<typeof ref>) {
-    const raw = await sql(
-      "SELECT food FROM saved WHERE name=? COLLATE BINARY",
-      saved.name,
-    ).first<string>("food");
-    if (!raw || version(saved.name, raw) !== saved.version) throw stale();
-    return raw;
   }
   async function run(route: Route, input: unknown) {
     if (route === "voice_menu") {
@@ -104,8 +100,11 @@ export function voice(db: D1Database, store: ReturnType<typeof diary>) {
     if ("id" in cmd) {
       const base = { id: cmd.id, slotId: cmd.slotId };
       if ("saved" in cmd) {
-        const raw = await original(cmd.saved);
-        await store.apply("log_saved", { ...base, name: cmd.saved.name }, raw);
+        await store.apply(
+          "log_saved",
+          { ...base, name: cmd.saved.name },
+          cmd.saved.version,
+        );
       } else {
         await store.apply("log_meal", {
           ...base,
@@ -113,9 +112,21 @@ export function voice(db: D1Database, store: ReturnType<typeof diary>) {
           ...("name" in cmd ? { favorite: cmd.name } : {}),
         });
       }
-      return store.totals();
+      // A replay acknowledges the original request even after reattribution.
+      const confirmedSlotId = cmd.slotId
+        ? await sql(
+            "SELECT slot_id FROM meals WHERE id=? AND day=? AND deleted=0 AND slot_id=?",
+            cmd.id,
+            cmd.day,
+            cmd.slotId,
+          ).first<string>("slot_id")
+        : null;
+      return {
+        ...(await store.totals()),
+        confirmedSlotId: confirmedSlotId ?? null,
+      };
     }
-    const raw = "saved" in cmd ? await original(cmd.saved) : null;
+
     const data =
       "food" in cmd
         ? JSON.stringify({ ...cmd.food, nutrients: values(cmd.food) })
@@ -124,9 +135,9 @@ export function voice(db: D1Database, store: ReturnType<typeof diary>) {
     const change =
       cmd.action === "remove"
         ? sql(
-            "DELETE FROM saved WHERE name=? COLLATE BINARY AND food=?",
+            "DELETE FROM saved WHERE name=? COLLATE BINARY AND EXISTS(SELECT 1 FROM saved_versions v WHERE v.name=saved.name AND v.version=?)",
             cmd.saved.name,
-            raw,
+            cmd.saved.version,
           )
         : cmd.action === "create"
           ? sql(
@@ -135,11 +146,11 @@ export function voice(db: D1Database, store: ReturnType<typeof diary>) {
               data,
             )
           : sql(
-              "UPDATE OR IGNORE saved SET name=?,food=? WHERE name=? COLLATE BINARY AND food=?",
+              "UPDATE OR IGNORE saved SET name=?,food=? WHERE name=? COLLATE BINARY AND EXISTS(SELECT 1 FROM saved_versions v WHERE v.name=saved.name AND v.version=?)",
               cmd.name,
               data,
               cmd.saved.name,
-              raw,
+              cmd.saved.version,
             );
     if (!(await change.run()).meta.changes)
       throw new Conflict("Review the favorite, name and available space.");

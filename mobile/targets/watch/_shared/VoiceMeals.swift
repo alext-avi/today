@@ -1,5 +1,21 @@
 import Foundation
 
+// Captured before fetching the menu and retained through confirmation and retry.
+struct VoiceConnection: Equatable {
+  let endpoint, logKey, favoriteKey: String
+
+  func validate(_ current: VoiceConnection) throws {
+    guard self == current else { throw MealVoiceError.connect }
+  }
+}
+
+struct VoiceReceipt: Decodable {
+  let confirmedSlotId: String?
+  func slot(for requested: String?) -> String? {
+    confirmedSlotId == requested ? requested : nil
+  }
+}
+
 enum MealVoiceError: LocalizedError {
   case connect, changed, uncertain, offline, amount, slot, missing
   var errorDescription: String? {

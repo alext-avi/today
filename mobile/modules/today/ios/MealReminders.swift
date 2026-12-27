@@ -28,10 +28,17 @@ enum MealReminders {
     return true
   }
 
-  static func logged(slot:String, day:String) {
+  static func logged(slot: String, day: String) async {
     let id = prefix + slot + "." + day
     center.removePendingNotificationRequests(withIdentifiers:[id])
-    center.removeDeliveredNotifications(withIdentifiers:[id])
+    // APNs assigns its own request identifiers. Match our payload instead.
+    let remote = await center.deliveredNotifications().compactMap { notification -> String? in
+      let request = notification.request
+      guard let reminder = request.content.userInfo["todayReminder"] as? [String: String],
+        reminder["slot"] == slot, reminder["day"] == day else { return nil }
+      return request.identifier
+    }
+    center.removeDeliveredNotifications(withIdentifiers: [id] + remote)
   }
 
   static func sync(_ json: String) async throws {

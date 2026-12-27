@@ -68,7 +68,7 @@ Open Today on iPhone to sync the read-only Watch app. Add Daily target and selec
 
 ### Log with Siri on iPhone
 
-Open the updated Today app once after connecting to refresh its private credentials and favorite names. Unlock the phone when prompted. Siri asks for confirmation before writing.
+Open the updated Today app once after connecting to refresh its private credentials and favorite names. Unlock the phone when prompted. Siri asks for confirmation before writing. If you reconnect with different credentials or someone changes the selected favorite, start the request again. After logging, Today clears the matching reminder only when the server confirms the meal is still in that slot.
 
 - “Siri, log a meal in Today.” Describe the food and portion, for example “two eggs on toast for breakfast.” The optional “for breakfast” ending uses your configured slot name. Omit it to leave the meal unassigned.
 - “Siri, log a favorite in Today.” Choose a regular, or try “Log my smoothie in Today” if the favorite is named “my smoothie.” Wait for the portion and nutrition readback. Say cancel to stop.
