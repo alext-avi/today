@@ -114,6 +114,7 @@ CREATE TABLE credentials (
   used_at INTEGER NOT NULL,
   expires_at INTEGER
 );
+CREATE INDEX child_activity ON credentials(parent,used_at);
 CREATE INDEX user_credentials ON credentials(user_id,kind);
 CREATE INDEX child_credentials ON credentials(parent);
 -- One row per OAuth approval. KV revocation can lag, so every MCP request checks this.

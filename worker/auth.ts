@@ -5,7 +5,12 @@ import {
   type OAuthHelpers,
 } from "@cloudflare/workers-oauth-provider";
 import { randomBytes } from "node:crypto";
-import { findUser, saveAppleToken, type AccountEnv } from "./accounts.ts";
+import {
+  queueRevocation,
+  findUser,
+  saveAppleToken,
+  type AccountEnv,
+} from "./accounts.ts";
 import {
   appleReady,
   authorizeUrl,
@@ -147,13 +152,20 @@ export async function authorize(
       );
       const userId = await findUser(env.DB, sub);
       // Accounts start on iPhone, where the invite code and name are collected.
-      if (!userId)
+      if (!userId) {
+        await queueRevocation(env, client, apple.refreshToken);
         return page(
           "<p>There's no Today account for this Apple Account yet. Create one in the Today app on your iPhone, then connect again from your client.</p>",
           state.headers,
           403,
         );
-      await saveAppleToken(env, userId, client, apple.refreshToken).run();
+      }
+      try {
+        await saveAppleToken(env, userId, client, apple.refreshToken).run();
+      } catch (error) {
+        await queueRevocation(env, client, apple.refreshToken);
+        throw error;
+      }
       return await finish(state.request, state.headers, userId);
     }
     return new Response("Not found", { status: 404 });

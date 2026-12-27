@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { database, person } from "./database.mjs";
-import { dispatch, register } from "../worker/push.ts";
+import { dispatch, register, reminderPayload } from "../worker/push.ts";
 const destination = {
   installation: crypto.randomUUID(),
   token: "aa".repeat(32),
@@ -227,4 +227,17 @@ test("one person can't crowd out or break another's reminders", async () => {
   };
   await dispatch(env, at("12:45"), async (_, d) => (sent.push(d.token), 200));
   assert.deepEqual(sent, [destination.token]);
+});
+
+test("remote alerts never identify a departing account's meal or slot", () => {
+  const payload = reminderPayload("2026-12-27", "private-lunch");
+  assert.equal(payload.aps.alert.body, "Open Today to check your diary.");
+  assert.doesNotMatch(
+    JSON.stringify(payload),
+    /private-lunch|2026-12-27|logged/,
+  );
+  assert.notEqual(
+    payload.todayReminder,
+    reminderPayload("2026-12-28", "private-lunch").todayReminder,
+  );
 });

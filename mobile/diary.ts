@@ -449,9 +449,15 @@ export async function setAlerts(
         "Could not register with Apple. Check notifications and the Push Notifications capability.",
       );
     const id = installation ?? Crypto.randomUUID().toLowerCase();
-    await Storage.setItem(installationKey, id);
-    await native.enableSlotAlerts(false);
-    await api(key, "push", { installation: id, token });
+    try {
+      await Storage.setItem(installationKey, id);
+      await native.enableSlotAlerts(false);
+      await api(key, "push", { installation: id, token });
+    } catch (error) {
+      await native.unregisterPush();
+      if (!installation) await Storage.removeItem(installationKey);
+      throw error;
+    }
     registered = id;
     return;
   }

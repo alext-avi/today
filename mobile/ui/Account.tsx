@@ -45,6 +45,8 @@ function confirm(title: string, body: string, act: string, then: () => void) {
     ]);
 }
 export function Account({
+  shown,
+  setShown,
   token,
   busy,
   run,
@@ -52,6 +54,8 @@ export function Account({
   changed,
   leave,
 }: {
+  shown: { id: string; key: string } | null;
+  setShown: (next: { id: string; key: string } | null) => void;
   token: string;
   busy: boolean;
   run: (work: () => Promise<void>, wait?: boolean) => Promise<void>;
@@ -66,8 +70,7 @@ export function Account({
   const [name, setName] = useState(""),
     [write, setWrite] = useState(false),
     [days, setDays] = useState<number | null>(30);
-  const [shown, setShown] = useState<{ id: string; key: string } | null>(null),
-    [saved, setSaved] = useState<Record<string, string>>({});
+  const [saved, setSaved] = useState<Record<string, string>>({});
   function show(next: Profile) {
     setProfile(next);
     setFirst(next.firstName ?? "");

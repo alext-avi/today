@@ -594,7 +594,7 @@ export function diary(
         const map = saved ? saved.nutrients : values(f);
         const result = await writeMeal(
           sql(
-            "INSERT INTO entries (user_id,id,day,eaten,description,serving,calories,protein,nutrients,estimated,original,slot_id) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE (? IS NULL OR EXISTS(SELECT 1 FROM slots WHERE user_id=? AND id=?)) AND " +
+            "INSERT INTO entries (user_id,id,day,eaten,description,serving,calories,protein,nutrients,estimated,original,slot_id) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM users WHERE id=? AND zone=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM slots WHERE user_id=? AND id=?)) AND " +
               (favorite ? favoriteGuard : "1") +
               (reviewedVersion !== undefined
                 ? " AND EXISTS(SELECT 1 FROM regulars WHERE user_id=? AND name=? COLLATE BINARY AND version=?)"
@@ -612,6 +612,8 @@ export function diary(
             +f.estimated,
             original,
             args.slotId ?? null,
+            user,
+            zone,
             args.slotId ?? null,
             user,
             args.slotId ?? null,

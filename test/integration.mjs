@@ -191,7 +191,8 @@ async function connect(
   assert.ok(token.access_token);
   return { ...token, client_id };
 }
-const refused = await connect("stranger-" + randomUUID());
+const stranger = "stranger-" + randomUUID();
+const refused = await connect(stranger);
 assert.equal(refused.response.status, 403);
 assert.match(await refused.response.text(), /no Today account/);
 const token = await connect(sub);
@@ -666,6 +667,12 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     await request(path, { headers: as(token) }, 401);
   await request("/v1/today", { headers: bobAuth });
 
+  const profile = await read(
+    "/v1/profile",
+    json({ zone: "Pacific/Kiritimati", firstName: "Bob" }, bobAuth),
+  );
+  assert.equal(profile.zone, "Pacific/Kiritimati");
+  assert.equal(profile.firstName, "Bob");
   const last = await connect(other);
   await request("/v1/delete_account", json({}, bobAuth), 400);
   await read(
@@ -677,12 +684,12 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   await rpc("tools/list", {}, reader.key, 401);
   await rpc("tools/list", {}, last.access_token, 401);
   assert.equal((await session(other, {}, 403)).code, "invite_required");
-  for (let i = 0; i < 20 && apple.revoked.length < 2; i++)
+  for (let i = 0; i < 20 && apple.revoked.length < 3; i++)
     await new Promise((r) => setTimeout(r, 100));
-  // The iPhone and web sign-ins each hold a token at Apple.
+  // Include the refused web exchange that never attached to a diary.
   assert.deepEqual(
-    apple.revoked.map(([, t]) => apple.tokens.get(t)),
-    [other, other],
+    apple.revoked.map(([, t]) => apple.tokens.get(t)).sort(),
+    [stranger, other, other].sort(),
   );
   assert.equal(
     (await read("/v1/today", { headers: auth })).calories,

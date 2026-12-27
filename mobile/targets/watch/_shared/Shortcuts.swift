@@ -3,6 +3,10 @@ import Foundation
 import Security
 import WidgetKit
 
+#if os(iOS)
+  internal import TodayNative
+#endif
+
 @available(iOS 16.0, *)
 private func report(_ key: NutrientKey) async -> String {
   let store = SummaryStore()
@@ -98,17 +102,20 @@ struct CheckTargetIntent: AppIntent {
       let (body, response) = try await URLSession.shared.data(for: req)
       let code = (response as? HTTPURLResponse)?.statusCode ?? 503
       noteOutcome("siri", "target", code == 200 ? 200 : 503)
-      // Don't put this diary's totals in a widget that now belongs to someone else.
-      guard code == 200, defaults?.string(forKey: "endpoint") == base,
-        targetsCredential() == owner
-      else {
-        return "Couldn’t confirm the change. Check Today."
+      return try VoiceSync.withSnapshot {
+        // Don't put this diary's totals in a widget that now belongs to someone else.
+        guard code == 200, defaults?.string(forKey: "endpoint") == base,
+          targetsCredential() == owner
+        else {
+          return "Couldn’t confirm the change. Check Today."
+        }
+        let summary = try JSONDecoder().decode(Summary.self, from: body)
+        defaults?.set(
+          String(decoding: try JSONEncoder().encode(summary), as: UTF8.self), forKey: "today")
+        WidgetCenter.shared.reloadAllTimelines()
+        return amount == nil
+          ? "Removed the \(key.label) target." : "Updated the \(key.label) target."
       }
-      let summary = try JSONDecoder().decode(Summary.self, from: body)
-      defaults?.set(
-        String(decoding: try JSONEncoder().encode(summary), as: UTF8.self), forKey: "today")
-      WidgetCenter.shared.reloadAllTimelines()
-      return amount == nil ? "Removed the \(key.label) target." : "Updated the \(key.label) target."
     } catch {
       noteOutcome("siri", "target", 503)
       return "Couldn’t confirm the change. Check Today."

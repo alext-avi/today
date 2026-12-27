@@ -12,6 +12,7 @@ import {
   invites,
   reseal,
   unsealed,
+  oldHashes,
   signIn,
 } from "../worker/accounts.ts";
 import {
@@ -410,8 +411,8 @@ test("no action lets one person read or change another's diary", async () => {
   const env = setup();
   const ann = await join(env, "ann"),
     bob = await join(env, "bob");
-  const a = diary(env.DB, ann.who.userId, "UTC"),
-    b = diary(env.DB, bob.who.userId, "UTC");
+  const a = diary(env.DB, ann.who.userId, ann.who.zone),
+    b = diary(env.DB, bob.who.userId, bob.who.zone);
   const slot = {
     name: "Secret slot",
     time: "10:00",
@@ -660,4 +661,63 @@ test("only a Worker on localhost:8787 ever trusts a stand-in for Apple", async (
   } finally {
     globalThis.fetch = usual;
   }
+});
+
+test("cleanup retains recently used children and diagnostics count unmigrated credentials", async () => {
+  const env = setup(),
+    ann = await join(env, "active-widget");
+  const now = Date.now();
+  await authenticate(env, ann.widget, now + IDLE - 86400000);
+  await cleanUp(env, now + IDLE + 1000);
+  assert.equal(await authenticate(env, ann.token, now + IDLE + 1000), null);
+  assert.ok(await authenticate(env, ann.widget, now + IDLE + 1000));
+  const next = {
+    ...env,
+    HASH_KEY_PREVIOUS: env.HASH_KEY,
+    HASH_KEY: "z".repeat(40),
+  };
+  assert.equal(await oldHashes(next, now + IDLE + 1000), 1);
+  await authenticate(next, ann.widget, now + IDLE + 1000);
+  assert.equal(await oldHashes(next, now + IDLE + 1000), 0);
+});
+test("a concurrent insert makes zone reassignment retry and an old zone cannot log", async () => {
+  const env = setup(),
+    ann = await join(env, "travel", { zone: "UTC" });
+  const now = new Date("2026-12-28T01:00:00Z");
+  const stale = diary(env.DB, ann.who.userId, "UTC", now);
+  const batch = env.DB.batch;
+  let inserted = false;
+  env.DB.batch = (queries) => {
+    if (!inserted) {
+      inserted = true;
+      env.DB.prepare(
+        "INSERT INTO entries(user_id,id,day,eaten,description,serving,calories,protein,nutrients,estimated,original) VALUES(?,'new-meal','2026-12-28',?,'Food','one',20,1,'{}',0,'{}')",
+      )
+        .bind(ann.who.userId, now.toISOString())
+        .run();
+    }
+    return batch(queries);
+  };
+  const change = () =>
+    account(env, ann.who).update({ zone: "America/New_York" }, now);
+  await assert.rejects(change(), /Diary changed/);
+  await change();
+  assert.equal(
+    (await diary(env.DB, ann.who.userId, "America/New_York", now).today())
+      .calories,
+    20,
+  );
+  await assert.rejects(stale.apply("log_meal", { ...meal, id: "late-id-1" }));
+});
+test("account deletion while a sign-in finishes queues the orphan Apple token", async () => {
+  const env = setup(),
+    ann = await join(env, "race-delete");
+  const batch = env.DB.batch;
+  env.DB.batch = (queries) => {
+    env.DB.prepare("DELETE FROM users WHERE id=?").bind(ann.who.userId).run();
+    return batch(queries);
+  };
+  await assert.rejects(signIn(env, await apple.native("race-delete")));
+  assert.equal(count(env, "apple_revocations"), 1);
+  assert.equal(count(env, "credentials"), 0);
 });

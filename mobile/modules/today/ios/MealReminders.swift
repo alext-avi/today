@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import UserNotifications
 
 // Only this phone can opt in. The server supplies the schedule, never permission.
@@ -32,10 +33,13 @@ enum MealReminders {
     let id = prefix + slot + "." + day
     center.removePendingNotificationRequests(withIdentifiers:[id])
     // APNs assigns its own request identifiers. Match our payload instead.
+    let digest = Data(SHA256.hash(data: Data((day + "/" + slot).utf8))).base64EncodedString()
     let remote = await center.deliveredNotifications().compactMap { notification -> String? in
       let request = notification.request
-      guard let reminder = request.content.userInfo["todayReminder"] as? [String: String],
-        reminder["slot"] == slot, reminder["day"] == day else { return nil }
+      let tag = request.content.userInfo["todayReminder"]
+      let legacy = tag as? [String: String]
+      guard tag as? String == digest || (legacy?["slot"] == slot && legacy?["day"] == day)
+        else { return nil }
       return request.identifier
     }
     center.removeDeliveredNotifications(withIdentifiers: [id] + remote)

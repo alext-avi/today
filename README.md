@@ -26,7 +26,7 @@ It can't be turned on in production. A Worker accepts the stand-in only when its
 
 1. Sign in with `npx wrangler login`. Copy wrangler.jsonc to wrangler.local.json. Choose a unique Worker name and set ORIGIN to its HTTPS URL without a trailing slash. Each person's time zone comes from their iPhone at sign-up. All of their clients use it for day boundaries, including daylight saving time.
 2. Create a dedicated D1 database and KV namespace using Wrangler. Set the database name and IDs in your local config. Keep DB and OAUTH_KV as the binding names.
-3. Run `npx wrangler d1 migrations apply DB -c wrangler.local.json --remote` then `npx wrangler deploy -c wrangler.local.json`.
+3. Keep the existing Worker and its credentials active during setup. For an upgrade, test the new Worker on a separate host with its own D1 and KV bindings first. Configure the test and production callback URLs at Apple. Verify an invitation, real iPhone sign-in, MCP approval and sign-out on that host before cutting over. Existing owner-key clients will stop working and the new accounts start empty.
 4. Set up Sign in with Apple in your Apple developer account:
    - Enable the Sign in with Apple capability on the app's App ID.
    - Create a Services ID linked to that App ID. Add your Worker's domain, and `https://YOUR-HOST/apple/callback` as the return URL. The MCP approval page uses it.
@@ -44,10 +44,10 @@ It can't be turned on in production. A Worker accepts the stand-in only when its
 
    If you change the app's bundle identifier, also set `APPLE_BUNDLE_ID`.
 
-6. Check that /health says `"ready": true` (`false` means a secret above is missing or under 32 characters) and that anonymous /v1/today and /mcp requests return 401.
+6. Deploy through the production workflow only after configuring the secrets and verifying Sign in with Apple. The workflow checks names and anonymous access. It cannot verify a real Apple exchange. Check that /health says `"ready": true` (`false` means a secret above is missing or under 32 characters) and that anonymous /v1/today and /mcp requests return 401.
 7. Create a private `.env.operator` with `OPERATOR_KEY` and `TODAY_URL` in KEY=value form, and `chmod 600` it. Run `npm run invite` for a code, then sign in on your iPhone with it.
 
-If you ran an earlier version, delete its `OWNER_KEY`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` secrets, `OWNER_GITHUB_ID` and `ZONE` from vars, your GitHub OAuth app and any `.env.owner` file. Nothing reads them. Connections approved by that version stop working, so connect each client again. If you deploy by hand, copy `ratelimits` and `CHAT_ENABLED` from wrangler.jsonc into `wrangler.local.json`. Without them there are no request limits. Move an old `.dev.vars` away and run `node scripts/local-vars.mjs` again.
+After confirming sign-in and MCP access on production and closing the rollback window, delete its `OWNER_KEY`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` secrets, `OWNER_GITHUB_ID` and `ZONE` from vars, your GitHub OAuth app and any `.env.owner` file. Nothing reads them. Connections approved by that version stop working, so connect each client again. If you deploy by hand, copy `ratelimits` and `CHAT_ENABLED` from wrangler.jsonc into `wrangler.local.json`. Without them there are no request limits. Move an old `.dev.vars` away and run `node scripts/local-vars.mjs` again.
 
 ### Invites
 
@@ -68,7 +68,7 @@ Sign-in pages and OAuth registration are open to the internet, so each network g
 
 ### Changing the server keys
 
-Copy the current `HASH_KEY` to `HASH_KEY_PREVIOUS` and set a new `HASH_KEY`. Each session and key moves to the new one the next time it's used. Remove the previous key once everything you care about has been used, at most 180 days for phones. Anything unused by then must sign in again. Unredeemed invite codes stop working when the previous key is removed. `ENCRYPTION_KEY` and `ENCRYPTION_KEY_PREVIOUS` work the same way, but the hourly cleanup moves the Apple tokens, up to 200 an hour. Keep the previous key until `npm run diagnostics` reports 0 Apple tokens on an earlier encryption key. If it goes too soon, deleting an account can't revoke the app's access at Apple.
+Copy the current `HASH_KEY` to `HASH_KEY_PREVIOUS` and set a new `HASH_KEY`. Each session and key moves to the new one the next time it's used. Keep the previous hash key until `npm run diagnostics` reports zero active credentials and invites on the earlier key. Reissue or revoke unused keys and invites before retiring it. Non-expiring MCP keys can stay on the old key indefinitely. Anything unused by then must sign in again. Unredeemed invite codes stop working when the previous key is removed. `ENCRYPTION_KEY` and `ENCRYPTION_KEY_PREVIOUS` work the same way, but the hourly cleanup moves the Apple tokens, up to 200 an hour. Keep the previous key until `npm run diagnostics` reports 0 Apple tokens on an earlier encryption key. If it goes too soon, deleting an account can't revoke the app's access at Apple.
 
 ## Connect a client
 
@@ -94,7 +94,7 @@ Pick a slot in Quick add or when editing a meal, or leave it as No slot. A slot 
 
 Turn on Remind if empty for a slot. Set a separate reminder time, or leave it blank for 30 minutes after the usual time, capped at 23:59. The dashboard prompt opens Quick Add with the slot selected. You can still choose No slot. An unassigned entry does not count toward a slot.
 
-Notifications are opt-in under Settings → Meal slots → Notify on this iPhone. Alerts show the slot name on the lock screen. With server push configured, the Worker checks for any matching non-deleted entry before sending. Without it, iOS schedules local alerts for five calendar dates based on the last refresh. Refresh Today after logging via MCP to cancel a local alert. If you provision push later, switch notifications off and on again to register. Turn them off while connected before retiring the device.
+Notifications are opt-in under Settings → Meal slots → Notify on this iPhone. Local alerts show the slot name. Remote alerts use a generic message because a notification in transit can arrive after someone else signs in. With server push configured, the Worker checks for any matching non-deleted entry before sending. Without it, iOS schedules local alerts for five calendar dates based on the last refresh. Refresh Today after logging via MCP to cancel a local alert. If you provision push later, switch notifications off and on again to register. Turn them off while connected before retiring the device.
 
 For remote delivery, enable Push Notifications for the app identifier and signing profile. Configure Worker secrets `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY` (the multiline Apple signing key) and `APNS_ENVIRONMENT` (`sandbox` for development or `production` for distribution). Use a separate deployment for each environment. Keep the key outside Git. The Worker runs every minute and only sends during a five-minute window. Devices register through the signed-in app, and signing out stops their alerts. Each person's reminders follow their own time zone. There is no MCP tool for registering devices. The Worker keeps device tokens in D1 until opt-out or expiration. A simulated notification does not validate Apple signing or network delivery.
 

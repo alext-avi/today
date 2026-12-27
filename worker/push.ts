@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { importPKCS8, SignJWT } from "jose";
 import { z } from "zod";
 import { bundle, type AppleEnv } from "./apple.ts";
@@ -84,7 +85,20 @@ async function bearer(env: PushEnv) {
   return jwt;
 }
 type Delivery = { token: string; name: string; slot: string; day: string };
-async function send(env: PushEnv, { token, name, slot, day }: Delivery) {
+// A notification already in transit can arrive after another person signs in.
+export function reminderPayload(day: string, slot: string) {
+  return {
+    todayReminder: createHash("sha256")
+      .update(day + "/" + slot)
+      .digest("base64"),
+    aps: {
+      alert: { title: "Today", body: "Open Today to check your diary." },
+      sound: "default",
+    },
+  };
+}
+async function send(env: PushEnv, { token, slot, day }: Delivery) {
+  const payload = reminderPayload(day, slot);
   const host =
     env.APNS_ENVIRONMENT === "sandbox"
       ? "api.sandbox.push.apple.com"
@@ -98,16 +112,10 @@ async function send(env: PushEnv, { token, name, slot, day }: Delivery) {
       "apns-topic": bundle(env),
       "apns-push-type": "alert",
       "apns-expiration": "0",
-      "apns-collapse-id": day + "-" + slot,
+      "apns-collapse-id": payload.todayReminder,
       "content-type": "application/json",
     },
-    body: JSON.stringify({
-      todayReminder: { day, slot },
-      aps: {
-        alert: { title: "Today", body: "You haven’t logged " + name + " yet." },
-        sound: "default",
-      },
-    }),
+    body: JSON.stringify(payload),
   });
   await response.body?.cancel();
   return response.status;
@@ -185,6 +193,15 @@ export async function dispatch(env: PushEnv, now: Date, deliver = send) {
       if (!claim.meta.changes) continue;
       let status = 503;
       try {
+        if (
+          !(await db
+            .prepare(
+              "SELECT 1 AS ok FROM devices WHERE user_id=? AND installation=? AND token=?",
+            )
+            .bind(s.user_id, installation, token)
+            .first("ok"))
+        )
+          continue;
         status = await deliver(env, { token, name: s.name, slot: s.id, day });
       } catch {}
       if (status === 410)

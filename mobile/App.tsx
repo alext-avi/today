@@ -186,6 +186,15 @@ function Dashboard() {
     [message, setMessage] = useState(""),
     [photo, setPhoto] = useState<string>(),
     [proposal, setProposal] = useState<Food>();
+  const [shownKey, setShownKey] = useState<{ id: string; key: string } | null>(
+    null,
+  );
+  // Discard an already displayed key when closing. A response arriving
+  // after dismissal stays available for its first display on reopening.
+  function closePanel() {
+    if (panel === "account") setShownKey(null);
+    setPanel(null);
+  }
   const [, tick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => tick((t) => t + 1), 60000);
@@ -217,6 +226,7 @@ function Dashboard() {
   // Also runs when the server says the session was revoked, so nothing of this
   // person's diary stays on screen, in the widget or on the Watch.
   async function leave() {
+    setShownKey(null);
     setKey("");
     setData(null);
     setWrite(false);
@@ -774,7 +784,7 @@ function Dashboard() {
           StatusBar.setBarStyle(dark ? "light-content" : "dark-content")
         }
         animationType={preview ? "none" : "slide"}
-        onRequestClose={() => setPanel(null)}
+        onRequestClose={closePanel}
       >
         <KeyboardAvoidingView style={s.screen} behavior="padding">
           <ScrollView
@@ -811,7 +821,7 @@ function Dashboard() {
               <Pressable
                 accessibilityLabel="Close"
                 style={s.circle}
-                onPress={() => setPanel(null)}
+                onPress={closePanel}
               >
                 {icon("xmark", ink)}
               </Pressable>
@@ -832,6 +842,8 @@ function Dashboard() {
             )}
             {panel === "account" && (
               <Account
+                shown={shownKey}
+                setShown={setShownKey}
                 token={key}
                 busy={busy}
                 run={run}

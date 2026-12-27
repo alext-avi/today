@@ -102,3 +102,38 @@ test("a confirmed revoke waits for a refresh already running", async ({
   await expect(page.getByTestId("access-Lost laptop")).toHaveCount(0);
   expect(refreshing).toBe(true);
 });
+
+test("a key issued while the panel closes is shown once on reopening", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const open = async () => {
+    await page.getByLabel("Settings", { exact: true }).click();
+    await page.getByText("Account and connections").click();
+  };
+  await open();
+  let permit!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    permit = resolve;
+  });
+  await page.route("**/v1/create_key", async (route) => {
+    await ready;
+    await route.continue();
+  });
+  await page.getByLabel("Key name").fill("Delayed key");
+  const started = page.waitForRequest("**/v1/create_key");
+  await page.getByText("Create key").click();
+  await started;
+  await page.getByLabel("Close").click();
+  const loaded = page.waitForResponse("**/v1/account");
+  permit();
+  await loaded;
+  await open();
+  await expect(page.getByTestId("secret-key")).toHaveText(
+    /^today_mcp_[\w-]{43}$/,
+  );
+  await page.getByLabel("Close").click();
+  await open();
+  await expect(page.getByTestId("access-Delayed key")).toBeVisible();
+  await expect(page.getByTestId("secret-key")).toHaveCount(0);
+});

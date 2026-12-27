@@ -16,6 +16,7 @@ import {
   flushRevocations,
   invites,
   signIn,
+  oldHashes,
   unsealed,
   type AccountEnv,
 } from "./accounts.ts";
@@ -272,6 +273,7 @@ const routes = {
               url.searchParams.get("issues") === "1",
             ),
             oldKeyTokens: await unsealed(env),
+            oldKeyHashes: await oldHashes(env),
           });
         if (path === "/operator/invites" && request.method === "GET")
           return json({ invites: await invites(env).list() });
