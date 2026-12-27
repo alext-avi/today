@@ -23,6 +23,9 @@ public final class TodayModule: Module {
     AsyncFunction("registerPush") { () async throws -> String in
       try await TodayPushDelegate.register()
     }
+    AsyncFunction("unregisterPush") { () async in
+      await TodayPushDelegate.unregister()
+    }
     Function("slotAlertsEnabled") { MealReminders.enabled }
     AsyncFunction("enableSlotAlerts") { (enabled: Bool) async throws -> Bool in
       try await MealReminders.enable(enabled)
@@ -60,7 +63,7 @@ public final class TodayModule: Module {
 
     AsyncFunction("exportMeal") {
       (
-        id: String, iso: String, kcal: Double, nutrients: [String: Double], revision: Int,
+        sync: String, iso: String, kcal: Double, nutrients: [String: Double], revision: Int,
         removed: Bool
       )
         async throws in
@@ -95,7 +98,7 @@ public final class TodayModule: Module {
         case "µg": unit = .gramUnit(with: .micro)
         default: unit = .gram()
         }
-        let identifier = "today." + id + "." + type.identifier
+        let identifier = "today." + sync + "." + type.identifier
         if removed || value == nil {
           let predicate = HKQuery.predicateForObjects(
             withMetadataKey: HKMetadataKeySyncIdentifier, allowedValues: [identifier])

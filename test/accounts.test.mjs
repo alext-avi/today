@@ -11,6 +11,7 @@ import {
   flushRevocations,
   invites,
   reseal,
+  unsealed,
   signIn,
 } from "../worker/accounts.ts";
 import {
@@ -494,6 +495,66 @@ test("no action lets one person read or change another's diary", async () => {
   await assert.rejects(a.apply("save_meal", { ...meal, name: "full" }));
   await b.apply("save_meal", { ...meal, name: "Mine" });
   assert.equal(localDay(new Date(0), "UTC"), "1970-01-01");
+});
+test("moving west leaves a finished day alone, there and back", async () => {
+  const env = setup();
+  const ann = await join(env, "ann", { zone: "UTC" });
+  // The 27th in UTC, still the 26th in New York.
+  const now = new Date("2026-12-27T02:00:00Z");
+  const log = (id, eaten) =>
+    diary(env.DB, ann.who.userId, "UTC", new Date(eaten)).apply("log_meal", {
+      ...meal,
+      id,
+      eaten,
+    });
+  await log("finished-26", "2026-12-26T01:00:00Z");
+  await log("current-27", "2026-12-27T01:00:00Z");
+  const days = () =>
+    env.DB.prepare("SELECT id,day FROM entries ORDER BY id")
+      .bind()
+      .all()
+      .results.map((r) => r.id + " " + r.day);
+  await account(env, ann.who).update({ zone: "America/New_York" }, now);
+  assert.deepEqual(days(), ["current-27 2026-12-26", "finished-26 2026-12-26"]);
+  await account(env, { ...ann.who, zone: "America/New_York" }).update(
+    { zone: "UTC" },
+    now,
+  );
+  assert.ok(days().includes("current-27 2026-12-27"));
+});
+test("two people's meals with the same id stay separate in Apple Health", async () => {
+  const env = setup();
+  const feeds = [];
+  for (const name of ["ann", "bob"]) {
+    const { who } = await join(env, name);
+    const d = diary(env.DB, who.userId, who.zone);
+    await d.apply("log_meal", { ...meal, id: "meal0001" });
+    const [first] = await d.changes(0);
+    await d.apply("remove_meal", { id: "meal0001", revision: 1 });
+    const [removed] = await d.changes(0);
+    // A removal must find the sample the first export wrote.
+    assert.equal(removed.sync, first.sync);
+    feeds.push(first.sync);
+  }
+  assert.ok(feeds.every(Boolean));
+  assert.notEqual(feeds[0], feeds[1]);
+});
+test("the operator can see when the previous encryption key is safe to remove", async () => {
+  const env = setup();
+  const ann = await join(env, "ann");
+  const bob = await join(env, "bob");
+  await account(env, bob.who).remove({ confirm: "delete my account" });
+  assert.equal(await unsealed(env), 0);
+  const next = {
+    ...env,
+    ENCRYPTION_KEY: "m".repeat(40),
+    ENCRYPTION_KEY_PREVIOUS: env.ENCRYPTION_KEY,
+  };
+  // One active token and one waiting to be revoked.
+  assert.equal(await unsealed(next), 2);
+  await reseal(next);
+  assert.equal(await unsealed(next), 0);
+  assert.ok(ann);
 });
 test("changing the encryption key doesn't lose the ability to revoke at Apple", async () => {
   const env = setup();

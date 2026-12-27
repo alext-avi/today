@@ -4,7 +4,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-const mobile = new URL("../mobile", import.meta.url).pathname;
+import { fileURLToPath } from "node:url";
+const mobile = fileURLToPath(new URL("../mobile", import.meta.url));
 const markers = ["127.0.0.1:8790", "Sign in as ", "test-login"];
 function found(server) {
   const out = mkdtempSync(join(tmpdir(), "today-bundle-"));

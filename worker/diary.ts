@@ -711,6 +711,10 @@ export function diary(
           user,
           after,
         ).all()
-      ).results.map((r) => decode(r)),
+      ).results.map((r) => ({
+        ...decode(r),
+        // Meal ids repeat across people, who may share one phone's Health store.
+        sync: user + "." + r.id,
+      })),
   };
 }

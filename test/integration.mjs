@@ -228,6 +228,16 @@ await rpc("initialize", {
   clientInfo: { name: "today-test", version: "1" },
 });
 const tools = (await rpc("tools/list", {})).tools.map((t) => t.name);
+const narrowed = await read("/oauth/token", {
+  method: "POST",
+  body: new URLSearchParams({
+    grant_type: "refresh_token",
+    client_id: token.client_id,
+    refresh_token: token.refresh_token,
+    scope: "diary:write",
+  }),
+});
+await rpc("tools/list", {}, narrowed.access_token, 403);
 for (const name of [
   "save_slot",
   "remove_slot",

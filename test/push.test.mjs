@@ -164,6 +164,40 @@ test("signing out and in again does not repeat a reminder", async () => {
   await dispatch(env, at("12:47"), deliver);
   assert.equal(sent, 1);
 });
+test("phones registering at the same time stay within the limit", async () => {
+  const { env } = await setup();
+  const add = (i, on = env) =>
+    register(on, session(env), {
+      installation: crypto.randomUUID(),
+      token: i.toString(16).padStart(2, "0").repeat(32),
+    });
+  for (let i = 1; i < 9; i++) await add(i);
+  // Let every other request run between this one's separate statements.
+  const slow = {
+    ...env,
+    DB: {
+      ...env.DB,
+      prepare: (q) => ({
+        bind: (...args) => {
+          const s = env.DB.prepare(q).bind(...args);
+          return {
+            ...s,
+            run: async () => {
+              const result = s.run();
+              await new Promise((done) => setTimeout(done, 5));
+              return result;
+            },
+          };
+        },
+      }),
+    },
+  };
+  await Promise.all([add(20, slow), add(21, slow)]);
+  assert.equal(
+    env.DB.prepare("SELECT count(*) AS n FROM devices").bind().first("n"),
+    10,
+  );
+});
 test("one person can't crowd out or break another's reminders", async () => {
   const { env } = await setup();
   const other = person(env.DB, "America/New_York", at("12:45"), "person-two");

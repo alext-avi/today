@@ -64,6 +64,18 @@ test("signing out works without a connection", async ({ page }) => {
   await expect(page.getByText("Open demo diary")).toBeVisible();
   await expect(page.getByText("Food diary")).toHaveCount(0);
 });
+test("signing out works when the account never loaded", async ({ page }) => {
+  page.on("dialog", (d) => d.accept());
+  await page.goto("/");
+  await page.route("**/v1/account", (r) => r.abort());
+  await page.route("**/v1/sign_out", (r) => r.abort());
+  await page.getByLabel("Settings", { exact: true }).click();
+  await page.getByText("Account and connections").click();
+  await expect(page.getByText("Load account")).toBeVisible();
+  await page.getByText("Sign out", { exact: true }).click();
+  await expect(page.getByText("Open demo diary")).toBeVisible();
+  await expect(page.getByText("Food diary")).toHaveCount(0);
+});
 test("a confirmed revoke waits for a refresh already running", async ({
   page,
 }) => {

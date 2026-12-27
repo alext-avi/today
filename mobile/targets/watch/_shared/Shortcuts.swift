@@ -54,9 +54,22 @@ struct CheckTargetIntent: AppIntent {
       .min: "Minimum", .max: "Maximum",
     ]
   }
-  private func changeGoal(_ key: NutrientKey, amount: Double? = nil, direction: String? = nil) async
-    -> String
-  {
+  // Private app keychain. No access group shared with widgets or Watch.
+  private func targetsCredential() -> Data? {
+    guard let base = UserDefaults(suiteName: group)?.string(forKey: "endpoint") else { return nil }
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "TodayTargets",
+      kSecAttrAccount as String: base, kSecReturnData as String: true,
+    ]
+    var item: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess else { return nil }
+    return item as? Data
+  }
+  // `owner` is the credential read before the question, so an answer can't reach
+  // the diary of someone who signed in meanwhile.
+  private func changeGoal(
+    _ key: NutrientKey, owner: Data?, amount: Double? = nil, direction: String? = nil
+  ) async -> String {
     let defaults = UserDefaults(suiteName: group)
     let action = amount == nil ? "remove_target" : "set_target"
     guard let base = defaults?.string(forKey: "endpoint"),
@@ -68,15 +81,7 @@ struct CheckTargetIntent: AppIntent {
       let demo = false
     #endif
     guard demo || url.scheme == "https" else { return "Check your Today connection." }
-    // Private app keychain. No access group shared with widgets or Watch.
-    let query: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "TodayTargets",
-      kSecAttrAccount as String: base, kSecReturnData as String: true,
-    ]
-    var item: CFTypeRef?
-    guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-      let data = item as? Data
-    else { return "Open Today to connect." }
+    guard let owner, targetsCredential() == owner else { return "Open Today to connect." }
     do {
       var req = URLRequest(url: url, timeoutInterval: 10)
       req.httpMethod = "POST"
@@ -89,11 +94,14 @@ struct CheckTargetIntent: AppIntent {
       req.setValue("application/json", forHTTPHeaderField: "Content-Type")
       req.setValue("siri", forHTTPHeaderField: "X-Today-Source")
       req.setValue(
-        "Bearer " + String(decoding: data, as: UTF8.self), forHTTPHeaderField: "Authorization")
+        "Bearer " + String(decoding: owner, as: UTF8.self), forHTTPHeaderField: "Authorization")
       let (body, response) = try await URLSession.shared.data(for: req)
       let code = (response as? HTTPURLResponse)?.statusCode ?? 503
       noteOutcome("siri", "target", code == 200 ? 200 : 503)
-      guard code == 200, defaults?.string(forKey: "endpoint") == base else {
+      // Don't put this diary's totals in a widget that now belongs to someone else.
+      guard code == 200, defaults?.string(forKey: "endpoint") == base,
+        targetsCredential() == owner
+      else {
         return "Couldn’t confirm the change. Check Today."
       }
       let summary = try JSONDecoder().decode(Summary.self, from: body)
@@ -126,8 +134,9 @@ struct CheckTargetIntent: AppIntent {
       }
       let question =
         "Set your daily \(nutrient.label.lowercased()) \(kind == .min ? "minimum":"maximum") to \(quantity(amount)) \(nutrient.unit)?"
+      let owner = targetsCredential()
       try await requestConfirmation(result: .result(dialog: "\(question)"))
-      let reply = await changeGoal(nutrient, amount: amount, direction: kind.rawValue)
+      let reply = await changeGoal(nutrient, owner: owner, amount: amount, direction: kind.rawValue)
       return .result(dialog: "\(reply)")
     }
   }
@@ -141,8 +150,9 @@ struct CheckTargetIntent: AppIntent {
         return .result(dialog: "Calories are required. Use Set daily target to change them.")
       }
       let name = nutrient.label
+      let owner = targetsCredential()
       try await requestConfirmation(result: .result(dialog: "Remove your \(name) target?"))
-      let reply = await changeGoal(nutrient)
+      let reply = await changeGoal(nutrient, owner: owner)
       return .result(dialog: "\(reply)")
     }
   }

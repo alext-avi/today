@@ -8,7 +8,7 @@ for (const arg of process.argv.slice(2)) {
       "Use npm run diagnostics -- [--issues] [eight-character reference]",
     );
 }
-const { events } = await operator("diagnostics?" + query);
+const { events, oldKeyTokens } = await operator("diagnostics?" + query);
 console.table(
   events.map(({ at, id, source, operation, status, duration }) => ({
     utc: new Date(at).toISOString(),
@@ -19,3 +19,5 @@ console.table(
     ms: duration,
   })),
 );
+// While ENCRYPTION_KEY is being rotated, the previous key is needed until this is 0.
+console.log("Apple tokens still on an earlier encryption key: " + oldKeyTokens);

@@ -8,7 +8,7 @@ The app and remote MCP server share one Cloudflare D1 database. One deployment s
 
 Use Node 22.18+ and npm. Install dependencies with `npm ci`. Run `node scripts/local-vars.mjs` once to create `.dev.vars` with random local secrets. Keep that file private. Run `npx wrangler d1 migrations apply DB --local` and `npm run dev`. Use http://localhost:8787 as the origin.
 
-Run `npm run check && npm test` for the Worker tests. With the local server running use `node --env-file=.dev.vars test/integration.mjs` for a local sign-in, OAuth and MCP test. It runs a stand-in for Apple on port 8790, creates two synthetic people, checks that neither can reach the other's diary, and deletes both. The Worker honors `APPLE_TEST_ORIGIN` only when its own ORIGIN is http://localhost:8787. Use `npm run simulator` to try the app with demo data. To keep your local diary untouched, pass the same `--persist-to` directory to both the migrations command and `wrangler dev`.
+Run `npm run check && npm test` for the Worker tests. With the local server running use `node --env-file=.dev.vars test/integration.mjs` for a local sign-in, OAuth and MCP test. It runs a stand-in for Apple on port 8790, creates two synthetic people, checks that neither can reach the other's diary, and deletes both. The Worker honors `APPLE_TEST_ORIGIN` only when its own ORIGIN is http://localhost:8787. Run `npm run simulator` in `mobile` to try the app with demo data. To keep your local diary untouched, pass the same `--persist-to` directory to both the migrations command and `wrangler dev`.
 
 ### Sign in without an Apple Account
 
@@ -68,7 +68,7 @@ Sign-in pages and OAuth registration are open to the internet, so each network g
 
 ### Changing the server keys
 
-Copy the current `HASH_KEY` to `HASH_KEY_PREVIOUS` and set a new `HASH_KEY`. Each session and key moves to the new one the next time it's used. Remove the previous key once everything you care about has been used, at most 180 days for phones. Anything unused by then must sign in again. Unredeemed invite codes stop working when the previous key is removed. `ENCRYPTION_KEY` and `ENCRYPTION_KEY_PREVIOUS` work the same way, but the hourly cleanup moves the Apple tokens, up to 200 an hour. Wait a day before removing the previous key. If it goes too soon, deleting an account can't revoke the app's access at Apple.
+Copy the current `HASH_KEY` to `HASH_KEY_PREVIOUS` and set a new `HASH_KEY`. Each session and key moves to the new one the next time it's used. Remove the previous key once everything you care about has been used, at most 180 days for phones. Anything unused by then must sign in again. Unredeemed invite codes stop working when the previous key is removed. `ENCRYPTION_KEY` and `ENCRYPTION_KEY_PREVIOUS` work the same way, but the hourly cleanup moves the Apple tokens, up to 200 an hour. Keep the previous key until `npm run diagnostics` reports 0 Apple tokens on an earlier encryption key. If it goes too soon, deleting an account can't revoke the app's access at Apple.
 
 ## Connect a client
 
@@ -142,11 +142,11 @@ Food, times, goals, saved meals and revisions are private to each person's accou
 
 Delete account removes your diary, goals, keys, connections and diagnostics from the database and revokes the app's access at Apple. If Apple is unreachable, that step retries hourly for up to 30 days. Samples already in Apple Health stay there. Remove them in the Health app.
 
-Changing time zone under Account and connections moves the current day's meals to the day they fall on in the new zone. Finished days don't change, even if you switch back.
+Changing time zone under Account and connections moves the current day's meals to the day they fall on in the new zone. Days already finished in the old zone don't change, even if you switch back.
 
 Revoke a lost phone, app or key from another signed-in iPhone. Do not publish deployment config, credentials, health records or screenshots of personal data.
 
-Apple Health export is optional and includes historical meals. Only known amounts with a matching HealthKit type are written. Added sugar stays in Today. Clearing a nutrient removes its previously exported sample. Health may request additional write permissions when a new type first appears. One phone should perform export. Stable sync identifiers and revisions handle repeated deliveries and corrections. Changes sync on app refresh. Failed changes stay pending while other meals continue exporting. Retries read the latest version, including deletions. Test on a physical phone with read access denied, then enabled, and verify an added, corrected and removed meal in Health. Check both widget sizes, offline behavior, midnight rollover and reconnecting.
+Apple Health export is optional and includes historical meals. Only known amounts with a matching HealthKit type are written. Added sugar stays in Today. Clearing a nutrient removes its previously exported sample. Health may request additional write permissions when a new type first appears. One phone should perform export. Sync identifiers include the account, so two people using one iPhone keep separate Health records. Stable identifiers and revisions handle repeated deliveries and corrections. Changes sync on app refresh. Failed changes stay pending while other meals continue exporting. Retries read the latest version, including deletions. Test on a physical phone with read access denied, then enabled, and verify an added, corrected and removed meal in Health. Check both widget sizes, offline behavior, midnight rollover and reconnecting.
 
 MIT licensed. Dependencies retain their respective licenses.
 

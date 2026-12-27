@@ -260,13 +260,13 @@ export function account(env: AccountEnv, who: Principal) {
           db.prepare("UPDATE users SET zone=? WHERE id=?").bind(zone, userId),
         );
         // Move the current day's meals to the day they fall on in the new zone.
-        // Otherwise they vanish, or wait in tomorrow. Finished days keep theirs.
-        const from = [localDay(now, who.zone), localDay(now, zone)].sort()[0];
+        // Otherwise they vanish, or wait in tomorrow. Days already finished in the
+        // old zone keep theirs, even when one becomes the current day again.
         const { results } = await db
           .prepare(
             "SELECT id,day,eaten FROM entries WHERE user_id=? AND day>=?",
           )
-          .bind(userId, from)
+          .bind(userId, localDay(now, who.zone))
           .all<{ id: string; day: string; eaten: string }>();
         const moves = new Map<string, string[]>();
         for (const row of results) {
@@ -365,6 +365,16 @@ export async function flushRevocations(env: AccountEnv, now = Date.now()) {
       .run();
   }
 }
+const sealedNow = (env: AccountEnv) => version(env.ENCRYPTION_KEY) + ".%";
+// Apple tokens, in use or waiting to be revoked, that still need an earlier key.
+export async function unsealed(env: AccountEnv) {
+  const { results } = await env.DB.prepare(
+    "SELECT (SELECT count(*) FROM apple_tokens WHERE token NOT LIKE ?1) + (SELECT count(*) FROM apple_revocations WHERE token NOT LIKE ?1) AS n",
+  )
+    .bind(sealedNow(env))
+    .all<{ n: number }>();
+  return results[0].n;
+}
 // After ENCRYPTION_KEY changes, moves stored Apple tokens to the new key so the
 // previous one can be removed. Nobody has to sign in again.
 export async function reseal(env: AccountEnv) {
@@ -373,7 +383,7 @@ export async function reseal(env: AccountEnv) {
     const { results } = await env.DB.prepare(
       `SELECT rowid AS id,client_id,token FROM ${table} WHERE token NOT LIKE ? LIMIT 200`,
     )
-      .bind(version(env.ENCRYPTION_KEY) + ".%")
+      .bind(sealedNow(env))
       .all<{ id: number; client_id: string; token: string }>();
     const moves = [];
     for (const row of results)

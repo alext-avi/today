@@ -111,6 +111,7 @@ export function flush(key: string) {
 }
 export const native = requireOptionalNativeModule<{
   registerPush: () => Promise<string>;
+  unregisterPush: () => Promise<void>;
   slotAlertsEnabled: () => boolean;
   enableSlotAlerts: (value: boolean) => Promise<boolean>;
   syncSlotAlerts: (json: string) => Promise<void>;
@@ -126,7 +127,7 @@ export const native = requireOptionalNativeModule<{
     targetsToken: string,
   ) => Promise<void>;
   exportMeal: (
-    id: string,
+    sync: string,
     eaten: string,
     cal: number,
     nutrients: Values,
@@ -489,6 +490,8 @@ export async function forgetDevice() {
     ]),
     native?.snapshot("", "", "", ""),
     native?.enableSlotAlerts(false),
+    // The server can't be told when signing out offline, so refuse alerts here.
+    native?.unregisterPush(),
     native?.acknowledge(Date.now()),
   ]);
   if (session.status === "rejected" || diary.status === "rejected")
@@ -514,13 +517,13 @@ export async function sync(key: string) {
   return exportChanges(
     await Storage.getItem("cursor"),
     (after) =>
-      api<(Entry & { seq: number; deleted: number })[]>(
+      api<(Entry & { seq: number; deleted: number; sync: string })[]>(
         key,
         "changes?after=" + after,
       ),
     (m) =>
       bridge.exportMeal(
-        m.id,
+        m.sync,
         m.eaten,
         m.calories,
         m.nutrients ?? { protein: m.protein },

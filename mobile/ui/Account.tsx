@@ -81,8 +81,44 @@ export function Account({
   useEffect(() => void load(), []);
   const post = (route: string, body: unknown) => api<any>(token, route, body);
   const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const signOut = (
+    <>
+      <Text style={s.small}>
+        Signing out clears your diary and any saved keys from this iPhone. The
+        keys keep working until you revoke them.
+      </Text>
+      <Button
+        muted
+        text="Sign out"
+        disabled={busy}
+        press={() =>
+          run(async () => {
+            try {
+              await post("sign_out", {});
+            } catch (e) {
+              if (e instanceof SignedOut) throw e;
+              return confirm(
+                "Sign out without a connection?",
+                "Today couldn’t be reached. This iPhone will be cleared, but its access stays active until you revoke it from another iPhone or it goes unused for 180 days.",
+                "Sign out",
+                () => void run(leave, true),
+              );
+            }
+            await leave();
+          })
+        }
+      />
+    </>
+  );
+  // Signing out must work offline, when the account can't load.
   if (!profile)
-    return <Button muted text="Load account" disabled={busy} press={load} />;
+    return (
+      <>
+        <Button muted text="Load account" disabled={busy} press={load} />
+        {!!error && <Text style={s.warn}>{error}</Text>}
+        {signOut}
+      </>
+    );
   return (
     <>
       <View style={s.group}>
@@ -241,31 +277,7 @@ export function Account({
         }
       />
       {!!error && <Text style={s.warn}>{error}</Text>}
-      <Text style={s.small}>
-        Signing out clears your diary and any saved keys from this iPhone. The
-        keys keep working until you revoke them.
-      </Text>
-      <Button
-        muted
-        text="Sign out"
-        disabled={busy}
-        press={() =>
-          run(async () => {
-            try {
-              await post("sign_out", {});
-            } catch (e) {
-              if (e instanceof SignedOut) throw e;
-              return confirm(
-                "Sign out without a connection?",
-                "Today couldn’t be reached. This iPhone will be cleared, but its access stays active until you revoke it from another iPhone or it goes unused for 180 days.",
-                "Sign out",
-                () => void run(leave, true),
-              );
-            }
-            await leave();
-          })
-        }
-      />
+      {signOut}
       <Button
         muted
         text="Delete account"

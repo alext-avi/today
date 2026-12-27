@@ -43,19 +43,18 @@ export async function register(
     return true;
   }
   if (!configured(env)) return false;
-  // Keep a person's ten newest phones, so nobody can fill the shared reminder run.
-  await env.DB.prepare(
-    "DELETE FROM devices WHERE user_id=?1 AND installation!=?2 AND rowid NOT IN (SELECT rowid FROM devices WHERE user_id=?1 AND installation!=?2 ORDER BY rowid DESC LIMIT 9)",
-  )
-    .bind(who.userId, installation)
-    .run();
-  // Tokens can move on reinstall or to another account. Keep one destination per
-  // installation and token, tied to the session so signing out stops alerts.
-  await env.DB.prepare(
-    "INSERT OR REPLACE INTO devices(installation,token,user_id,session_id) SELECT ?1,?2,?3,?4 WHERE NOT EXISTS(SELECT 1 FROM devices WHERE installation=?1 AND token=?2 AND session_id=?4)",
-  )
-    .bind(installation, token, who.userId, who.id)
-    .run();
+  // One transaction, so phones registering together can't pass the limit.
+  await env.DB.batch([
+    // Keep a person's ten newest phones, so nobody can fill the shared reminder run.
+    env.DB.prepare(
+      "DELETE FROM devices WHERE user_id=?1 AND installation!=?2 AND rowid NOT IN (SELECT rowid FROM devices WHERE user_id=?1 AND installation!=?2 ORDER BY rowid DESC LIMIT 9)",
+    ).bind(who.userId, installation),
+    // Tokens can move on reinstall or to another account. Keep one destination per
+    // installation and token, tied to the session so signing out stops alerts.
+    env.DB.prepare(
+      "INSERT OR REPLACE INTO devices(installation,token,user_id,session_id) SELECT ?1,?2,?3,?4 WHERE NOT EXISTS(SELECT 1 FROM devices WHERE installation=?1 AND token=?2 AND session_id=?4)",
+    ).bind(installation, token, who.userId, who.id),
+  ]);
   return true;
 }
 

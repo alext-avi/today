@@ -1,5 +1,6 @@
 import { type PushEnv, configured, dispatch, register } from "./push.ts";
 import {
+  insufficientScope,
   OAuthAuthorizationServer,
   OAuthError,
   OAuthResourceServer,
@@ -14,6 +15,7 @@ import {
   flushRevocations,
   invites,
   signIn,
+  unsealed,
   type AccountEnv,
 } from "./accounts.ts";
 import { appleReady, Denied } from "./apple.ts";
@@ -268,6 +270,7 @@ const routes = {
               url.searchParams.get("ref") ?? "",
               url.searchParams.get("issues") === "1",
             ),
+            oldKeyTokens: await unsealed(env),
           });
         if (path === "/operator/invites" && request.method === "GET")
           return json({ invites: await invites(env).list() });
@@ -487,6 +490,9 @@ const routes = {
           },
           handler: {
             async fetch(req, _, context) {
+              // A client can narrow a token when it refreshes.
+              if (!context.auth.scope.includes("diary:read"))
+                return insufficientScope(context.auth, ["diary:read"]);
               const { userId, zone, source } =
                 context.props as unknown as Connection & { zone: string };
               return tools(req, context, {
