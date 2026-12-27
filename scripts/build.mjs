@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   mkdirSync,
+  renameSync,
   readdirSync,
   readFileSync,
   writeFileSync,
@@ -80,10 +81,11 @@ const escape = (s) =>
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+const numeric = new Intl.Collator("en", { numeric: true });
 export function index(root) {
   mkdirSync(root, { recursive: true });
   const groups = new Map();
-  for (const path of files(root).sort()) {
+  for (const path of files(root).sort(numeric.compare)) {
     const [day, id, ...rest] = relative(root, path).split("/");
     if (!/^\d{4}-\d\d-\d\d$/.test(day) || !rest.length) continue;
     const key = day + " / " + id;
@@ -130,14 +132,22 @@ export function artifactIndex(root) {
     if (!/^\d{4}-\d\d-\d\d$/.test(day)) continue;
     for (const entry of readdirSync(join(root, day), {
       withFileTypes: true,
-    }).reverse()) {
+    }).sort((a, b) => numeric.compare(b.name, a.name))) {
       if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
       const dir = join(root, day, entry.name);
       const url = day + "/" + encodeURIComponent(entry.name) + "/";
       const manifest = join(dir, "build.json");
-      const meta = existsSync(manifest)
-        ? JSON.parse(readFileSync(manifest, "utf8"))
-        : {};
+      let meta = {};
+      if (existsSync(manifest)) {
+        try {
+          const data = JSON.parse(readFileSync(manifest, "utf8"));
+          if (!data || typeof data !== "object" || Array.isArray(data))
+            throw Error();
+          meta = data;
+        } catch {
+          meta = { status: "Unreadable build metadata" };
+        }
+      }
       const links = readdirSync(dir, { withFileTypes: true })
         .filter(
           (f) => !f.name.startsWith(".") && (f.isDirectory() || f.isFile()),
@@ -159,9 +169,9 @@ export function artifactIndex(root) {
           "</h2><p>" +
           escape(
             [
-              meta.mode,
-              meta.status,
-              meta.commit?.slice(0, 8),
+              typeof meta.mode === "string" ? meta.mode : "",
+              typeof meta.status === "string" ? meta.status : "",
+              typeof meta.commit === "string" ? meta.commit.slice(0, 8) : "",
               meta.dirty ? "local changes" : "",
             ]
               .filter(Boolean)
@@ -233,11 +243,14 @@ function main() {
     attempt: env.GITHUB_RUN_ATTEMPT,
   };
   function manifest(status) {
-    for (const folder of [dir, artifacts])
+    for (const folder of [dir, artifacts]) {
+      const temp = join(folder, ".build.json.tmp");
       writeFileSync(
-        join(folder, "build.json"),
+        temp,
         JSON.stringify({ ...record, status }, null, 2) + "\n",
       );
+      renameSync(temp, join(folder, "build.json"));
+    }
   }
   manifest(mode === "ci" ? "compile" : "started");
   artifactIndex(join(mobile, "artifacts"));

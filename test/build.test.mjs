@@ -57,3 +57,26 @@ test("catalog keeps same-named shots separate and leaves logs out", (t) => {
     /261227.01\/native\//,
   );
 });
+test("catalog sorts three-digit sequences and isolates interrupted metadata", (t) => {
+  const root = scratch(t);
+  for (const n of [99, 100]) {
+    const { dir } = allocate(root, "2026-12-27", undefined, n);
+    writeFileSync(join(dir, "sample.png"), "demo");
+    writeFileSync(
+      join(dir, "build.json"),
+      n === 99 ? "{" : JSON.stringify({ status: "passed" }),
+    );
+  }
+  for (const render of [index, artifactIndex]) {
+    render(root);
+    const html = readFileSync(join(root, "index.html"), "utf8");
+    assert.ok(
+      html.includes("261227.100") &&
+        html.indexOf("261227.100") < html.indexOf("261227.99"),
+    );
+    if (render === artifactIndex) {
+      assert.match(html, /Unreadable build metadata/);
+      assert.match(html, /passed/);
+    }
+  }
+});
