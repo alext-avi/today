@@ -101,6 +101,9 @@ async function streamedPost(path, data, status) {
     status,
   );
 }
+await streamedPost("/v1/welcome_goals", "{}".padEnd(1025), 413);
+for (const headers of [limited, widget])
+  await request("/v1/welcome_goals", json({ calories: 2000 }, headers), 401);
 await streamedPost("/v1/set_goals", "{}".padEnd(16001), 413);
 const removal = JSON.stringify({ installation: randomUUID(), token: null });
 await streamedPost("/v1/push", removal.padEnd(1025), 413);
@@ -389,6 +392,20 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     assert.equal(modern.goals.calories, 2100);
     assert.equal(modern.goals.proteinEnabled, false);
   }
+  const setup = await read(
+    "/v1/welcome_goals",
+    json({ calories: 2000, protein: 110 }, auth),
+  );
+  assert.equal(setup.goals.calories, 2000);
+  assert.equal(setup.goals.protein, 110);
+  const updated = await read(
+    "/v1/welcome_goals",
+    json({ wake: "06:00", protein: null }, auth),
+  );
+  assert.equal(updated.goals.calories, 2000);
+  assert.equal(updated.goals.wake, "06:00");
+  assert.equal(updated.goals.proteinEnabled, false);
+  assert.equal((await read("/v1/today", { headers: bobAuth })).goals, null);
   await call("set_goals", {
     calories: 2000,
     protein: 125,

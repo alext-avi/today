@@ -43,53 +43,30 @@ export const validProtein = (s: string) =>
     amount(s) > 0 &&
     amount(s) <= 1000000);
 
-export type GoalWrite =
-  | {
-      action: "set_goals";
-      input: { calories: number; wake?: string; sleep?: string };
-    }
-  | {
-      action: "set_target";
-      input: Pick<Target, "key" | "amount" | "direction" | "pinned">;
-    }
-  | { action: "remove_target"; input: { key: "protein" } };
+export type GoalPatch = {
+  calories?: number;
+  wake?: string;
+  sleep?: string;
+  protein?: number | null;
+};
 
-// The writes that turn `start` into `f`, or null while something needs correcting.
-// Send edited values only, so goals this screen doesn't show and changes made
-// elsewhere survive. A set_goals target list would delete every other target.
-export function goalWrites(start: GoalFields, f: GoalFields) {
+// Omit untouched fields. In particular, moving bedtime must never resubmit
+// an old calorie goal, and editing protein must preserve its direction and pin.
+export function goalPatch(start: GoalFields, f: GoalFields): GoalPatch | null {
   if (
     !validCalories(f.calories) ||
     !validProtein(f.protein) ||
     !validHours(f.wake, f.sleep)
   )
     return null;
-  const writes: GoalWrite[] = [];
-  const hours = f.wake !== start.wake || f.sleep !== start.sleep;
-  if (hours || Number(f.calories) !== Number(start.calories))
-    writes.push({
-      action: "set_goals",
-      input: {
-        calories: Number(f.calories),
-        ...(hours ? { wake: f.wake, sleep: f.sleep } : {}),
-      },
-    });
-  const next = f.protein.trim() ? amount(f.protein) : null;
-  const { proteinGoal } = start;
-  if (next === null) {
-    if (proteinGoal)
-      writes.push({ action: "remove_target", input: { key: "protein" } });
-  } else if (next !== proteinGoal?.amount)
-    writes.push({
-      action: "set_target",
-      input: {
-        key: "protein",
-        direction: proteinGoal?.direction ?? "min",
-        pinned: proteinGoal?.pinned ?? true,
-        amount: next,
-      },
-    });
-  return writes;
+  const patch: GoalPatch = {};
+  if (Number(f.calories) !== Number(start.calories))
+    patch.calories = Number(f.calories);
+  if (f.wake !== start.wake) patch.wake = f.wake;
+  if (f.sleep !== start.sleep) patch.sleep = f.sleep;
+  const protein = f.protein.trim() ? amount(f.protein) : null;
+  if (protein !== (start.proteinGoal?.amount ?? null)) patch.protein = protein;
+  return patch;
 }
 
 // The starting point once `f` is saved, for someone who goes back a screen.

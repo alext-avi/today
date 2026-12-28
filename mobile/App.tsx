@@ -11,6 +11,7 @@ import { MealSlots, SlotPicker, SlotReminders } from "./ui/MealSlots";
 import { Diagnostics } from "./ui/Diagnostics";
 import * as Apple from "expo-apple-authentication";
 import { Account } from "./ui/Account";
+import { Welcome } from "./ui/Welcome";
 import { SignIn } from "./ui/SignIn";
 import React, { useState, useEffect, useRef } from "react";
 import {
@@ -122,6 +123,7 @@ function Dashboard() {
   const [ready, setReady] = useState(false),
     [key, setKey] = useState(""),
     [data, setData] = useState<Today | null>(null);
+  const [welcome, setWelcome] = useState(false);
   const [busy, setBusy] = useState(false),
     lock = useRef(false),
     [error, setError] = useState(""),
@@ -203,9 +205,17 @@ function Dashboard() {
   const current = data && data.day === day(data.zone) ? data : null;
   // Background refreshes skip while something is running. A choice someone just
   // confirmed waits its turn instead, so it is never silently dropped.
-  async function run(fn: () => Promise<void>, wait = false) {
+  async function run(
+    fn: () => Promise<void>,
+    wait = false,
+    reportToSetup = false,
+  ) {
     while (wait && lock.current) await new Promise((r) => setTimeout(r, 100));
-    if (lock.current) return;
+    if (lock.current) {
+      if (reportToSetup)
+        throw Error("Today is refreshing. Try again in a moment.");
+      return;
+    }
     lock.current = true;
     setBusy(true);
     setError("");
@@ -217,6 +227,7 @@ function Dashboard() {
         await leave().catch((left) => {
           text += " " + errorText(left);
         });
+      if (reportToSetup && !(e instanceof SignedOut)) throw Error(text);
       setError(text);
     } finally {
       setBusy(false);
@@ -227,6 +238,7 @@ function Dashboard() {
   // person's diary stays on screen, in the widget or on the Watch.
   async function leave() {
     setShownKey(null);
+    setWelcome(false);
     setKey("");
     setData(null);
     setWrite(false);
@@ -255,6 +267,7 @@ function Dashboard() {
         throw e;
       }
       setKey(session.token);
+      setWelcome(session.created === true);
       await refresh(session.token);
     });
   }
@@ -484,28 +497,32 @@ function Dashboard() {
       setProposal(undefined);
     });
   }
-  function toggle(v: boolean, exporting: boolean) {
-    void run(async () => {
-      if (v) {
-        if (!native) throw Error("Install a native iOS build to use Health.");
-        try {
-          await native.authorize(exporting, tracked);
-        } catch (e) {
-          failure("health", "authorize");
-          throw e;
+  function toggle(v: boolean, exporting: boolean, setup = false) {
+    return run(
+      async () => {
+        if (v) {
+          if (!native) throw Error("Install a native iOS build to use Health.");
+          try {
+            await native.authorize(exporting, tracked);
+          } catch (e) {
+            failure("health", "authorize");
+            throw e;
+          }
         }
-      }
-      await Storage.setItem(exporting ? "export" : "activity", v ? "1" : "0");
-      if (exporting) setWrite(v);
-      else setActivity(v);
-      await refresh(
-        key,
-        "today",
-        undefined,
-        exporting ? activity : v,
-        exporting ? v : write,
-      );
-    });
+        await Storage.setItem(exporting ? "export" : "activity", v ? "1" : "0");
+        if (exporting) setWrite(v);
+        else setActivity(v);
+        await refresh(
+          key,
+          "today",
+          undefined,
+          exporting ? activity : v,
+          exporting ? v : write,
+        );
+      },
+      false,
+      setup,
+    );
   }
   function send() {
     void run(async () => {
@@ -588,6 +605,26 @@ function Dashboard() {
           {warning}
         </ScrollView>
       </SafeAreaView>
+    );
+  if (welcome)
+    return (
+      <Welcome
+        today={current}
+        close={() => setWelcome(false)}
+        write={(patch) =>
+          run(() => refresh(key, "welcome_goals", patch), false, true)
+        }
+        health={
+          native
+            ? {
+                activity,
+                exporting: write,
+                active,
+                change: (on, exporting) => toggle(on, exporting, true),
+              }
+            : undefined
+        }
+      />
     );
   return (
     <SafeAreaView testID="today-screen" style={s.screen}>
@@ -1121,6 +1158,15 @@ function Dashboard() {
                     }}
                   />
                 )}
+                <Button
+                  muted
+                  text="Review setup"
+                  disabled={busy}
+                  press={() => {
+                    closePanel();
+                    setWelcome(true);
+                  }}
+                />
                 <ThemePicker />
                 <Button
                   muted

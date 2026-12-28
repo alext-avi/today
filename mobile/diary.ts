@@ -158,6 +158,7 @@ export function day(zone: string) {
 export const demo = preview || /^http:\/\/127\.0\.0\.1:\d+$/.test(endpoint);
 // Issued together by the server at sign-in, and revoked together at sign-out.
 export type Session = {
+  created?: boolean;
   token: string;
   widget: string;
   targets: string;

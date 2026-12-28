@@ -96,7 +96,7 @@ createServer(async (req, res) => {
     const op = path.slice(4);
     if (
       status === 200 &&
-      (["widget", "today", "changes"].includes(op) ||
+      (["widget", "today", "changes", "welcome_goals"].includes(op) ||
         Object.hasOwn(schemas, op))
     ) {
       const source =
@@ -149,7 +149,13 @@ createServer(async (req, res) => {
         ["/v1/set_target", "/v1/remove_target"].includes(path) &&
         req.headers.authorization === "Bearer " + tokens.targets;
       if (path === "/v1/session" && req.method === "POST")
-        return send(200, tokens);
+        return send(200, {
+          ...tokens,
+          created: !db
+            .prepare("SELECT id FROM users WHERE id='demo'")
+            .bind()
+            .first("id"),
+        });
       if (!siri && req.headers.authorization !== "Bearer demo")
         return send(401, { error: "Sign in again.", code: "signed_out" });
       if (path === "/v1/diagnostics" && req.method === "GET")
@@ -168,6 +174,7 @@ createServer(async (req, res) => {
       if (
         req.method !== "POST" ||
         (action !== "diagnostics" &&
+          action !== "welcome_goals" &&
           !Object.hasOwn(schemas, action) &&
           !Object.hasOwn(accountRoutes, action))
       )
@@ -183,6 +190,8 @@ createServer(async (req, res) => {
           200,
           await accountRoutes[action](account(env, person()), JSON.parse(body)),
         );
+      if (action === "welcome_goals")
+        return send(200, await service().welcomeGoals(JSON.parse(body)));
       const result = await service().apply(action, JSON.parse(body));
       if (siri) {
         const { day, zone, asOf, goals, calories, protein, targets } = result;

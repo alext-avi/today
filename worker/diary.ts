@@ -32,6 +32,15 @@ const food = z
     estimated: z.boolean(),
   })
   .strict();
+// The phone setup screen edits a subset of settings, never a replacement list.
+const welcomeGoals = z
+  .strictObject({
+    calories: z.int().positive().max(50000).optional(),
+    wake: clockTime.optional(),
+    sleep: clockTime.optional(),
+    protein: targetSchema.shape.amount.nullable().optional(),
+  })
+  .refine((p) => Object.keys(p).length > 0);
 const existing = z.object({ id, revision: z.int().positive() });
 export const schemas = {
   save_slot: saveSlot,
@@ -716,6 +725,55 @@ export function diary(
     today,
     totals,
     apply,
+    async welcomeGoals(raw: unknown) {
+      const patch = welcomeGoals.parse(raw);
+      // Read unedited fields inside the write transaction. An MCP or Siri
+      // change between opening the form and saving must survive this update.
+      const queries = [
+        sql(
+          `INSERT INTO settings(user_id, calories, wake, sleep)
+         VALUES(?1, coalesce(?2,(SELECT calories FROM settings WHERE user_id=?1)),
+           coalesce(?3,(SELECT wake FROM settings WHERE user_id=?1),'07:00'),
+           coalesce(?4,(SELECT sleep FROM settings WHERE user_id=?1),'23:00'))
+         ON CONFLICT(user_id) DO UPDATE SET calories=excluded.calories,
+           wake=excluded.wake,sleep=excluded.sleep`,
+          user,
+          patch.calories ?? null,
+          patch.wake ?? null,
+          patch.sleep ?? null,
+        ),
+      ];
+      if (patch.protein === null)
+        queries.push(
+          sql(
+            "DELETE FROM nutrient_targets WHERE user_id=? AND key='protein'",
+            user,
+          ),
+        );
+      else if (patch.protein !== undefined)
+        queries.push(
+          sql(
+            "INSERT INTO nutrient_targets(user_id,key,amount,direction) VALUES(?,'protein',?,'min') ON CONFLICT(user_id,key) DO UPDATE SET amount=excluded.amount",
+            user,
+            patch.protein,
+          ),
+        );
+      try {
+        await db.batch(queries);
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          /CHECK constraint failed: wake<sleep|NOT NULL constraint failed: settings.calories/.test(
+            error.message,
+          )
+        )
+          throw new Conflict(
+            "Check calories and waking hours. Reopen setup to load any changes.",
+          );
+        throw error;
+      }
+      return today();
+    },
     changes: async (after: number) =>
       (
         await sql(

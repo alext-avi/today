@@ -16,7 +16,7 @@ import {
   afterSave,
   complications,
   exportText,
-  goalWrites,
+  goalPatch,
   phrases,
   startingGoals,
   unknown,
@@ -24,7 +24,7 @@ import {
   validHours,
   validProtein,
   type GoalFields,
-  type GoalWrite,
+  type GoalPatch,
   watchText,
   widgetText,
 } from "../welcome";
@@ -87,7 +87,7 @@ export function Welcome({
 }: {
   today: Today | null;
   name?: string;
-  write: (goal: GoalWrite) => Promise<unknown>;
+  write: (goal: GoalPatch) => Promise<unknown>;
   close: () => void;
   health?: Health;
   check?: typeof readConnections;
@@ -145,8 +145,8 @@ export function Welcome({
   }
   const set =
     (key: "calories" | "protein" | "wake" | "sleep") => (value: string) =>
-      setFields((f) => f && { ...f, [key]: value });
-  const goals = start && fields && goalWrites(start, fields);
+      !lock.current && setFields((f) => f && { ...f, [key]: value });
+  const goals = start && fields && goalPatch(start, fields);
   const hint = !fields?.calories.trim()
     ? ""
     : !validCalories(fields.calories)
@@ -373,7 +373,8 @@ export function Welcome({
                       </Text>
                     )}
                   <Text style={s.small}>
-                    Activity never changes your goals.
+                    Activity never changes your goals. Export includes past
+                    meals. Turning it off leaves existing samples in Health.
                   </Text>
                 </View>
               )}
@@ -392,7 +393,7 @@ export function Welcome({
                 disabled={busy || !goals}
                 press={() =>
                   void run(async () => {
-                    for (const goal of goals!) await write(goal);
+                    if (Object.keys(goals!).length) await write(goals!);
                     setStart(afterSave(start!, fields!));
                     go(1);
                   })

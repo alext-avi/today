@@ -52,12 +52,13 @@ test("goals save the entered values and keep targets the screen hides", async ({
     await page
       .getByLabel("Protein · g · optional", { exact: true })
       .fill("130");
-    await page.route("**/v1/set_target", (route) => route.abort(), {
+    await page.route("**/v1/welcome_goals", (route) => route.abort(), {
       times: 1,
     });
     await button(page, "Save goals").click();
     await expect(page.getByRole("alert")).toBeVisible();
     await expect(calories).toHaveValue("2100");
+    expect((await read()).goals.calories).toBe(2000);
     await button(page, "Save goals").click();
     await expect(heading(page, "Ask Siri")).toBeVisible();
     const after = await read();
@@ -157,4 +158,17 @@ test("every screen fits a narrow phone in dark mode", async ({ page }) => {
     expect(Math.min(...color.slice(0, 3))).toBeGreaterThan(150);
     await button(page, next).click();
   }
+});
+
+test("Settings can reopen setup and close without changing goals", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Settings", { exact: true }).click();
+  await button(page, "Review setup").click();
+  await expect(heading(page, "Welcome to Today")).toBeVisible();
+  await button(page, "Skip for now").click();
+  await expect(heading(page, "Ask Siri")).toBeVisible();
+  await button(page, "Close setup").click();
+  await expect(page.getByLabel("Settings", { exact: true })).toBeVisible();
 });

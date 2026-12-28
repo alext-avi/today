@@ -37,8 +37,8 @@ function WelcomePreview() {
     <Welcome
       today={today ?? null}
       name={options.get("name") ?? undefined}
-      write={async ({ action, input }) =>
-        setToday(await api("demo", action, input))
+      write={async (input) =>
+        setToday(await api("demo", "welcome_goals", input))
       }
       close={() => setOpen(false)}
       health={{
