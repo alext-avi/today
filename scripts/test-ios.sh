@@ -7,16 +7,28 @@ if command -v brew >/dev/null && [[ -d "$(brew --prefix openjdk@21)/libexec/open
   export JAVA_HOME="$(brew --prefix openjdk@21)/libexec/openjdk.jdk/Contents/Home"
   export PATH="$JAVA_HOME/bin:$PATH"
 fi
-if [[ ${1:-} != --preview ]]; then maestro --version; fi
+# --preview: demo data. --local: your own Worker on localhost:8787, with test people.
+mode=${1:-}
+if [[ -n "$mode" && "$mode" != --preview && "$mode" != --local ]]; then echo "Use --preview, --local or no option."; exit 1; fi
+if [[ -z "$mode" ]]; then maestro --version; fi
 runtime=$(xcrun simctl list runtimes -j | node -e 'const list=JSON.parse(require("fs").readFileSync(0)).runtimes.filter(r=>r.isAvailable&&r.identifier.includes("SimRuntime.iOS-"));console.log(list.at(-1)?.identifier||"")')
 if [[ -z "$runtime" ]]; then echo "Install iOS with xcodebuild -downloadPlatform iOS first."; exit 1; fi
 out="${TODAY_ARTIFACTS:?Run npm run test:ios or npm run simulator}/native"
 mkdir -p "$out"
+if [[ "$mode" == --local ]] && ! curl -fsS http://localhost:8787/health >/dev/null; then echo "Start the local Worker with npm run dev first."; exit 1; fi
 if [[ ! -e mobile/ios/Today.xcodeproj/project.pbxproj ]]; then (cd mobile && CI=1 npx expo prebuild -p ios --no-install); fi
 (cd mobile/ios && pod install > "$out/pods.log" 2>&1) || { tail -20 "$out/pods.log"; exit 1; }
 export EXPO_PUBLIC_SERVER="http://127.0.0.1:4187"
-if [[ ${1:-} == --preview ]]; then
+name="Today Preview"
+start=(node --experimental-strip-types scripts/preview.mjs --simulator)
+hint="Choose Open demo diary on first launch."
+if [[ "$mode" == --preview ]]; then
   export EXPO_PUBLIC_SERVER="http://127.0.0.1:4189"
+elif [[ "$mode" == --local ]]; then
+  export EXPO_PUBLIC_SERVER="http://localhost:8787"
+  name="Today Local"
+  start=(npm run test-login)
+  hint="Choose Sign in as Test One."
 fi
 # Keep each archive independent of simultaneous builds in other worktrees.
 derived=$(mktemp -d "${TMPDIR:-/tmp}/today-xcode.XXXXXXXX")
@@ -27,10 +39,10 @@ bash scripts/archive-ios.sh "$app"
 test -d "$app/PlugIns/TodayWidget.appex"
 test -d "$app/Watch/TodayWatch.app/PlugIns/TodayComplications.appex"
 test -f "$app/Metadata.appintents/extract.actionsdata"
-if [[ ${1:-} == --preview ]]; then
-  device=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices[process.argv[1]]; console.log(d?.find(v=>v.name==="Today Preview")?.udid||"")' "$runtime")
-  if [[ -z "$device" ]]; then device=$(xcrun simctl create "Today Preview" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime"); fi
-  node --experimental-strip-types scripts/preview.mjs --simulator &
+if [[ -n "$mode" ]]; then
+  device=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices[process.argv[1]]; console.log(d?.find(v=>v.name===process.argv[2])?.udid||"")' "$runtime" "$name")
+  if [[ -z "$device" ]]; then device=$(xcrun simctl create "$name" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime"); fi
+  "${start[@]}" &
   server=$!
   trap 'rm -rf "$derived"; kill "$server" 2>/dev/null || true' EXIT
   xcrun simctl bootstatus "$device" -b
@@ -45,7 +57,7 @@ if [[ ${1:-} == --preview ]]; then
   fi
   xcrun simctl launch --terminate-running-process "$device" com.alexanderjthomas.today
   open -a Simulator --args -CurrentDeviceUDID "$device"
-  echo "Today Preview is running. Use demo as the key on first launch. Press Ctrl+C to stop the preview server."
+  echo "$name is running. $hint Press Ctrl+C to stop its server."
   wait "$server"
   exit 0
 fi

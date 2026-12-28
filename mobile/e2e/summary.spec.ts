@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 
-test("widget sees totals only and the HealthKit change feed needs the owner key", async ({
+test("widget sees totals only and the HealthKit change feed needs the session", async ({
   request,
 }) => {
   const owner = { authorization: "Bearer demo" };

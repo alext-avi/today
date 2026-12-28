@@ -1,38 +1,77 @@
-import { voice, voiceAuthorized, voiceRoute } from "./voice.ts";
+import { voice, voiceRoute, voiceRoutes } from "./voice.ts";
 import { type PushEnv, configured, dispatch, register } from "./push.ts";
 import {
+  insufficientScope,
   OAuthAuthorizationServer,
+  OAuthError,
   OAuthResourceServer,
 } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "agents/mcp/server";
 import { z } from "zod";
-import { authorize } from "./auth.mjs";
+import { authorize, canWrite } from "./auth.ts";
 import {
-  matches,
-  matchesTargets,
-  matchesWidget,
-  validOwnerKey,
-} from "./credentials.mjs";
+  account,
+  allowed as within,
+  cleanUp,
+  flushRevocations,
+  invites,
+  signIn,
+  oldHashes,
+  unsealed,
+  type AccountEnv,
+} from "./accounts.ts";
+import { appleReady, Denied } from "./apple.ts";
+import { authenticate, bearer, matches, strong } from "./credentials.ts";
 import { server } from "./mcp.mjs";
 import { diary, Conflict, schemas, type Action } from "./diary.ts";
 import { begin, diagnostics } from "./diagnostics.ts";
-import { chat } from "./chat.ts";
-type Env = PushEnv & {
-  DB: D1Database;
-  OAUTH_KV: KVNamespace;
-  ORIGIN: string;
-  OWNER_GITHUB_ID?: string;
-  OWNER_KEY: string;
-  ZONE: string;
-  OPENAI_API_KEY?: string;
-  CHAT_MODEL?: string;
-};
+import { chat, chatOn, type ChatEnv } from "./chat.ts";
+type Env = PushEnv &
+  AccountEnv &
+  ChatEnv & {
+    OAUTH_KV: KVNamespace;
+    OPERATOR_KEY: string;
+    USER_LIMIT?: RateLimit;
+    IP_LIMIT?: RateLimit;
+  };
+type Connection = { userId?: string; connection?: string; source?: string };
 const json = (data: unknown, status = 200) =>
   Response.json(data, {
     status,
     headers: { "Cache-Control": "private, no-store" },
   });
 class TooLarge extends Error {}
+class TooMany extends Error {}
+async function limit(limiter: RateLimit | undefined, key: string) {
+  if (limiter && !(await limiter.limit({ key })).success) throw new TooMany();
+}
+const ready = (env: Env) =>
+  strong(env.HASH_KEY) &&
+  strong(env.ENCRYPTION_KEY) &&
+  strong(env.OPERATOR_KEY) &&
+  appleReady(env);
+// Paths that cost a write or a call to Apple before anyone is identified.
+const guarded = [
+  "/v1/session",
+  "/authorize",
+  "/apple/callback",
+  "/oauth/register",
+  "/oauth/token",
+];
+// One home or phone usually holds a whole IPv6 /64, so count that as one address.
+export function network(address: string | null) {
+  const ip = address?.replace(/^::ffff:(?=[\d.]+$)/i, "");
+  if (!ip?.includes(":")) return ip ?? "unknown";
+  const [head, tail] = ip.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const gap =
+    tail === undefined ? 0 : Math.max(0, 8 - left.length - right.length);
+  return [...left, ...Array(gap).fill("0"), ...right]
+    .slice(0, 4)
+    .map((part) => part.replace(/^0+(?=.)/, "").toLowerCase())
+    .join(":");
+}
 // Enforce limits on the bytes received, not a client-supplied Content-Length.
 async function readJson(request: Request, limit: number): Promise<unknown> {
   if (Number(request.headers.get("content-length")) > limit)
@@ -68,12 +107,18 @@ export default {
     ctx: ExecutionContext,
   ) {
     // The cron runs every minute for reminders. Hourly is enough for cleanup.
-    if (new Date(controller.scheduledTime).getUTCMinutes() === 0)
+    if (new Date(controller.scheduledTime).getUTCMinutes() === 0) {
+      ctx.waitUntil(
+        cleanUp(env, controller.scheduledTime).catch(() =>
+          console.warn("account cleanup failed"),
+        ),
+      );
       ctx.waitUntil(
         diagnostics(env.DB)
           .prune(controller.scheduledTime)
           .catch(() => console.warn("diagnostic cleanup failed")),
       );
+    }
     await dispatch(env, new Date());
   },
   async fetch(
@@ -102,6 +147,7 @@ export default {
             trace.operation,
             response.status,
             duration,
+            trace.user,
           )
           .catch(() => console.warn("diagnostic write failed")),
       );
@@ -111,6 +157,67 @@ export default {
     return out;
   },
 };
+function authorizationServer(env: Env) {
+  const resource = env.ORIGIN + "/mcp";
+  return new OAuthAuthorizationServer({
+    issuer: env.ORIGIN,
+    resources: [resource],
+    defaultResource: resource,
+    scopesSupported: ["diary:read", "diary:write", "offline_access"],
+    accessTokenTTL: 600,
+    refreshTokenTTL: 2592000,
+    clientRegistrationEndpoint: "/oauth/register",
+    clientRegistrationTTL: 86400,
+    clientIdMetadataDocumentEnabled: true,
+    // The default keeps a copy of any document a stranger names, one KV write each.
+    clientIdMetadataDocumentFallback: false,
+    // Ends the grant itself once its approval is gone, including grants from the
+    // single-owner version, so clients reconnect instead of refreshing forever.
+    tokenExchangeCallback: async ({ props }) => {
+      if (!(await connected(env, props)))
+        throw new OAuthError("invalid_grant", {
+          description: "Access was revoked. Reconnect.",
+        });
+    },
+  });
+}
+// Returns the person's time zone when the approval still stands.
+async function connected(env: Env, props: Connection) {
+  if (!props?.connection || !props.userId) return null;
+  const row = (
+    await env.DB.prepare(
+      "SELECT c.used_at,u.zone FROM connections c JOIN users u ON u.id=c.user_id WHERE c.id=? AND c.user_id=?",
+    )
+      .bind(props.connection, props.userId)
+      .all<{ used_at: number; zone: string }>()
+  ).results[0];
+  if (row && row.used_at < Date.now() - 3600000)
+    // Only bookkeeping: a full write quota must not stop someone reading.
+    try {
+      await env.DB.prepare("UPDATE connections SET used_at=? WHERE id=?")
+        .bind(Date.now(), props.connection)
+        .run();
+    } catch {}
+  return row?.zone ?? null;
+}
+// Ends grants in KV so clients are told to reconnect instead of refreshing forever.
+// Access has already ended: the D1 rows checked on every request are gone.
+async function endGrants(env: Env, userId: string, connection?: string) {
+  try {
+    const oauth = authorizationServer(env).getOAuthApi(env);
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await oauth.listUserGrants(userId, { cursor });
+      for (const { id, metadata } of page.items)
+        if (!connection || metadata?.connection === connection) ids.push(id);
+      cursor = page.cursor;
+    } while (cursor);
+    for (const id of ids) await oauth.revokeGrant(id, userId);
+  } catch {
+    console.warn("grant cleanup failed");
+  }
+}
 const routes = {
   async fetch(
     request: Request,
@@ -122,11 +229,7 @@ const routes = {
       path = url.pathname;
     if (url.origin !== env.ORIGIN) return json({ error: "Invalid host" }, 421);
     if (path === "/health")
-      // matches() rejects keys under 32 characters, so readiness must too.
-      return json({
-        service: "today",
-        ready: validOwnerKey(env.OWNER_KEY),
-      });
+      return json({ service: "today", ready: ready(env) });
     const origin = request.headers.get("origin");
     if (
       path === "/mcp" &&
@@ -134,8 +237,59 @@ const routes = {
       ![env.ORIGIN, "https://chatgpt.com"].includes(origin)
     )
       return json({ error: "Invalid origin" }, 403);
-    const store = diary(env.DB, env.ZONE);
+    // Everything a principal can reach is bound to their user id here.
+    const enter = async (who: { userId: string; zone: string }) => {
+      // Refused requests stay unidentified, so they are sampled, not stored one by one.
+      await limit(env.USER_LIMIT, who.userId);
+      trace.authenticated = true;
+      trace.user = who.userId;
+      return diary(env.DB, who.userId, who.zone);
+    };
     try {
+      const operator = path.startsWith("/operator/");
+      const from = network(request.headers.get("cf-connecting-ip"));
+      if (operator || guarded.includes(path))
+        await limit(env.IP_LIMIT, from + (operator ? "/operator" : path));
+      // Open to anyone, and each one is a KV write. The free plan allows 1,000 a day,
+      // so no single network may use more than 800. Hosted
+      // clients register from their vendor's address, which many people share.
+      const budget =
+        path === "/oauth/register" && request.method === "POST"
+          ? 12
+          : path === "/authorize" && ["GET", "POST"].includes(request.method)
+            ? 20
+            : 0;
+      if (budget && !(await within(env, path, from, budget)))
+        return json({ error: "Too many tries. Wait an hour." }, 429);
+      if (operator) {
+        // Issues invites and reads telemetry. It has no route to anyone's diary.
+        if (!matches(env.OPERATOR_KEY, bearer(request)))
+          return json({ error: "Check your operator key." }, 401);
+        if (path === "/operator/diagnostics" && request.method === "GET")
+          return json({
+            events: await diagnostics(env.DB).recent(
+              null,
+              url.searchParams.get("ref") ?? "",
+              url.searchParams.get("issues") === "1",
+            ),
+            oldKeyTokens: await unsealed(env),
+            oldKeyHashes: await oldHashes(env),
+          });
+        if (path === "/operator/invites" && request.method === "GET")
+          return json({ invites: await invites(env).list() });
+        if (path === "/operator/invites" && request.method === "POST")
+          return json(await invites(env).create(await readJson(request, 1024)));
+        if (path === "/operator/revoke_invite" && request.method === "POST") {
+          await invites(env).revoke(await readJson(request, 1024));
+          return json({ ok: true });
+        }
+        return json({ error: "Not found" }, 404);
+      }
+      if (path === "/v1/session") {
+        if (request.method !== "POST")
+          return json({ error: "Invalid method" }, 405);
+        return json(await signIn(env, await readJson(request, 16000)));
+      }
       if (path.startsWith("/v1/")) {
         // Older native clients divide by the protein goal. Fall back to their
         // unconfigured state when the owner has disabled that goal.
@@ -152,33 +306,48 @@ const routes = {
             return { ...data, goals: null };
           return data;
         };
-        const key = request.headers
-          .get("Authorization")
-          ?.match(/^Bearer (.+)$/)?.[1];
         const operation = path.slice(4);
         if (voiceRoute(operation)) {
-          if (!voiceAuthorized(operation, env.OWNER_KEY, key))
+          const parts = bearer(request)?.split(".") ?? [];
+          const both = operation === "voice_both";
+          if (parts.length !== (both ? 2 : 1))
             return json({ error: "Unauthorized" }, 401);
-          trace.authenticated = true;
+          const who = await authenticate(env, parts[0]);
+          if (!who || who.kind !== voiceRoutes[operation])
+            return json({ error: "Unauthorized" }, 401);
+          if (both) {
+            const logging = await authenticate(env, parts[1]);
+            if (
+              logging?.kind !== "log" ||
+              logging.userId !== who.userId ||
+              !who.parent ||
+              logging.parent !== who.parent
+            )
+              return json({ error: "Unauthorized" }, 401);
+          }
           if (request.method !== "POST")
             return json({ error: "Invalid method" }, 405);
           return json(
-            await voice(env.DB, store)(
+            await voice(env.DB, await enter(who))(
               operation,
               await readJson(request, 8192),
             ),
           );
         }
-        if (path === "/v1/widget" && matchesWidget(env.OWNER_KEY, key)) {
-          trace.authenticated = true;
+        const who = await authenticate(env, bearer(request));
+        // Each kind of credential reaches only its own routes. MCP keys reach none.
+        const allowed =
+          who?.kind === "session" ||
+          (who?.kind === "widget" && path === "/v1/widget") ||
+          (who?.kind === "targets" &&
+            request.method === "POST" &&
+            (path === "/v1/set_target" || path === "/v1/remove_target"));
+        if (!who || !allowed)
+          return json({ error: "Sign in again.", code: "signed_out" }, 401);
+        const store = await enter(who);
+        if (path === "/v1/widget")
           return json(nativeSummary(await store.totals()));
-        }
-        if (
-          request.method === "POST" &&
-          (path === "/v1/set_target" || path === "/v1/remove_target") &&
-          matchesTargets(env.OWNER_KEY, key)
-        ) {
-          trace.authenticated = true;
+        if (who.kind === "targets") {
           const result = await store.apply(
             path === "/v1/set_target" ? "set_target" : "remove_target",
             await readJson(request, 1024),
@@ -187,11 +356,39 @@ const routes = {
           const { day, zone, asOf, goals, calories, protein, targets } = result;
           return json({ day, zone, asOf, goals, calories, protein, targets });
         }
-        if (!matches(env.OWNER_KEY, key))
-          return json({ error: "Check your owner key." }, 401);
-        trace.authenticated = true;
+        const me = account(env, who);
+        if (path === "/v1/account" && request.method === "GET")
+          return json(await me.read());
+        if (request.method === "POST")
+          switch (path) {
+            case "/v1/profile":
+              return json(await me.update(await readJson(request, 1024)));
+            case "/v1/create_key":
+              return json(await me.createKey(await readJson(request, 1024)));
+            case "/v1/revoke_access": {
+              const { id, account } = await me.revoke(
+                await readJson(request, 1024),
+              );
+              ctx.waitUntil(endGrants(env, who.userId, id));
+              return json(account);
+            }
+            case "/v1/sign_out":
+              await me.signOut();
+              return json({ ok: true });
+            case "/v1/delete_account":
+              await me.remove(await readJson(request, 1024));
+              // The account's events are gone, so don't write one for it.
+              trace.authenticated = false;
+              ctx.waitUntil(endGrants(env, who.userId));
+              ctx.waitUntil(
+                flushRevocations(env).catch(() =>
+                  console.warn("Apple revocation will retry"),
+                ),
+              );
+              return json({ ok: true });
+          }
         if (path === "/v1/push" && request.method === "POST") {
-          return (await register(env, await readJson(request, 1024)))
+          return (await register(env, who, await readJson(request, 1024)))
             ? json({ ok: true })
             : json({ error: "Remote notifications are not configured." }, 503);
         }
@@ -199,12 +396,16 @@ const routes = {
           if (request.method === "GET")
             return json({
               events: await diagnostics(env.DB).recent(
+                who.userId,
                 url.searchParams.get("ref") ?? "",
                 url.searchParams.get("issues") === "1",
               ),
             });
           if (request.method === "POST") {
-            await diagnostics(env.DB).receive(await readJson(request, 8192));
+            await diagnostics(env.DB).receive(
+              who.userId,
+              await readJson(request, 8192),
+            );
             return json({ ok: true });
           }
           return json({ error: "Invalid method" }, 405);
@@ -212,7 +413,7 @@ const routes = {
         if (request.method === "GET" && path === "/v1/today")
           return json({
             ...nativeSummary(await store.today()),
-            chatEnabled: !!env.OPENAI_API_KEY,
+            chatEnabled: chatOn(env),
             pushAvailable: configured(env),
           });
         if (request.method === "GET" && path === "/v1/changes")
@@ -227,6 +428,9 @@ const routes = {
           );
         if (request.method === "POST") {
           const action = path.slice(4);
+          // Refuse before reading a photo or touching the diary.
+          if (action === "chat" && !chatOn(env))
+            throw new Conflict("Chat is turned off.");
           const input = await readJson(
             request,
             action === "chat" ? 4500000 : 16000,
@@ -236,84 +440,98 @@ const routes = {
           if (Object.hasOwn(schemas, action))
             return json({
               ...nativeSummary(await store.apply(action as Action, input)),
-              chatEnabled: !!env.OPENAI_API_KEY,
+              chatEnabled: chatOn(env),
               pushAvailable: configured(env),
             });
         }
         return json({ error: "Unknown operation" }, 404);
       }
       const resource = env.ORIGIN + "/mcp";
-      const oauth = new OAuthAuthorizationServer({
-        issuer: env.ORIGIN,
-        resources: [resource],
-        defaultResource: resource,
-        scopesSupported: ["diary:read", "diary:write", "offline_access"],
-        accessTokenTTL: 600,
-        refreshTokenTTL: 2592000,
-        clientRegistrationEndpoint: "/oauth/register",
-        clientRegistrationTTL: 86400,
-        clientIdMetadataDocumentEnabled: true,
-      });
-      if (path === "/authorize" || path === "/callback")
+      const oauth = authorizationServer(env);
+      if (path === "/authorize" || path === "/apple/callback")
         return await authorize(request, env, oauth.getOAuthApi(env));
+      const tools = async (
+        req: Request,
+        context: ExecutionContext,
+        who: { userId: string; zone: string; write: boolean; source?: string },
+      ) => {
+        const store = await enter(who);
+        if (who.source === "chatgpt" || who.source === "claude")
+          trace.source = who.source;
+        const measured = {
+          async apply(action: Action, args: unknown) {
+            const started = Date.now();
+            let status = 200;
+            try {
+              return await store.apply(action, args);
+            } catch (e) {
+              status =
+                e instanceof Conflict
+                  ? 409
+                  : e instanceof z.ZodError
+                    ? 400
+                    : 503;
+              throw e;
+            } finally {
+              ctx.waitUntil(
+                diagnostics(env.DB)
+                  .record(
+                    trace.id,
+                    trace.source,
+                    action,
+                    status,
+                    Date.now() - started,
+                    who.userId,
+                  )
+                  .catch(() => console.warn("diagnostic write failed")),
+              );
+            }
+          },
+        };
+        return createMcpHandler(() => server(measured, who.write, trace.id), {
+          route: "/mcp",
+        })(req, env, context);
+      };
+      const token = bearer(request);
+      if (path === "/mcp" && token?.startsWith("today_")) {
+        const who = await authenticate(env, token);
+        if (who?.kind !== "mcp") {
+          const response = json({ error: "Key not accepted" }, 401);
+          response.headers.set(
+            "WWW-Authenticate",
+            `Bearer error="invalid_token", resource_metadata="${env.ORIGIN}/.well-known/oauth-protected-resource/mcp"`,
+          );
+          return response;
+        }
+        return await tools(request, ctx, who);
+      }
       if (
         path === "/mcp" ||
         path.startsWith("/.well-known/oauth-protected-resource")
       ) {
         const api = new OAuthResourceServer({
           resourceMetadata: { resource, authorization_servers: [env.ORIGIN] },
-          requiredScopes: ["diary:read", "diary:write"],
-          validateToken: () => (r, t) => oauth.validateToken(r, t, env),
+          requiredScopes: ["diary:read"],
+          // KV can keep accepting a revoked grant for a minute or more, so the
+          // connection must also exist in D1 on every request.
+          validateToken: () => async (r, t) => {
+            const valid = await oauth.validateToken<Connection>(r, t, env);
+            const zone = valid && (await connected(env, valid.props));
+            return zone ? { ...valid, props: { ...valid.props, zone } } : null;
+          },
           handler: {
             async fetch(req, _, context) {
-              if (
-                context.auth.userId !== (env.OWNER_GITHUB_ID || "owner") ||
-                !context.auth.scope.includes("diary:read")
-              )
-                return json({ error: "Forbidden" }, 403);
-              trace.authenticated = true;
-              const client = (context.props as { source?: string } | undefined)
-                ?.source;
-              if (client === "chatgpt" || client === "claude")
-                trace.source = client;
-              const measured = {
-                async apply(action: Action, args: unknown) {
-                  const started = Date.now();
-                  let status = 200;
-                  try {
-                    return await store.apply(action, args);
-                  } catch (e) {
-                    status =
-                      e instanceof Conflict
-                        ? 409
-                        : e instanceof z.ZodError
-                          ? 400
-                          : 503;
-                    throw e;
-                  } finally {
-                    ctx.waitUntil(
-                      diagnostics(env.DB)
-                        .record(
-                          trace.id,
-                          trace.source,
-                          action,
-                          status,
-                          Date.now() - started,
-                        )
-                        .catch(() => console.warn("diagnostic write failed")),
-                    );
-                  }
-                },
-              };
-              return createMcpHandler(
-                () =>
-                  server(
-                    measured,
-                    context.auth.scope.includes("diary:write"),
-                    trace.id,
-                  ),
-                { route: "/mcp" },
-              )(req, env, context);
+              // A client can narrow a token when it refreshes.
+              if (!context.auth.scope.includes("diary:read"))
+                return insufficientScope(context.auth, ["diary:read"]);
+              const { userId, zone, source } =
+                context.props as unknown as Connection & { zone: string };
+              return tools(req, context, {
+                userId: userId!,
+                zone,
+                source,
+                write: canWrite(context.auth.scope),
+              });
             },
           },
         });
@@ -325,9 +543,22 @@ const routes = {
     } catch (e) {
       if (e instanceof TooLarge)
         return json({ error: "Request too large" }, 413);
+      if (e instanceof TooMany)
+        return json({ error: "Too many requests. Wait a minute." }, 429);
+      if (e instanceof Denied)
+        return json({ error: e.message, code: e.code }, e.status);
       if (e instanceof Conflict) return json({ error: e.message }, 409);
       if (e instanceof z.ZodError || e instanceof SyntaxError)
-        return json({ error: "Check the fields and portion amounts." }, 400);
+        return json(
+          {
+            error: ["/v1/session", "/v1/profile", "/v1/create_key"].includes(
+              path,
+            )
+              ? "Check what you entered. Names can be up to 60 characters."
+              : "Check the fields and portion amounts.",
+          },
+          400,
+        );
       return json(
         { error: "Service unavailable. Refresh before retrying." },
         503,

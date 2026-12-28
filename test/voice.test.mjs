@@ -2,8 +2,8 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { database } from "./database.mjs";
-import { Conflict, diary } from "../worker/diary.ts";
+import { database, person } from "./database.mjs";
+import { Conflict } from "../worker/diary.ts";
 import { voice } from "../worker/voice.ts";
 const food = {
   description: "Oats",
@@ -15,7 +15,7 @@ const food = {
 const day = "2026-12-26";
 async function setup() {
   const db = database(),
-    store = diary(db, "America/New_York", new Date("2026-12-27T03:00Z"));
+    store = person(db, "America/New_York", new Date("2026-12-27T03:00Z"));
   const run = voice(db, store);
   const edit = (cmd) =>
     run(cmd.action === "both" ? "voice_both" : "voice_favorite", {
@@ -141,9 +141,11 @@ test("changes between reading a reviewed portion and inserting fail closed", asy
   const prepare = db.prepare;
   let raced = false;
   db.prepare = (q) => {
-    if (!raced && q.startsWith("INSERT INTO meals")) {
+    if (!raced && q.startsWith("INSERT INTO entries")) {
       raced = true;
-      prepare("UPDATE saved SET food=? WHERE name=?")
+      prepare(
+        "UPDATE regulars SET food=? WHERE user_id='person-one' AND name=?",
+      )
         .bind(JSON.stringify({ ...food, calories: 490 }), saved.name)
         .run();
     }
@@ -182,4 +184,32 @@ test("migration versions existing favorites and supports two-column writes durin
   } finally {
     db.close();
   }
+});
+
+test("voice keeps identical favorite names and meal IDs independent across people", async () => {
+  const { db, saved, log, store } = await setup();
+  const second = person(
+    db,
+    "America/New_York",
+    new Date("2026-12-27T03:00Z"),
+    "person-two",
+  );
+  const other = voice(db, second);
+  await other("voice_favorite", {
+    day,
+    action: "create",
+    name: saved.name,
+    food: { ...food, calories: 700 },
+  });
+  const { name, version } = (await other("voice_menu", {})).favorites[0];
+  const id = "voice-001";
+  await log({ saved });
+  await assert.rejects(other("voice_log", { day, id, saved }), Conflict);
+  await assert.rejects(
+    other("voice_favorite", { day, action: "remove", saved }),
+    Conflict,
+  );
+  await other("voice_log", { day, id, saved: { name, version } });
+  assert.equal((await second.today()).calories, 700);
+  assert.equal((await store.today()).calories, 310);
 });

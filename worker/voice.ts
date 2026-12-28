@@ -1,36 +1,17 @@
-import { createHash } from "node:crypto";
 import { z } from "zod";
 import { Conflict, diary, schemas } from "./diary.ts";
 import { decode, values } from "./nutrients.ts";
-import { matches, validOwnerKey } from "./credentials.mjs";
 
 // Private iPhone transport. These credentials cannot invoke general diary actions.
 export const voiceRoutes = {
-  voice_menu: "voice-log",
-  voice_log: "voice-log",
-  voice_favorite: "voice-favorite",
-  voice_both: "both",
+  voice_menu: "log",
+  voice_log: "log",
+  voice_favorite: "favorite",
+  voice_both: "favorite",
 } as const;
 type Route = keyof typeof voiceRoutes;
 export function voiceRoute(name: string): name is Route {
   return Object.hasOwn(voiceRoutes, name);
-}
-const hash = (s: string) => createHash("sha256").update(s).digest("hex");
-export function voiceToken(route: Route, owner: string): string {
-  if (route === "voice_both")
-    return (
-      voiceToken("voice_favorite", owner) + "." + voiceToken("voice_log", owner)
-    );
-  return hash(voiceRoutes[route] + ":" + owner);
-}
-export function voiceAuthorized(
-  route: Route,
-  owner: string | undefined,
-  key?: string,
-) {
-  return (
-    !!owner && validOwnerKey(owner) && matches(voiceToken(route, owner), key)
-  );
 }
 const name = schemas.remove_saved.shape.name;
 const food = schemas.save_meal.omit({ name: true, protein: true });
@@ -57,9 +38,13 @@ export function voice(db: D1Database, store: ReturnType<typeof diary>) {
       version: string;
     }>([
       sql(
-        "SELECT s.name,s.food,v.version FROM saved s JOIN saved_versions v ON v.name=s.name ORDER BY s.name LIMIT 100",
+        "SELECT name,food,version FROM regulars WHERE user_id=? ORDER BY name LIMIT 100",
+        store.user,
       ),
-      sql("SELECT id,name FROM meal_slots ORDER BY time,name LIMIT 12"),
+      sql(
+        "SELECT id,name FROM slots WHERE user_id=? ORDER BY time,name LIMIT 12",
+        store.user,
+      ),
     ]);
     return {
       day: store.day,
@@ -115,7 +100,8 @@ export function voice(db: D1Database, store: ReturnType<typeof diary>) {
       // A replay acknowledges the original request even after reattribution.
       const confirmedSlotId = cmd.slotId
         ? await sql(
-            "SELECT slot_id FROM meals WHERE id=? AND day=? AND deleted=0 AND slot_id=?",
+            "SELECT slot_id FROM entries WHERE user_id=? AND id=? AND day=? AND deleted=0 AND slot_id=?",
+            store.user,
             cmd.id,
             cmd.day,
             cmd.slotId,
@@ -135,18 +121,21 @@ export function voice(db: D1Database, store: ReturnType<typeof diary>) {
     const change =
       cmd.action === "remove"
         ? sql(
-            "DELETE FROM saved WHERE name=? COLLATE BINARY AND EXISTS(SELECT 1 FROM saved_versions v WHERE v.name=saved.name AND v.version=?)",
+            "DELETE FROM regulars WHERE user_id=? AND name=? COLLATE BINARY AND version=?",
+            store.user,
             cmd.saved.name,
             cmd.saved.version,
           )
         : cmd.action === "create"
           ? sql(
-              "INSERT OR IGNORE INTO saved(name,food) SELECT ?,? WHERE (SELECT count(*) FROM saved)<100",
+              "INSERT OR IGNORE INTO regulars(user_id,name,food) SELECT ?1,?2,?3 WHERE (SELECT count(*) FROM regulars WHERE user_id=?1)<100",
+              store.user,
               cmd.name,
               data,
             )
           : sql(
-              "UPDATE OR IGNORE saved SET name=?,food=? WHERE name=? COLLATE BINARY AND EXISTS(SELECT 1 FROM saved_versions v WHERE v.name=saved.name AND v.version=?)",
+              "UPDATE OR IGNORE regulars SET name=?2,food=?3 WHERE user_id=?1 AND name=?4 COLLATE BINARY AND version=?5",
+              store.user,
               cmd.name,
               data,
               cmd.saved.name,

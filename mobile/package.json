@@ -10,6 +10,8 @@
     "test:ui": "node ../scripts/build.mjs web bash -c 'expo export -p web --output-dir \"$TODAY_ARTIFACTS/dist\" && playwright test'",
     "test:ios": "node ../scripts/build.mjs native bash ../scripts/test-ios.sh",
     "simulator": "node ../scripts/build.mjs simulator bash ../scripts/test-ios.sh --preview",
+    "simulator:local": "node ../scripts/build.mjs simulator bash ../scripts/test-ios.sh --local",
+    "test:release": "node ../scripts/check-release.mjs",
     "build:phone": "node ../scripts/build.mjs phone bash ../scripts/build-phone.sh"
   },
   "dependencies": {
@@ -20,6 +22,7 @@
     "@expo/prebuild-config": "^55.0.22",
     "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~55.0.32",
+    "expo-apple-authentication": "~55.0.17",
     "expo-constants": "~55.0.17",
     "expo-crypto": "~55.0.19",
     "expo-font": "~55.0.8",

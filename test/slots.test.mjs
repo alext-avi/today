@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { database } from "./database.mjs";
-import { diary } from "../worker/diary.ts";
+import { database, person } from "./database.mjs";
 const zone = "America/New_York";
 const toast = {
   description: "Toast",
@@ -20,7 +19,7 @@ const lunch = {
 const find = (d) => d.slots.find((s) => s.id === "lunch");
 test("missing status follows diary time, not timestamps or number of entries", async () => {
   const db = database();
-  const at = (iso) => diary(db, zone, new Date(iso));
+  const at = (iso) => person(db, zone, new Date(iso));
   const before = at("2026-03-08T16:59:00Z");
   assert.equal(find(await before.apply("save_slot", lunch)).missing, false);
   const a = at("2026-03-08T17:00:00Z");
@@ -62,7 +61,7 @@ test("missing status follows diary time, not timestamps or number of entries", a
   assert.equal(find(next).missing, true);
 });
 test("rename preserves attribution, removal keeps totals and does not export to Health", async () => {
-  const a = diary(database(), zone);
+  const a = person(database(), zone);
   await a.apply("log_meal", { ...toast, id: "toast-002", slotId: "lunch" });
   const renamed = await a.apply("save_slot", { ...lunch, name: "Midday" });
   assert.equal(find(renamed).count, 1);

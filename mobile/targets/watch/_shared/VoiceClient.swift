@@ -96,13 +96,15 @@
         let receipt = try? JSONDecoder().decode(VoiceReceipt.self, from: data),
         summary.day == cmd.day
       else { throw MealVoiceError.uncertain }
-      try connection.validate(Self.current(), sent: true)
-      // Only the decoded totals may cross into the shared widget and Watch store.
-      if let json = try? JSONEncoder().encode(summary), summary.valid(Date()),
-        SummaryStore().cached().map({ $0.asOf <= summary.asOf }) ?? true
-      {
-        defaults?.set(String(decoding: json, as: UTF8.self), forKey: "today")
-        WidgetCenter.shared.reloadAllTimelines()
+      try VoiceSync.withSnapshot {
+        try connection.validate(Self.current(), sent: true)
+        // Only the decoded totals may cross into the shared widget and Watch store.
+        if let json = try? JSONEncoder().encode(summary), summary.valid(Date()),
+          SummaryStore().cached().map({ $0.asOf <= summary.asOf }) ?? true
+        {
+          defaults?.set(String(decoding: json, as: UTF8.self), forKey: "today")
+          WidgetCenter.shared.reloadAllTimelines()
+        }
       }
       await VoiceSync.publish(slot: receipt.slot(for: cmd.slotId), day: cmd.day)
       let success = cmd.action == "both" ? "Logged and saved as a favorite." : "Meal logged."

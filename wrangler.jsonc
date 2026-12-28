@@ -6,7 +6,11 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "workers_dev": true, "preview_urls": false,
   "triggers": {"crons":["* * * * *"]},
-  "vars": {"ORIGIN":"http://localhost:8787","ZONE":"America/New_York"},
+  "vars": {"ORIGIN":"http://localhost:8787","CHAT_ENABLED":"false"},
+  "ratelimits": [
+    {"name":"USER_LIMIT","namespace_id":"1101","simple":{"limit":120,"period":60}},
+    {"name":"IP_LIMIT","namespace_id":"1102","simple":{"limit":30,"period":60}}
+  ],
   "d1_databases":[{"binding":"DB","database_name":"today-nutrition","database_id":"local","migrations_dir":"worker/migrations"}],
   "kv_namespaces":[{"binding":"OAUTH_KV","id":"local"}]
 }

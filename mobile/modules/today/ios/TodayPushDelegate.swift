@@ -27,4 +27,10 @@ public final class TodayPushDelegate: ExpoAppDelegateSubscriber {
     }
     return ""
   }
+
+  // Stops alerts reaching this phone, even if the server still has its token.
+  @MainActor static func unregister() {
+    token = nil
+    UIApplication.shared.unregisterForRemoteNotifications()
+  }
 }

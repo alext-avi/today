@@ -17,13 +17,20 @@ const input = z.object({
     .max(8)
     .default([]),
 });
+export type ChatEnv = {
+  CHAT_ENABLED?: string;
+  OPENAI_API_KEY?: string;
+  CHAT_MODEL?: string;
+};
+// Chat costs money per use, so a key alone never turns it on.
+export const chatOn = (env: ChatEnv) =>
+  env.CHAT_ENABLED === "true" && !!env.OPENAI_API_KEY;
 export async function chat(
-  env: { OPENAI_API_KEY?: string; CHAT_MODEL?: string },
+  env: ChatEnv,
   raw: unknown,
   summary: Awaited<ReturnType<ReturnType<typeof diary>["today"]>>,
 ) {
-  if (!env.OPENAI_API_KEY)
-    throw new Conflict("Chat is disabled on this server.");
+  if (!chatOn(env)) throw new Conflict("Chat is turned off.");
   const { message, photo, history } = input.parse(raw);
   const unavailable = () => new Conflict("Chat unavailable. Try Quick add.");
   // Finish before the app's 45 second timeout so the owner sees a reason.
