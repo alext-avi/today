@@ -97,6 +97,14 @@ Pantry tracks portions you keep on hand. Use save_pantry to add or replace an it
 
 The read-only suggest_pantry tool ranks single portions and pairs by the fraction of remaining minimums covered per calorie. It excludes known excesses and flags unknown maximums in `risks`. Optional filters include `minimums`, `maximums`, `maxCalories` and legacy `minProtein`. It returns up to five ideas. Once all minimums are met it favors single portions. Without goals it uses only explicit limits. In the app, choose I’m hungry and review a portion before logging. The widget and HealthKit export exclude unlogged ideas.
 
+### Widgets after a change elsewhere
+
+With server push configured, the Worker asks iOS to refresh the Home Screen widgets when Claude, ChatGPT or another phone changes something they show. It sends one push per burst of changes and about one a minute at most. The push contains no diary data, and the widget then fetches the totals itself. iOS decides when to deliver it, so expect seconds to a few minutes, with no guarantee.
+
+This needs iOS 26 and opening the app or widget once after installing this version. It needs no notification permission. Older iOS versions, offline phones and delayed pushes fall back to the regular refresh, about every 20 minutes. The time in the widget's corner is its last sync. For the latest totals at any moment, open Today. Apple Watch complications don't receive these pushes. They update when the phone sends the Watch a new summary.
+
+To run this version on an iPhone, enable Push Notifications for the TodayWidget extension's app identifier as well as the app's. The build can't be signed otherwise. To send the pushes, set the `APNS_*` secrets described under Meal slots. Apple and Cloudflare charge nothing per push.
+
 ### Meal slots
 
 Slots are optional named times of day for grouping meals. Each account starts with Breakfast (08:00), Lunch (12:30), Afternoon snack (15:30) and Dinner (18:30). Keep up to 12 slots with unique names of at most 40 characters and HH:MM times in the diary time zone. Manage them in Settings → Meal slots.
