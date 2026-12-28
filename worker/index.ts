@@ -361,6 +361,14 @@ const routes = {
           return json(await me.read());
         if (request.method === "POST")
           switch (path) {
+            case "/v1/welcome_goals":
+              return json({
+                ...nativeSummary(
+                  await store.welcomeGoals(await readJson(request, 1024)),
+                ),
+                chatEnabled: chatOn(env),
+                pushAvailable: configured(env),
+              });
             case "/v1/profile":
               return json(await me.update(await readJson(request, 1024)));
             case "/v1/create_key":

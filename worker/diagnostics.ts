@@ -151,6 +151,7 @@ export function begin(request: Request) {
           "push",
           "session",
           "account",
+          "welcome_goals",
           "profile",
           "create_key",
           "revoke_access",

@@ -3,18 +3,20 @@ appId: com.alexanderjthomas.today
 - launchApp
 - assertVisible: "http://127.0.0.1:4187"
 - tapOn: "Open demo diary"
-- tapOn: "Set daily goals"
+- assertVisible: "Welcome to Today"
 - tapOn:
     id: "Calories · kcal"
 - inputText: "2200"
 - tapOn:
-    id: "Protein · g"
+    id: "Protein · g · optional"
 - inputText: "150"
-- tapOn: "Fixed daily goals"
+- tapOn: "Waking hours"
 - scrollUntilVisible:
     element: "Save goals"
     direction: DOWN
 - tapOn: "Save goals"
+- assertVisible: "Ask Siri"
+- tapOn: "Close setup"
 - assertVisible: "2,200"
 - tapOn: ".*Quick add"
 - tapOn:

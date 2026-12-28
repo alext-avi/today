@@ -1,7 +1,7 @@
 {
   "platforms": ["apple"],
   "apple": {
-    "modules": ["TodayModule"],
+    "modules": ["TodayModule", "ConnectionsModule"],
     "appDelegateSubscribers": ["TodayPushDelegate"]
   }
 }
