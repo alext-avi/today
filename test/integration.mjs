@@ -231,7 +231,8 @@ await rpc("initialize", {
   capabilities: {},
   clientInfo: { name: "today-test", version: "1" },
 });
-const tools = (await rpc("tools/list", {})).tools.map((t) => t.name);
+const listing = (await rpc("tools/list", {})).tools;
+const tools = listing.map((t) => t.name);
 const narrowed = await read("/oauth/token", {
   method: "POST",
   body: new URLSearchParams({
@@ -252,6 +253,22 @@ for (const name of [
   "get_today",
 ])
   assert.ok(tools.includes(name));
+{
+  // What a client sees over the wire: slots, separate foods and every nutrient.
+  const schema = (name) => listing.find((t) => t.name === name).inputSchema;
+  for (const name of ["log_meal", "log_items", "attribute_meal"])
+    assert.ok(schema(name).required.includes("slotId"), name);
+  for (const name of ["update_meal", "log_saved", "save_items"])
+    assert.ok(schema(name).properties.slotId, name);
+  for (const food of [
+    schema("log_meal"),
+    schema("save_meal"),
+    schema("update_meal"),
+    schema("log_items").properties.items.items,
+    schema("save_items").properties.items.items,
+  ])
+    assert.ok(food.properties.nutrients.properties.saturatedFat);
+}
 const call = async (name, args = {}) =>
   (await rpc("tools/call", { name, arguments: args })).structuredContent;
 assert.equal((await call("get_today")).calories, initial.calories);
@@ -470,6 +487,78 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   await call("remove_meal", { id: meal.id, revision: 2 });
   await call("remove_saved", { name });
   await call("remove_saved", { name: "new-" + id });
+  // Three foods, one request, a lost reply, then the same three as a regular.
+  const food3 = ["Cereal", "Banana", "Almond milk"].map((description, i) => ({
+    description,
+    serving: "1 portion",
+    calories: 100 + i,
+    nutrients: { fiber: i, protein: 1.5 },
+    estimated: true,
+  }));
+  const breakfast = { id: randomUUID(), slotId: "breakfast", items: food3 };
+  const undo = async (list) => {
+    for (const e of list)
+      await call("remove_meal", { id: e.id, revision: e.revision });
+  };
+  await call("log_items", breakfast);
+  const three = await call("log_items", breakfast);
+  assert.equal(three.calories, initial.calories + 303);
+  assert.deepEqual(
+    three.logged.map((e) => [e.description, e.slotId, e.nutrients.fiber]),
+    food3.map((f) => [f.description, "breakfast", f.nutrients.fiber]),
+  );
+  await undo(three.logged);
+  const usual = { name: "Usual " + id, slotId: "breakfast", items: food3 };
+  assert.equal((await call("save_items", usual)).calories, initial.calories);
+  // MCP clients may copy the returned item list unchanged into either tool.
+  const copy = (await call("get_today")).saved.find(
+    (r) => r.name === usual.name,
+  ).items;
+  assert.ok(copy.every((item) => !("protein" in item)));
+  assert.equal(
+    (await call("save_items", { ...usual, items: copy })).calories,
+    initial.calories,
+  );
+  const replayed = await call("log_items", {
+    id: randomUUID(),
+    slotId: null,
+    items: copy,
+  });
+  assert.equal(replayed.logged.length, 3);
+  await undo(replayed.logged);
+  const again = { name: usual.name, id: randomUUID() };
+  await call("log_saved", again);
+  const expanded = await call("log_saved", again);
+  assert.equal(expanded.calories, initial.calories + 303);
+  assert.equal(expanded.logged.length, 3);
+  assert.ok(expanded.logged.every((e) => e.slotId === "breakfast"));
+  await post("save_meal", { ...portion, name: usual.name }, 409);
+  const clash = await rpc("tools/call", {
+    name: "log_items",
+    arguments: { ...breakfast, id: expanded.logged[0].id },
+  });
+  assert.ok(clash.isError);
+  await undo(expanded.logged);
+  await call("remove_saved", { name: usual.name });
+  // Long labels in any script fit. Oversized bodies are still refused.
+  const wide = food3
+    .concat(food3, food3, food3, food3, food3, food3)
+    .slice(0, 20);
+  const label = "界".repeat(160);
+  const large = {
+    id: randomUUID(),
+    slotId: null,
+    items: wide.map((f) => ({ ...f, description: label, serving: label })),
+  };
+  const { logged: filled } = await (await post("log_items", large)).json();
+  assert.equal(filled.length, 20);
+  await undo(filled);
+  await post("log_items", { ...large, padding: "x".repeat(64000) }, 413);
+  assert.equal((await call("get_today")).calories, initial.calories);
+  // A client with an older tool list omits slotId.
+  const older = { ...food, id: randomUUID() };
+  assert.equal((await call("log_meal", older)).logged[0].slotId, null);
+  await call("remove_meal", { id: older.id, revision: 1 });
   console.log("Local MCP goal, write, retry, edit and undo passed");
 }
 {

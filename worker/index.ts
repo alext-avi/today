@@ -441,7 +441,12 @@ const routes = {
             throw new Conflict("Chat is turned off.");
           const input = await readJson(
             request,
-            action === "chat" ? 4500000 : 16000,
+            action === "chat"
+              ? 4500000
+              : // Twenty foods with long labels in any script.
+                action === "log_items" || action === "save_items"
+                ? 64000
+                : 16000,
           );
           if (action === "chat")
             return json(await chat(env, input, await store.today()));

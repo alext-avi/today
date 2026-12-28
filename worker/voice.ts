@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Conflict, diary, schemas } from "./diary.ts";
+import { Conflict, diary, schemas, storedSlot } from "./diary.ts";
 import { decode, values } from "./nutrients.ts";
 
 // Private iPhone transport. These credentials cannot invoke general diary actions.
@@ -51,15 +51,20 @@ export function voice(db: D1Database, store: ReturnType<typeof diary>) {
       slots: slots.results,
       favorites: saved.results.flatMap(({ name, food: raw, version }) => {
         try {
-          const item = schemas.save_meal
-            .strip()
-            .parse({ ...JSON.parse(raw), name });
+          const stored = JSON.parse(raw);
+          const item = schemas.save_meal.strip().parse({ ...stored, name });
+          // Siri reads this back, so the phone sends it as an explicit choice.
+          const slot = slots.results.find(
+            (s) => "id" in s && s.id === stored.slotId,
+          );
           const { description, serving, calories, estimated, nutrients } =
             decode(item);
           return [
             {
               name,
               version,
+              ...(stored.items ? { several: true } : {}),
+              ...(slot ? { slotId: stored.slotId as string } : {}),
               food: { description, serving, calories, estimated, nutrients },
             },
           ];
@@ -83,33 +88,31 @@ export function voice(db: D1Database, store: ReturnType<typeof diary>) {
     if (cmd.day !== store.day)
       throw new Conflict("Diary day changed. Review the meal again.");
     if ("id" in cmd) {
+      let result;
       const base = { id: cmd.id, slotId: cmd.slotId };
       if ("saved" in cmd) {
-        await store.apply(
+        result = await store.apply(
           "log_saved",
           { ...base, name: cmd.saved.name },
           cmd.saved.version,
         );
       } else {
-        await store.apply("log_meal", {
+        result = await store.apply("log_meal", {
           ...base,
           ...cmd.food,
           ...("name" in cmd ? { favorite: cmd.name } : {}),
         });
       }
-      // A replay acknowledges the original request even after reattribution.
-      const confirmedSlotId = cmd.slotId
-        ? await sql(
-            "SELECT slot_id FROM entries WHERE user_id=? AND id=? AND day=? AND deleted=0 AND slot_id=?",
-            store.user,
-            cmd.id,
-            cmd.day,
-            cmd.slotId,
-          ).first<string>("slot_id")
-        : null;
+      // A replay acknowledges the original request even after reattribution. One
+      // food still in the slot is enough to confirm it.
+      const { logged = [] } = result as {
+        logged?: { slotId: string | null }[];
+      };
+      const inSlot =
+        !!cmd.slotId && logged.some((e) => e.slotId === cmd.slotId);
       return {
         ...(await store.totals()),
-        confirmedSlotId: confirmedSlotId ?? null,
+        confirmedSlotId: inSlot ? cmd.slotId : null,
       };
     }
 
@@ -117,6 +120,33 @@ export function voice(db: D1Database, store: ReturnType<typeof diary>) {
       "food" in cmd
         ? JSON.stringify({ ...cmd.food, nutrients: values(cmd.food) })
         : null;
+    // Siri shows several foods as one combined portion. Renaming is safe, but
+    // saving that portion would erase the separate foods.
+    let keepFoods = false;
+    if (cmd.action === "replace") {
+      const raw = await sql(
+        "SELECT food FROM regulars WHERE user_id=? AND name=? COLLATE BINARY AND version=?",
+        store.user,
+        cmd.saved.name,
+        cmd.saved.version,
+      ).first<string>("food");
+      const stored = JSON.parse(raw ?? "{}");
+      if (stored.items) {
+        const portion = (f: typeof cmd.food) =>
+          JSON.stringify([
+            f.description,
+            f.serving,
+            f.calories,
+            f.estimated,
+            values(f),
+          ]);
+        if (portion(stored) !== portion(cmd.food))
+          throw new Conflict(
+            "This regular has several foods. Change them in a conversation.",
+          );
+        keepFoods = true;
+      }
+    }
     // Compare the exact reviewed row inside the write. Renames never replace a neighbor.
     const change =
       cmd.action === "remove"
@@ -134,7 +164,7 @@ export function voice(db: D1Database, store: ReturnType<typeof diary>) {
               data,
             )
           : sql(
-              "UPDATE OR IGNORE regulars SET name=?2,food=?3 WHERE user_id=?1 AND name=?4 COLLATE BINARY AND version=?5",
+              `UPDATE OR IGNORE regulars SET name=?2,food=${keepFoods ? "food" : `json_patch(?3,${storedSlot})`} WHERE user_id=?1 AND name=?4 COLLATE BINARY AND version=?5`,
               store.user,
               cmd.name,
               data,

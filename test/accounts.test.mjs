@@ -433,6 +433,7 @@ test("no action lets one person read or change another's diary", async () => {
   const before = strip(await a.today());
   const feed = JSON.stringify(await a.changes(0));
   // Aim every action at Ann's ids and names, as Bob.
+  const { protein, ...item } = meal;
   const attempts = {
     get_today: {},
     suggest_pantry: {},
@@ -446,6 +447,8 @@ test("no action lets one person read or change another's diary", async () => {
     update_meal: { ...meal, id: "same-id-2", revision: 1, calories: 2 },
     remove_meal: { id: "same-id-2", revision: 1 },
     log_saved: { id: "same-id-2", name: "Secret regular" },
+    log_items: { id: "same-id-1", slotId, items: [item, item] },
+    save_items: { name: "Secret regular", slotId, items: [item, item] },
     save_meal: { ...meal, name: "Secret regular", calories: 3 },
     remove_saved: { name: "Secret regular" },
     save_pantry: {
@@ -473,6 +476,8 @@ test("no action lets one person read or change another's diary", async () => {
     "update_meal",
     "remove_meal",
     "log_saved",
+    "log_items",
+    "save_items",
   ]);
   assert.equal(JSON.stringify(await a.changes(0)), feed);
   // Bob used one of Ann's ids for his own meal, and retries still work for both.

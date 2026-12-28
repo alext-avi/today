@@ -33,6 +33,12 @@ export type MealSlot = {
   customTime: boolean;
   missing: boolean;
 };
+// Several foods saved under one name. The outer portion is their total.
+export type Regular = Food & {
+  name: string;
+  items?: Omit<Food, "protein">[];
+  slotId?: string | null;
+};
 export type Entry = Food & {
   slotId?: string | null;
   id: string;
@@ -55,7 +61,7 @@ export type Today = {
   protein: number;
   slots?: MealSlot[];
   entries: Entry[];
-  saved: (Food & { name: string })[];
+  saved: Regular[];
   pantry?: (Food & { name: string; available: boolean })[];
   suggestions?: {
     names: string[];
@@ -323,12 +329,14 @@ export function cachedToday(raw: string | null): Today | null {
         new Set(d.targets.map((t: Target) => t.key)).size !== d.targets.length)
     )
       return null;
-    const food = (v: Food) =>
-      amounts(v) &&
+    const item = (v: Omit<Food, "protein">) =>
+      v &&
+      Number.isFinite(v.calories) &&
       validMap(v.nutrients) &&
       text(v.description) &&
       text(v.serving) &&
       typeof v.estimated === "boolean";
+    const food = (v: Food) => item(v) && Number.isFinite(v.protein);
     const named = (v: Food & { name: string }) => food(v) && text(v.name);
     const clock = (v: unknown) =>
       v === undefined ||
@@ -370,7 +378,15 @@ export function cachedToday(raw: string | null): Today | null {
           e.revision > 0 &&
           date(e.eaten),
       ) ||
-      !d.saved.every(named) ||
+      !d.saved.every(
+        (f: Regular) =>
+          named(f) &&
+          (f.slotId == null || text(f.slotId)) &&
+          (f.items === undefined ||
+            (Array.isArray(f.items) &&
+              f.items.length > 0 &&
+              f.items.every(item))),
+      ) ||
       !d.frequent.every(food) ||
       d.pantry?.some(
         (f: NonNullable<Today["pantry"]>[number]) =>
