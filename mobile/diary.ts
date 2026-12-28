@@ -115,6 +115,7 @@ export const native = requireOptionalNativeModule<{
   voiceEstimates: () => boolean;
   setVoiceEstimates: (enabled: boolean) => void;
   registerPush: () => Promise<string>;
+  unregisterPush: () => Promise<void>;
   slotAlertsEnabled: () => boolean;
   enableSlotAlerts: (value: boolean) => Promise<boolean>;
   syncSlotAlerts: (json: string) => Promise<void>;
@@ -133,7 +134,7 @@ export const native = requireOptionalNativeModule<{
     favoritesFingerprint: string,
   ) => Promise<void>;
   exportMeal: (
-    id: string,
+    sync: string,
     eaten: string,
     cal: number,
     nutrients: Values,
@@ -153,15 +154,74 @@ export function day(zone: string) {
     day: "2-digit",
   }).format(new Date());
 }
-export const secret = preview
-  ? { read: async () => "demo", save: async (_key: string) => {} }
-  : {
-      read: () => Secure.getItemAsync("today-key"),
-      save: (key: string) =>
-        Secure.setItemAsync("today-key", key, {
-          keychainAccessible: Secure.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-        }),
-    };
+// Only a simulator build or the web preview can point at the loopback demo server.
+export const demo = preview || /^http:\/\/127\.0\.0\.1:\d+$/.test(endpoint);
+// Issued together by the server at sign-in, and revoked together at sign-out.
+export type Session = {
+  token: string;
+  widget: string;
+  targets: string;
+  log: string;
+  favorite: string;
+  // Apple's id for this person, to notice if they withdraw access.
+  apple?: string;
+};
+function parsed<T>(raw: string | null): T | null {
+  try {
+    return JSON.parse(raw ?? "null");
+  } catch {
+    return null;
+  }
+}
+const locked = { keychainAccessible: Secure.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
+let previewSession: Session | null = {
+  token: "demo",
+  widget: "demo",
+  targets: "demo",
+  log: "demo",
+  favorite: "demo",
+};
+export const secret = {
+  async read(): Promise<Session | null> {
+    if (preview) return previewSession;
+    // Throws while the phone is locked, which must not look like being signed out.
+    const s = parsed<Session>(await Secure.getItemAsync("today-session"));
+    return s?.token && s.widget && s.targets && s.log && s.favorite ? s : null;
+  },
+  async save(session: Session) {
+    if (preview) previewSession = session;
+    else
+      await Secure.setItemAsync(
+        "today-session",
+        JSON.stringify(session),
+        locked,
+      );
+  },
+  async clear() {
+    previewSession = null;
+    if (!preview)
+      // today-key held the owner key before accounts existed.
+      for (const item of ["today-session", "today-mcp-keys", "today-key"])
+        await Secure.deleteItemAsync(item);
+    // Deleting reports no failure, so look.
+    if (!preview && (await Secure.getItemAsync("today-session")))
+      throw Error("Session not cleared");
+  },
+};
+// MCP keys the person chose to keep. The server can't show them again.
+export const savedKeys = {
+  async read(): Promise<Record<string, string>> {
+    if (preview) return {};
+    return parsed(await Secure.getItemAsync("today-mcp-keys")) ?? {};
+  },
+  async change(id: string, key?: string) {
+    const all = await savedKeys.read();
+    if (key) all[id] = key;
+    else delete all[id];
+    await Secure.setItemAsync("today-mcp-keys", JSON.stringify(all), locked);
+  },
+};
+export class SignedOut extends Error {}
 export async function api<T = Today>(
   key: string,
   route = "today",
@@ -175,7 +235,8 @@ export async function api<T = Today>(
   const controller = new AbortController();
   const timeout = setTimeout(
     () => controller.abort(),
-    route === "chat" ? 45000 : 12000,
+    // Sign-in waits for Apple twice on the server.
+    route === "chat" ? 45000 : route === "session" ? 30000 : 12000,
   );
   let connected = false;
   try {
@@ -192,6 +253,8 @@ export async function api<T = Today>(
     });
     const data = await response.json();
     connected = true;
+    if (response.status === 401 && data.code === "signed_out")
+      throw new SignedOut("You’ve been signed out. Sign in again.");
     if (!response.ok)
       throw new ResponseError(
         response.status,
@@ -205,6 +268,8 @@ export async function api<T = Today>(
   } catch (e) {
     if (!connected && route !== "diagnostics")
       failure("app", "network", controller.signal.aborted ? 408 : 503);
+    if (!connected && controller.signal.aborted)
+      throw Error("That took too long. Check your connection and try again.");
     throw e;
   } finally {
     clearTimeout(timeout);
@@ -384,9 +449,15 @@ export async function setAlerts(
         "Could not register with Apple. Check notifications and the Push Notifications capability.",
       );
     const id = installation ?? Crypto.randomUUID().toLowerCase();
-    await Storage.setItem(installationKey, id);
-    await native.enableSlotAlerts(false);
-    await api(key, "push", { installation: id, token });
+    try {
+      await Storage.setItem(installationKey, id);
+      await native.enableSlotAlerts(false);
+      await api(key, "push", { installation: id, token });
+    } catch (error) {
+      await native.unregisterPush();
+      if (!installation) await Storage.removeItem(installationKey);
+      throw error;
+    }
     registered = id;
     return;
   }
@@ -406,42 +477,63 @@ export async function scheduleSlots(d: Today, key: string) {
   const { day, zone, slots = [] } = d;
   await native.syncSlotAlerts(JSON.stringify({ day, zone, slots }));
 }
-export async function cache(d: Today, key: string) {
+export async function cache(d: Today) {
+  // The phone may have locked while the request was in flight. Try next time.
+  const session = await secret.read().catch(() => null);
+  if (!session) return;
   const { day, zone, asOf, goals, calories, protein, targets } = d;
   await Storage.setItem("today", JSON.stringify(d));
-  const token = await Crypto.digestStringAsync(
-    Crypto.CryptoDigestAlgorithm.SHA256,
-    "widget:" + key,
-  );
   await native?.snapshot(
     JSON.stringify({ day, zone, asOf, goals, calories, protein, targets }),
     endpoint,
-    token,
-    await Crypto.digestStringAsync(
-      Crypto.CryptoDigestAlgorithm.SHA256,
-      "targets:" + key,
-    ),
-    await Crypto.digestStringAsync(
-      Crypto.CryptoDigestAlgorithm.SHA256,
-      "voice-log:" + key,
-    ),
-    await Crypto.digestStringAsync(
-      Crypto.CryptoDigestAlgorithm.SHA256,
-      "voice-favorite:" + key,
-    ),
+    session.widget,
+    session.targets,
+    session.log,
+    session.favorite,
     await Crypto.digestStringAsync(
       Crypto.CryptoDigestAlgorithm.SHA256,
       JSON.stringify(d.saved.map((f) => f.name)),
     ),
   );
 }
-export async function disconnect() {
-  if (native) await setAlerts((await secret.read()) ?? "", null, false);
+// Clears everything about the current person from this phone. The Health cursor
+// goes too: the next person has a different change feed.
+// Every step runs even if another fails. Throws if the session or saved diary is
+// still here. Returns whether the widget, Watch and Siri were cleared too.
+export async function forgetDevice() {
   pending.clear();
-  await native?.acknowledge(Date.now()).catch(() => {});
-  if (!preview) await Secure.deleteItemAsync("today-key");
-  await Storage.multiRemove(["today", "activity", "export", "cursor"]);
-  await native?.snapshot("", "", "", "", "", "", "");
+  registered = undefined;
+  const [session, diary, widget] = await Promise.allSettled([
+    secret.clear(),
+    Storage.multiRemove([
+      "today",
+      "activity",
+      "export",
+      "cursor",
+      installationKey,
+    ]),
+    native?.snapshot("", "", "", "", "", "", ""),
+    native?.enableSlotAlerts(false),
+    // The server can't be told when signing out offline, so refuse alerts here.
+    native?.unregisterPush(),
+    native?.acknowledge(Date.now()),
+  ]);
+  if (session.status === "rejected" || diary.status === "rejected")
+    throw Error(
+      "Couldn’t clear the last diary from this iPhone. Restart the app and try again.",
+    );
+  return widget.status === "fulfilled";
+}
+// iOS keeps Keychain items after an app is deleted. On the first launch of a new
+// install, clear them so the phone's next owner doesn't open someone's diary.
+export async function restore(): Promise<Session | null> {
+  const session = await secret.read().catch(() => {
+    throw Error("Unlock your iPhone, then open Today again.");
+  });
+  if (preview || (await Storage.getItem("installed"))) return session;
+  await forgetDevice();
+  await Storage.setItem("installed", "1");
+  return null;
 }
 export async function sync(key: string) {
   const bridge = native;
@@ -449,13 +541,13 @@ export async function sync(key: string) {
   return exportChanges(
     await Storage.getItem("cursor"),
     (after) =>
-      api<(Entry & { seq: number; deleted: number })[]>(
+      api<(Entry & { seq: number; deleted: number; sync: string })[]>(
         key,
         "changes?after=" + after,
       ),
     (m) =>
       bridge.exportMeal(
-        m.id,
+        m.sync,
         m.eaten,
         m.calories,
         m.nutrients ?? { protein: m.protein },

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { database } from "./database.mjs";
-import { diary, localDay } from "../worker/diary.ts";
+import { database, person } from "./database.mjs";
+import { localDay } from "../worker/diary.ts";
 import { chat } from "../worker/chat.ts";
 const zone = "America/New_York",
   now = new Date("2026-03-09T03:59:50Z");
@@ -15,13 +15,13 @@ const food = {
 const entry = { ...food, id: "example-001" };
 test("new day across DST retains goals and isolates meals", async () => {
   const db = database(),
-    a = diary(db, zone, now);
+    a = person(db, zone, now);
   assert.equal(localDay(now, zone), "2026-03-08");
   assert.equal((await a.today()).goals, null);
   await a.apply("set_goals", { calories: 1800, protein: 100 });
   const d = await a.apply("log_meal", entry);
   assert.deepEqual(d.remaining, { calories: 1640, protein: 94.6 });
-  const b = diary(db, zone, new Date("2026-03-09T04:00:00Z"));
+  const b = person(db, zone, new Date("2026-03-09T04:00:00Z"));
   assert.deepEqual((await b.today()).remaining, {
     calories: 1800,
     protein: 100,
@@ -32,7 +32,7 @@ test("new day across DST retains goals and isolates meals", async () => {
   );
 });
 test("retries, stale edits, corrections and HealthKit deletions", async () => {
-  const a = diary(database(), zone, now);
+  const a = person(database(), zone, now);
   await a.apply("log_meal", entry);
   assert.equal((await a.apply("log_meal", entry)).entries.length, 1);
   await assert.rejects(a.apply("log_meal", { ...entry, protein: 2 }));
@@ -46,7 +46,7 @@ test("retries, stale edits, corrections and HealthKit deletions", async () => {
   await assert.rejects(a.apply("log_meal", entry));
 });
 test("favorites do not consume until logged and repeated portions appear", async () => {
-  const a = diary(database(), zone, now);
+  const a = person(database(), zone, now);
   assert.equal(
     (await a.apply("save_meal", { name: "Usual", ...food })).calories,
     0,
@@ -62,10 +62,10 @@ test("favorites do not consume until logged and repeated portions appear", async
   );
 });
 test("fail closed for unconfigured chat", async () => {
-  await assert.rejects(chat({}, {}, {}), /disabled/);
+  await assert.rejects(chat({}, {}, {}), /turned off/);
 });
 test("ideas respect stock, portions, budgets and never create a meal", async () => {
-  const d = diary(database(), zone, now);
+  const d = person(database(), zone, now);
   await d.apply("set_goals", { calories: 400, protein: 30 });
   for (const [name, calories, protein, available] of [
     ["Oats", 160, 5.4, true],
@@ -112,7 +112,7 @@ test("ideas respect stock, portions, budgets and never create a meal", async () 
 test("waking time and calorie share are independent, capped and persist", async () => {
   const db = database();
   const at = (hour) =>
-    diary(db, zone, new Date("2026-12-24T" + hour + ":00-05:00"));
+    person(db, zone, new Date("2026-12-24T" + hour + ":00-05:00"));
   const d = at("15:00");
   const goals = { calories: 2000, protein: 150 };
   await d.apply("set_goals", goals);
@@ -155,7 +155,7 @@ test("waking time and calorie share are independent, capped and persist", async 
   });
 });
 test("retry after deleting a regular resolves the original, not the template", async () => {
-  const d = diary(database(), zone, now);
+  const d = person(database(), zone, now);
   const log = { id: entry.id, name: "Breakfast" };
   await d.apply("save_meal", { ...food, name: log.name });
   await d.apply("log_saved", log);
@@ -167,7 +167,7 @@ test("retry after deleting a regular resolves the original, not the template", a
 });
 test("Health export catches up once per changed meal over multiple pages", async () => {
   const db = database(),
-    d = diary(db, zone, now);
+    d = person(db, zone, now);
   for (let i = 0; i < 102; i++)
     await d.apply("log_meal", { ...entry, id: "portion-" + i });
   await d.apply("update_meal", {
@@ -189,7 +189,7 @@ test("Health export catches up once per changed meal over multiple pages", async
 });
 
 test("a new favorite commits with a meal, never on stale edits, duplicates or retries", async () => {
-  const a = diary(database(), zone, now);
+  const a = person(database(), zone, now);
   const first = { ...entry, favorite: "Morning" };
   await a.apply("log_meal", first);
   await a.apply("save_meal", { ...food, name: "Morning", calories: 800 });
@@ -218,7 +218,7 @@ test("a new favorite commits with a meal, never on stale edits, duplicates or re
 
 test("frequent foods cover today and the 29 days before it", async () => {
   const db = database();
-  const at = (date) => diary(db, zone, new Date(date + "T12:00:00-05:00"));
+  const at = (date) => person(db, zone, new Date(date + "T12:00:00-05:00"));
   await at("2026-01-01").apply("log_meal", { ...entry, id: "portion-1" });
   await at("2026-01-02").apply("log_meal", { ...entry, id: "portion-2" });
   assert.deepEqual((await at("2026-01-30").today()).frequent, [
@@ -229,7 +229,7 @@ test("frequent foods cover today and the 29 days before it", async () => {
   assert.deepEqual((await at("2026-01-01").today()).frequent, []);
 });
 test("widget totals match the full diary", async () => {
-  const d = diary(database(), zone, now);
+  const d = person(database(), zone, now);
   const widget = ({ day, zone, asOf, goals, calories, protein, targets }) => ({
     targets,
     day,
@@ -252,7 +252,7 @@ test("widget totals match the full diary", async () => {
 });
 test("malformed regulars and pantry items are skipped, not fatal", async () => {
   const db = database(),
-    d = diary(db, zone, now);
+    d = person(db, zone, now);
   await d.apply("save_meal", { ...food, name: "Usual" });
   await d.apply("save_pantry", { ...food, name: "Oats", available: true });
   const bad = {
@@ -262,9 +262,13 @@ test("malformed regulars and pantry items are skipped, not fatal", async () => {
     Negative: JSON.stringify({ ...food, available: true, calories: -5 }),
     " ": JSON.stringify({ ...food, available: true }),
   };
-  for (const table of ["saved", "pantry"])
+  for (const table of ["regulars", "pantry_items"])
     for (const [name, json] of Object.entries(bad))
-      db.prepare(`INSERT INTO ${table} VALUES(?,?)`).bind(name, json).run();
+      db.prepare(
+        `INSERT INTO ${table}(user_id,name,food) VALUES('person-one',?,?)`,
+      )
+        .bind(name, json)
+        .run();
   const result = await d.apply("log_meal", entry);
   assert.equal(result.calories, 160);
   assert.deepEqual(result.saved, [
@@ -285,8 +289,8 @@ test("malformed regulars and pantry items are skipped, not fatal", async () => {
 });
 test("library items saved by a newer Worker still load", async () => {
   const db = database(),
-    d = diary(db, zone, now);
-  db.prepare("INSERT INTO saved VALUES(?,?)")
+    d = person(db, zone, now);
+  db.prepare("INSERT INTO regulars(user_id,name,food) VALUES('person-one',?,?)")
     .bind("Later", JSON.stringify({ ...food, addedLater: 3 }))
     .run();
   assert.deepEqual((await d.today()).saved, [

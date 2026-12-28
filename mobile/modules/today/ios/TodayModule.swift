@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import HealthKit
+import UserNotifications
 import WidgetKit
 
 private let active = HKQuantityType(.activeEnergyBurned)
@@ -22,6 +23,10 @@ public final class TodayModule: Module {
 
     AsyncFunction("registerPush") { () async throws -> String in
       try await TodayPushDelegate.register()
+    }
+    AsyncFunction("unregisterPush") { () async in
+      await TodayPushDelegate.unregister()
+      UNUserNotificationCenter.current().removeAllDeliveredNotifications()
     }
     Function("slotAlertsEnabled") { MealReminders.enabled }
     AsyncFunction("enableSlotAlerts") { (enabled: Bool) async throws -> Bool in
@@ -60,7 +65,7 @@ public final class TodayModule: Module {
 
     AsyncFunction("exportMeal") {
       (
-        id: String, iso: String, kcal: Double, nutrients: [String: Double], revision: Int,
+        sync: String, iso: String, kcal: Double, nutrients: [String: Double], revision: Int,
         removed: Bool
       )
         async throws in
@@ -95,7 +100,7 @@ public final class TodayModule: Module {
         case "µg": unit = .gramUnit(with: .micro)
         default: unit = .gram()
         }
-        let identifier = "today." + id + "." + type.identifier
+        let identifier = "today." + sync + "." + type.identifier
         if removed || value == nil {
           let predicate = HKQuery.predicateForObjects(
             withMetadataKey: HKMetadataKeySyncIdentifier, allowedValues: [identifier])
@@ -149,6 +154,8 @@ public final class TodayModule: Module {
         json: String, endpoint: String, token: String, targetsToken: String, logToken: String,
         favoriteToken: String, fingerprint: String
       ) throws in
+      VoiceSync.snapshotLock.lock()
+      defer { VoiceSync.snapshotLock.unlock() }
       guard let defaults = UserDefaults(suiteName: group) else { throw TodayError.unavailable }
       let query: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword, kSecAttrAccessGroup as String: group,
@@ -203,6 +210,13 @@ private enum TodayError: Error { case unavailable, invalidDate }
 @objc public protocol VoiceIndex { static func refresh() }
 
 public enum VoiceSync {
+  // Credential checks and cache writes share the account switch lock.
+  fileprivate static let snapshotLock = NSLock()
+  public static func withSnapshot<T>(_ update: () throws -> T) rethrows -> T {
+    snapshotLock.lock()
+    defer { snapshotLock.unlock() }
+    return try update()
+  }
   public static func publish(slot: String?, day: String) async {
     WatchLink.shared.publish()
     if let slot { await MealReminders.logged(slot: slot, day: day) }

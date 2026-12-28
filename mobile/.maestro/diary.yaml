@@ -2,10 +2,7 @@ appId: com.alexanderjthomas.today
 ---
 - launchApp
 - assertVisible: "http://127.0.0.1:4187"
-- tapOn:
-    id: "Private owner key"
-- inputText: "demo"
-- tapOn: "Connect"
+- tapOn: "Open demo diary"
 - tapOn: "Set daily goals"
 - tapOn:
     id: "Calories · kcal"

@@ -1,7 +1,7 @@
 import { ResponseError, uploadOutcomes } from "../mobile/outcomes.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { database } from "./database.mjs";
+import { database, person } from "./database.mjs";
 import { begin, diagnostics } from "../worker/diagnostics.ts";
 test("labels are bounded and request details never enter diagnostics", async () => {
   const t = begin(
@@ -11,7 +11,9 @@ test("labels are bounded and request details never enter diagnostics", async () 
   );
   assert.equal(t.source, "chatgpt");
   assert.ok(!JSON.stringify(t).includes("secret"));
-  const d = diagnostics(database());
+  const db = database();
+  person(db, "UTC");
+  const d = diagnostics(db);
   const sample = {
     source: "watch",
     operation: "sync",
@@ -24,22 +26,31 @@ test("labels are bounded and request details never enter diagnostics", async () 
     { ...sample, operation: "secret" },
     { ...sample, status: 123 },
   ])
-    await assert.rejects(d.receive({ events: [event] }));
-  await d.receive({ events: [{ ...sample, at: 1 }] });
-  assert.deepEqual(await d.recent(), []);
-  await d.receive({ events: [sample] });
-  assert.equal((await d.recent())[0].operation, "sync");
+    await assert.rejects(d.receive("person-one", { events: [event] }));
+  await d.receive("person-one", { events: [{ ...sample, at: 1 }] });
+  assert.deepEqual(await d.recent("person-one"), []);
+  await d.receive("person-one", { events: [sample] });
+  assert.equal((await d.recent("person-one"))[0].operation, "sync");
 });
 test("diagnostics prunes older rows and limits the recent view", async () => {
   const db = database(),
     d = diagnostics(db);
+  person(db, "UTC");
+  db.prepare("INSERT INTO sqlite_sequence(name,seq) VALUES('events',19000)")
+    .bind()
+    .run();
+  db.prepare(
+    "INSERT INTO events(seq,request_id,at,source,operation,status,duration) VALUES(5,'old',?,'app','today',200,1)",
+  )
+    .bind(Date.now())
+    .run();
   for (let i = 0; i < 1010; i++)
-    await d.record(crypto.randomUUID(), "app", "today", 200, 1);
+    await d.record(crypto.randomUUID(), "app", "today", 200, 1, "person-one");
   assert.equal(
-    db.prepare("SELECT count(*) AS n FROM diagnostics").bind().first("n"),
-    1000,
+    db.prepare("SELECT count(*) AS n FROM events").bind().first("n"),
+    1010,
   );
-  assert.equal((await d.recent()).length, 100);
+  assert.equal((await d.recent("person-one")).length, 100);
 });
 
 test("scheduled cleanup removes only events older than seven days", async () => {
@@ -53,14 +64,14 @@ test("scheduled cleanup removes only events older than seven days", async () => 
     ["new", now],
   ])
     db.prepare(
-      "INSERT INTO diagnostics(request_id,at,source,operation,status,duration) VALUES(?,?,'app','today',200,1)",
+      "INSERT INTO events(request_id,at,source,operation,status,duration) VALUES(?,?,'app','today',200,1)",
     )
       .bind(id, at)
       .run();
   await d.prune(now);
   assert.deepEqual(
     db
-      .prepare("SELECT request_id AS id FROM diagnostics ORDER BY seq")
+      .prepare("SELECT request_id AS id FROM events ORDER BY seq")
       .bind()
       .all()
       .results.map((r) => r.id),
@@ -68,6 +79,22 @@ test("scheduled cleanup removes only events older than seven days", async () => 
   );
 });
 
+test("people see their own events, and only the operator sees unidentified ones", async () => {
+  const db = database(),
+    d = diagnostics(db);
+  person(db, "UTC");
+  person(db, "UTC", undefined, "person-two");
+  await d.record("aaaaaaaa", "app", "today", 200, 1, "person-one");
+  await d.record("bbbbbbbb", "app", "today", 409, 1, "person-two");
+  await d.record("cccccccc", "api", "today", 401, 1, null);
+  const ids = async (...args) =>
+    (await d.recent(...args)).map((e) => e.id[0]).join("");
+  assert.equal(await ids("person-one"), "a");
+  assert.equal(await ids("person-one", "bbbbbbbb"), "");
+  assert.equal(await ids("person-two", "", true), "b");
+  assert.equal(await ids(null), "cba");
+  assert.ok(!JSON.stringify(await d.recent(null)).includes("person"));
+});
 test("an older Worker can accept mixed Siri diagnostics after rollback", async () => {
   const events = ["meal", "favorite", "budget"].map((operation) => ({
     source: "siri",

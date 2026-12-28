@@ -1,0 +1,723 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { generateKeyPair } from "jose";
+import { createHash } from "node:crypto";
+import { database } from "./database.mjs";
+import { bundleId, fakeApple } from "./apple.mjs";
+import {
+  account,
+  allowed,
+  cleanUp,
+  flushRevocations,
+  invites,
+  reseal,
+  unsealed,
+  oldHashes,
+  signIn,
+} from "../worker/accounts.ts";
+import {
+  authenticate,
+  decrypt,
+  encrypt,
+  IDLE,
+  matches,
+} from "../worker/credentials.ts";
+import { authorizeUrl } from "../worker/apple.ts";
+import { diary, schemas, localDay } from "../worker/diary.ts";
+const apple = await fakeApple();
+globalThis.fetch = (url, options) => apple.handle(url, options);
+const setup = () => ({
+  DB: database(),
+  ORIGIN: "https://today.test",
+  HASH_KEY: "h".repeat(40),
+  ENCRYPTION_KEY: "e".repeat(40),
+  ...apple.env,
+});
+const sha = (s) => createHash("sha256").update(s).digest("hex");
+async function join(env, sub, extra) {
+  const { code } = await invites(env).create({});
+  const issued = await signIn(
+    env,
+    await apple.native(sub, { invite: code, ...extra }),
+  );
+  return { ...issued, who: await authenticate(env, issued.token) };
+}
+const count = (env, table) =>
+  env.DB.prepare("SELECT count(*) AS n FROM " + table)
+    .bind()
+    .first("n");
+const denied = (code) => (e) => e.code === code;
+
+test("sign-up needs a usable invite and creates one account per person", async () => {
+  const env = setup();
+  await assert.rejects(
+    signIn(env, await apple.native("ann")),
+    denied("invite_required"),
+  );
+  await assert.rejects(
+    signIn(env, await apple.native("ann", { invite: "NOPE-NOPE" })),
+    denied("invite_invalid"),
+  );
+  assert.equal(count(env, "users"), 0);
+  const { code } = await invites(env).create({});
+  const first = await signIn(
+    env,
+    await apple.native("ann", {
+      invite: " " + code.toLowerCase().replaceAll("-", " "),
+      firstName: "Ann",
+      lastName: null,
+    }),
+  );
+  assert.equal(first.created, true);
+  await assert.rejects(
+    signIn(env, await apple.native("bob", { invite: code })),
+    denied("invite_invalid"),
+  );
+  // Returning needs no code, and Apple no longer sends the name.
+  const again = await signIn(env, await apple.native("ann"));
+  assert.equal(again.created, false);
+  assert.equal(count(env, "users"), 1);
+  const me = await account(env, await authenticate(env, again.token)).read();
+  assert.equal(me.firstName, "Ann");
+  assert.equal(me.lastName, null);
+  assert.equal(me.zone, "America/New_York");
+  assert.equal(me.access.filter((a) => a.current).length, 1);
+});
+test("one invite use can't be spent twice at once, and expired codes fail", async () => {
+  const env = setup();
+  const { code } = await invites(env).create({});
+  const results = await Promise.allSettled(
+    ["a", "b", "c"].map(async (sub) =>
+      signIn(env, await apple.native(sub, { invite: code })),
+    ),
+  );
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(count(env, "users"), 1);
+  const late = await invites(env).create({ days: 1 }, Date.now() - 90000000);
+  await assert.rejects(
+    signIn(env, await apple.native("d", { invite: late.code })),
+    denied("invite_invalid"),
+  );
+  // The same person tapping twice with a two-use code gets one account.
+  const pair = await invites(env).create({ uses: 2 });
+  await Promise.all(
+    [1, 2].map(async () =>
+      signIn(env, await apple.native("e", { invite: pair.code })),
+    ),
+  );
+  assert.equal(count(env, "users"), 2);
+  assert.equal(
+    (await invites(env).list()).find((i) => i.id === pair.id).usesLeft,
+    1,
+  );
+});
+test("repeated wrong codes are stopped, even before a right one", async () => {
+  const env = setup();
+  for (let i = 0; i < 10; i++)
+    await assert.rejects(
+      signIn(env, await apple.native("guess", { invite: "WRONG" + i })),
+      denied("invite_invalid"),
+    );
+  const { code } = await invites(env).create({});
+  await assert.rejects(
+    signIn(env, await apple.native("guess", { invite: code })),
+    denied("slow_down"),
+  );
+  assert.ok(await signIn(env, await apple.native("other", { invite: code })));
+});
+test("identity tokens must be Apple's, for this app, unexpired and unused", async () => {
+  const env = setup();
+  await join(env, "ann");
+  const stranger = await generateKeyPair("RS256");
+  const good = await apple.native("ann");
+  const nonce = sha(good.nonce);
+  for (const identityToken of [
+    "not.a.token",
+    await apple.identity("ann", "com.example.other", nonce),
+    await apple.identity("ann", bundleId, "0".repeat(64)),
+    await apple.identity("ann", bundleId, null),
+    await apple.identity("ann", bundleId, nonce, { key: stranger.privateKey }),
+    await apple.identity("ann", bundleId, nonce, { expires: 1 }),
+    await apple.identity("ann", bundleId, nonce, { issuer: "https://evil" }),
+  ])
+    await assert.rejects(
+      signIn(env, { ...good, identityToken }),
+      denied("denied"),
+    );
+  assert.ok(await signIn(env, good));
+  await assert.rejects(signIn(env, good), denied("denied"));
+  // A code that belongs to someone else can't be paired with this identity.
+  const mixed = await apple.native("ann");
+  mixed.authorizationCode = apple.code("bob", bundleId);
+  await assert.rejects(signIn(env, mixed), denied("denied"));
+});
+test("a wrong invite or an outage at Apple leaves a retryable sign-in", async () => {
+  const env = setup();
+  const attempt = await apple.native("ann", { invite: "WRONG" });
+  await assert.rejects(signIn(env, attempt), denied("invite_invalid"));
+  const { code } = await invites(env).create({});
+  apple.outage(true);
+  try {
+    await assert.rejects(
+      signIn(env, { ...attempt, invite: code }),
+      denied("unavailable"),
+    );
+  } finally {
+    apple.outage(false);
+  }
+  assert.ok(await signIn(env, { ...attempt, invite: code }));
+});
+test("D1 holds nothing that can be used to sign in", async () => {
+  const env = setup();
+  const ann = await join(env, "ann");
+  const key = await account(env, ann.who).createKey({
+    name: "Script",
+    write: true,
+    days: null,
+  });
+  const { code } = await invites(env).create({});
+  const tables = env.DB.prepare(
+    "SELECT name FROM sqlite_schema WHERE type='table'",
+  )
+    .bind()
+    .all()
+    .results.map((r) => r.name);
+  const dump = JSON.stringify(
+    tables.map((t) =>
+      env.DB.prepare("SELECT * FROM " + t)
+        .bind()
+        .all(),
+    ),
+  );
+  for (const secret of [
+    ann.token,
+    ann.widget,
+    ann.targets,
+    key.key,
+    code,
+    code.replaceAll("-", ""),
+    ...apple.tokens.keys(),
+  ]) {
+    assert.ok(secret.length > 10 && !dump.includes(secret));
+    assert.ok(!dump.includes(sha(secret)));
+  }
+});
+test("credentials keep to their kind, and end when revoked, expired or idle", async () => {
+  const env = setup();
+  const ann = await join(env, "ann"),
+    bob = await join(env, "bob");
+  const mine = account(env, ann.who);
+  assert.equal((await authenticate(env, ann.widget)).kind, "widget");
+  assert.equal((await authenticate(env, ann.widget)).write, false);
+  for (const bad of [
+    undefined,
+    "",
+    "demo",
+    ann.token + "x",
+    ann.widget.replace("widget", "session"),
+    ann.token.slice(0, -1) + (ann.token.endsWith("A") ? "B" : "A"),
+  ])
+    assert.equal(await authenticate(env, bad), null);
+  const key = await mine.createKey({ name: "Reader", write: false, days: 1 });
+  assert.equal((await authenticate(env, key.key)).write, false);
+  assert.equal(await authenticate(env, key.key, Date.now() + 86400001), null);
+  // Nobody can revoke or list what isn't theirs.
+  await account(env, bob.who).revoke({ id: key.id });
+  assert.ok(await authenticate(env, key.key));
+  assert.ok(
+    !(await account(env, bob.who).read()).access.some((a) => a.id === key.id),
+  );
+  await mine.revoke({ id: key.id });
+  assert.equal(await authenticate(env, key.key), null);
+  assert.equal(
+    await authenticate(env, ann.token, Date.now() + IDLE + 1000),
+    null,
+  );
+  await mine.signOut();
+  for (const t of [ann.token, ann.widget, ann.targets])
+    assert.equal(await authenticate(env, t), null);
+  assert.ok(await authenticate(env, bob.widget));
+  for (let i = 0; i < 20; i++)
+    await account(env, bob.who).createKey({
+      name: "k" + i,
+      write: true,
+      days: null,
+    });
+  await assert.rejects(
+    account(env, bob.who).createKey({ name: "k", write: true, days: null }),
+    /Revoke a key/,
+  );
+});
+test("server keys rotate without signing anyone out", async () => {
+  const env = setup();
+  const ann = await join(env, "ann");
+  const sealed = encrypt(env, "secret", "client");
+  const next = {
+    ...env,
+    HASH_KEY: "n".repeat(40),
+    HASH_KEY_PREVIOUS: env.HASH_KEY,
+    ENCRYPTION_KEY: "m".repeat(40),
+    ENCRYPTION_KEY_PREVIOUS: env.ENCRYPTION_KEY,
+  };
+  assert.ok(await authenticate(next, ann.token));
+  assert.equal(decrypt(next, sealed, "client"), "secret");
+  assert.throws(() => decrypt(next, sealed, "other client"));
+  // Used once, the session moved to the new key. The unused widget has not.
+  const done = { ...next, HASH_KEY_PREVIOUS: undefined };
+  assert.ok(await authenticate(done, ann.token));
+  assert.equal(await authenticate(done, ann.widget), null);
+  assert.equal(matches("short", "short"), false);
+  assert.equal(matches("x".repeat(32), "x".repeat(32)), true);
+});
+test("deleting an account removes every row and revokes Apple, even after an outage", async () => {
+  const env = setup();
+  const ann = await join(env, "ann"),
+    bob = await join(env, "bob");
+  const fill = async ({ who }) => {
+    const d = diary(env.DB, who.userId, who.zone);
+    await d.apply("set_goals", { calories: 2000, protein: 100 });
+    await d.apply("log_meal", { ...meal, id: "shared-id", slotId: "lunch" });
+    await d.apply("remove_meal", { id: "shared-id", revision: 1 });
+    await d.apply("save_meal", { ...meal, name: "Usual" });
+    await d.apply("save_pantry", { ...meal, name: "Oats", available: true });
+    const run = (q, ...args) =>
+      env.DB.prepare(q)
+        .bind(...args)
+        .run();
+    run(
+      "INSERT INTO connections VALUES(?,?,'client','Claude',1,0,0)",
+      "c-" + who.userId,
+      who.userId,
+    );
+    run(
+      "INSERT INTO devices VALUES(?,?,?,?)",
+      "i-" + who.userId,
+      "t-" + who.userId,
+      who.userId,
+      who.id,
+    );
+    run(
+      "INSERT INTO deliveries VALUES('2026-01-01',?,'lunch',?)",
+      who.userId,
+      "i-" + who.userId,
+    );
+    run(
+      "INSERT INTO events(user_id,request_id,at,source,operation,status,duration) VALUES(?,'r',0,'app','today',200,1)",
+      who.userId,
+    );
+  };
+  await fill(ann);
+  await fill(bob);
+  const owned = env.DB.prepare(
+    "SELECT m.name FROM sqlite_schema m JOIN pragma_table_info(m.name) c WHERE m.type='table' AND c.name='user_id'",
+  )
+    .bind()
+    .all()
+    .results.map((r) => r.name);
+  assert.equal(owned.length, 13);
+  const rows = (table, id) =>
+    env.DB.prepare(`SELECT count(*) AS n FROM ${table} WHERE user_id=?`)
+      .bind(id)
+      .first("n");
+  const before = owned.map((t) => rows(t, bob.who.userId));
+  assert.ok(before.every((n) => n > 0));
+  await assert.rejects(account(env, ann.who).remove({}));
+  await account(env, ann.who).remove({ confirm: "delete my account" });
+  for (const table of owned)
+    assert.equal(rows(table, ann.who.userId), 0, table);
+  assert.deepEqual(
+    owned.map((t) => rows(t, bob.who.userId)),
+    before,
+  );
+  assert.equal(await authenticate(env, ann.token), null);
+  // A late write for the deleted person fails instead of recreating rows.
+  assert.throws(() =>
+    env.DB.prepare("INSERT INTO settings(user_id,calories) VALUES(?,1)")
+      .bind(ann.who.userId)
+      .run(),
+  );
+  apple.outage(true);
+  await flushRevocations(env);
+  apple.outage(false);
+  assert.equal(count(env, "apple_revocations"), 1);
+  const already = apple.revoked.length;
+  await cleanUp(env, Date.now());
+  assert.equal(count(env, "apple_revocations"), 0);
+  assert.equal(apple.revoked.length, already + 1);
+  assert.equal(apple.tokens.get(apple.revoked.at(-1)[1]), "ann");
+  await assert.rejects(
+    signIn(env, await apple.native("ann")),
+    denied("invite_required"),
+  );
+});
+test("hourly cleanup keeps what is still in use", async () => {
+  const env = setup();
+  const ann = await join(env, "ann");
+  await invites(env).create({});
+  await cleanUp(env, Date.now());
+  assert.ok(await authenticate(env, ann.widget));
+  assert.equal((await invites(env).list()).length, 1);
+  await cleanUp(env, Date.now() + IDLE + 3600000);
+  assert.equal(count(env, "credentials"), 0);
+  assert.equal(count(env, "users"), 1);
+});
+const meal = {
+  description: "Soup",
+  serving: "1 bowl",
+  calories: 300,
+  protein: 9,
+  estimated: true,
+};
+test("changing time zone keeps the current day's meals in view", async () => {
+  const env = setup();
+  const ann = await join(env, "ann", { zone: "Europe/London" });
+  const at = (iso) => new Date(iso);
+  // 00:30 on the 28th in London is 19:30 on the 27th in New York.
+  const landed = at("2026-12-28T01:00:00Z");
+  const london = diary(env.DB, ann.who.userId, "Europe/London", landed);
+  await diary(
+    env.DB,
+    ann.who.userId,
+    "Europe/London",
+    at("2026-12-27T13:00:00Z"),
+  ).apply("log_meal", { ...meal, id: "lunch-27" });
+  await london.apply("log_meal", {
+    ...meal,
+    id: "late-meal-28",
+    eaten: "2026-12-28T00:30:00Z",
+  });
+  const me = await account(env, ann.who).update(
+    { zone: "America/New_York" },
+    landed,
+  );
+  assert.equal(me.zone, "America/New_York");
+  const home = diary(env.DB, ann.who.userId, me.zone, landed);
+  const today = await home.today();
+  assert.equal(today.day, "2026-12-27");
+  assert.deepEqual(
+    today.entries.map((e) => e.id),
+    ["lunch-27", "late-meal-28"],
+  );
+  // Bookkeeping only: revisions and the Health feed don't move.
+  assert.deepEqual(
+    today.entries.map((e) => e.revision),
+    [1, 1],
+  );
+  assert.equal((await home.changes(0)).length, 2);
+  for (const zone of ["Mars/Base", "+05:00", "", "x".repeat(70)])
+    await assert.rejects(account(env, ann.who).update({ zone }));
+});
+test("no action lets one person read or change another's diary", async () => {
+  const env = setup();
+  const ann = await join(env, "ann"),
+    bob = await join(env, "bob");
+  const a = diary(env.DB, ann.who.userId, ann.who.zone),
+    b = diary(env.DB, bob.who.userId, bob.who.zone);
+  const slot = {
+    name: "Secret slot",
+    time: "10:00",
+    remind: true,
+  };
+  await a.apply("set_goals", { calories: 1234, protein: 77 });
+  const made = await a.apply("save_slot", slot);
+  const slotId = made.slots.find((s) => s.name === slot.name).id;
+  for (const id of ["same-id-1", "same-id-2"])
+    await a.apply("log_meal", { ...meal, id, slotId });
+  await a.apply("save_meal", { ...meal, name: "Secret regular" });
+  await a.apply("save_pantry", {
+    ...meal,
+    name: "Secret pantry",
+    available: true,
+  });
+  const strip = ({ asOf, ...rest }) => JSON.stringify(rest);
+  const before = strip(await a.today());
+  const feed = JSON.stringify(await a.changes(0));
+  // Aim every action at Ann's ids and names, as Bob.
+  const attempts = {
+    get_today: {},
+    suggest_pantry: {},
+    set_target: { key: "calories", amount: 9, direction: "min" },
+    remove_target: { key: "protein" },
+    set_goals: { calories: 5, targets: [] },
+    save_slot: { ...slot, id: slotId, revision: 1, name: "Taken" },
+    remove_slot: { id: slotId, revision: 1 },
+    attribute_meal: { id: "same-id-1", revision: 1, slotId: null },
+    log_meal: { ...meal, id: "same-id-1", calories: 1 },
+    update_meal: { ...meal, id: "same-id-2", revision: 1, calories: 2 },
+    remove_meal: { id: "same-id-2", revision: 1 },
+    log_saved: { id: "same-id-2", name: "Secret regular" },
+    save_meal: { ...meal, name: "Secret regular", calories: 3 },
+    remove_saved: { name: "Secret regular" },
+    save_pantry: {
+      ...meal,
+      name: "Secret pantry",
+      calories: 4,
+      available: false,
+    },
+    remove_pantry: { name: "Secret pantry" },
+  };
+  assert.deepEqual(Object.keys(attempts).sort(), Object.keys(schemas).sort());
+  const refused = [];
+  for (const [action, input] of Object.entries(attempts)) {
+    const seen = await b.apply(action, input).catch(() => {
+      refused.push(action);
+      return {};
+    });
+    assert.ok(!/Secret slot|1234/.test(JSON.stringify(seen)), action);
+    assert.equal(strip(await a.today()), before, action);
+  }
+  assert.deepEqual(refused, [
+    "save_slot",
+    "remove_slot",
+    "attribute_meal",
+    "update_meal",
+    "remove_meal",
+    "log_saved",
+  ]);
+  assert.equal(JSON.stringify(await a.changes(0)), feed);
+  // Bob used one of Ann's ids for his own meal, and retries still work for both.
+  const own = await b.apply("log_meal", {
+    ...meal,
+    id: "same-id-1",
+    calories: 1,
+  });
+  assert.deepEqual(
+    own.entries.map((e) => e.calories),
+    [1],
+  );
+  assert.equal((await b.changes(0)).length, 1);
+  assert.equal((await b.totals()).calories, 1);
+  await assert.rejects(
+    b.apply("log_meal", { ...meal, id: "another-id", slotId }),
+  );
+  // Limits count one person's rows.
+  for (let i = 0; i < 99; i++)
+    await a.apply("save_meal", { ...meal, name: "r" + i });
+  await assert.rejects(a.apply("save_meal", { ...meal, name: "full" }));
+  await b.apply("save_meal", { ...meal, name: "Mine" });
+  assert.equal(localDay(new Date(0), "UTC"), "1970-01-01");
+});
+test("moving west leaves a finished day alone, there and back", async () => {
+  const env = setup();
+  const ann = await join(env, "ann", { zone: "UTC" });
+  // The 27th in UTC, still the 26th in New York.
+  const now = new Date("2026-12-27T02:00:00Z");
+  const log = (id, eaten) =>
+    diary(env.DB, ann.who.userId, "UTC", new Date(eaten)).apply("log_meal", {
+      ...meal,
+      id,
+      eaten,
+    });
+  await log("finished-26", "2026-12-26T01:00:00Z");
+  await log("current-27", "2026-12-27T01:00:00Z");
+  const days = () =>
+    env.DB.prepare("SELECT id,day FROM entries ORDER BY id")
+      .bind()
+      .all()
+      .results.map((r) => r.id + " " + r.day);
+  await account(env, ann.who).update({ zone: "America/New_York" }, now);
+  assert.deepEqual(days(), ["current-27 2026-12-26", "finished-26 2026-12-26"]);
+  await account(env, { ...ann.who, zone: "America/New_York" }).update(
+    { zone: "UTC" },
+    now,
+  );
+  assert.ok(days().includes("current-27 2026-12-27"));
+});
+test("two people's meals with the same id stay separate in Apple Health", async () => {
+  const env = setup();
+  const feeds = [];
+  for (const name of ["ann", "bob"]) {
+    const { who } = await join(env, name);
+    const d = diary(env.DB, who.userId, who.zone);
+    await d.apply("log_meal", { ...meal, id: "meal0001" });
+    const [first] = await d.changes(0);
+    await d.apply("remove_meal", { id: "meal0001", revision: 1 });
+    const [removed] = await d.changes(0);
+    // A removal must find the sample the first export wrote.
+    assert.equal(removed.sync, first.sync);
+    feeds.push(first.sync);
+  }
+  assert.ok(feeds.every(Boolean));
+  assert.notEqual(feeds[0], feeds[1]);
+});
+test("the operator can see when the previous encryption key is safe to remove", async () => {
+  const env = setup();
+  const ann = await join(env, "ann");
+  const bob = await join(env, "bob");
+  await account(env, bob.who).remove({ confirm: "delete my account" });
+  assert.equal(await unsealed(env), 0);
+  const next = {
+    ...env,
+    ENCRYPTION_KEY: "m".repeat(40),
+    ENCRYPTION_KEY_PREVIOUS: env.ENCRYPTION_KEY,
+  };
+  // One active token and one waiting to be revoked.
+  assert.equal(await unsealed(next), 2);
+  await reseal(next);
+  assert.equal(await unsealed(next), 0);
+  assert.ok(ann);
+});
+test("changing the encryption key doesn't lose the ability to revoke at Apple", async () => {
+  const env = setup();
+  const ann = await join(env, "ann");
+  const bob = await join(env, "bob");
+  await account(env, bob.who).remove({ confirm: "delete my account" });
+  const next = {
+    ...env,
+    ENCRYPTION_KEY: "m".repeat(40),
+    ENCRYPTION_KEY_PREVIOUS: env.ENCRYPTION_KEY,
+  };
+  await reseal(next);
+  const done = { ...next, ENCRYPTION_KEY_PREVIOUS: undefined };
+  await account(done, ann.who).remove({ confirm: "delete my account" });
+  await flushRevocations(done);
+  assert.equal(count(env, "apple_revocations"), 0);
+});
+test("revoking an unknown invite says so", async () => {
+  await assert.rejects(
+    invites(setup()).revoke({ id: crypto.randomUUID() }),
+    denied("not_found"),
+  );
+});
+test("an hourly budget is per subject, and refusing writes nothing", async () => {
+  const env = setup();
+  const tries = [];
+  for (let i = 0; i < 50; i++)
+    tries.push(await allowed(env, "/oauth/register", "192.0.2.1", 5, 0));
+  assert.equal(tries.filter(Boolean).length, 5);
+  assert.equal(
+    env.DB.prepare("SELECT count FROM attempts").bind().first("count"),
+    5,
+  );
+  assert.ok(await allowed(env, "/oauth/register", "192.0.2.2", 5, 0));
+  assert.ok(await allowed(env, "/oauth/register", "192.0.2.1", 5, 3600000));
+  assert.ok(
+    !JSON.stringify(
+      env.DB.prepare("SELECT * FROM attempts").bind().all().results,
+    ).includes("192.0.2"),
+  );
+});
+test("reading still works when the database refuses writes", async () => {
+  const env = setup();
+  const ann = await join(env, "ann");
+  const prepare = env.DB.prepare;
+  env.DB.prepare = (q) => {
+    if (/^(INSERT|UPDATE|DELETE)/.test(q))
+      return { bind: () => ({ run: async () => Promise.reject(Error()) }) };
+    return prepare.call(env.DB, q);
+  };
+  assert.ok(await authenticate(env, ann.token, Date.now() + 2 * 3600000));
+});
+test("only a Worker on localhost:8787 ever trusts a stand-in for Apple", async () => {
+  const usual = globalThis.fetch;
+  const asked = [];
+  // The stand-in answers on its own address. Real Apple has never heard of it.
+  globalThis.fetch = async (url, options) => {
+    const { origin } = new URL(url);
+    asked.push(origin);
+    return origin === "http://127.0.0.1:8790"
+      ? apple.handle(url, options)
+      : Response.json({ keys: [] });
+  };
+  try {
+    for (const ORIGIN of [
+      "https://today.test",
+      "https://localhost:8787",
+      "http://localhost:8787.today.test",
+      "http://localhost:8788",
+      "http://127.0.0.1:8787",
+      "http://localhost:8787/",
+    ]) {
+      const env = {
+        ...setup(),
+        ORIGIN,
+        APPLE_TEST_ORIGIN: "http://127.0.0.1:8790",
+      };
+      const { code } = await invites(env).create({});
+      await assert.rejects(
+        signIn(env, await apple.native("mallory", { invite: code })),
+      );
+      assert.equal(count(env, "users"), 0, ORIGIN);
+      assert.ok(
+        authorizeUrl(env, "s", "n").startsWith("https://appleid.apple.com/"),
+      );
+    }
+    assert.ok(!asked.includes("http://127.0.0.1:8790"));
+    const local = {
+      ...setup(),
+      ORIGIN: "http://localhost:8787",
+      APPLE_TEST_ORIGIN: "http://127.0.0.1:8790",
+    };
+    const elsewhere = { ...local, APPLE_TEST_ORIGIN: "https://apple.example" };
+    assert.ok(
+      authorizeUrl(elsewhere, "s", "n").startsWith(
+        "https://appleid.apple.com/",
+      ),
+    );
+    const { code } = await invites(local).create({});
+    assert.ok(
+      await signIn(local, await apple.native("tess", { invite: code })),
+    );
+  } finally {
+    globalThis.fetch = usual;
+  }
+});
+
+test("cleanup retains recently used children and diagnostics count unmigrated credentials", async () => {
+  const env = setup(),
+    ann = await join(env, "active-widget");
+  const now = Date.now();
+  await authenticate(env, ann.widget, now + IDLE - 86400000);
+  await cleanUp(env, now + IDLE + 1000);
+  assert.equal(await authenticate(env, ann.token, now + IDLE + 1000), null);
+  assert.ok(await authenticate(env, ann.widget, now + IDLE + 1000));
+  const next = {
+    ...env,
+    HASH_KEY_PREVIOUS: env.HASH_KEY,
+    HASH_KEY: "z".repeat(40),
+  };
+  assert.equal(await oldHashes(next, now + IDLE + 1000), 1);
+  await authenticate(next, ann.widget, now + IDLE + 1000);
+  assert.equal(await oldHashes(next, now + IDLE + 1000), 0);
+});
+test("a concurrent insert makes zone reassignment retry and an old zone cannot log", async () => {
+  const env = setup(),
+    ann = await join(env, "travel", { zone: "UTC" });
+  const now = new Date("2026-12-28T01:00:00Z");
+  const stale = diary(env.DB, ann.who.userId, "UTC", now);
+  const batch = env.DB.batch;
+  let inserted = false;
+  env.DB.batch = (queries) => {
+    if (!inserted) {
+      inserted = true;
+      env.DB.prepare(
+        "INSERT INTO entries(user_id,id,day,eaten,description,serving,calories,protein,nutrients,estimated,original) VALUES(?,'new-meal','2026-12-28',?,'Food','one',20,1,'{}',0,'{}')",
+      )
+        .bind(ann.who.userId, now.toISOString())
+        .run();
+    }
+    return batch(queries);
+  };
+  const change = () =>
+    account(env, ann.who).update({ zone: "America/New_York" }, now);
+  await assert.rejects(change(), /Diary changed/);
+  await change();
+  assert.equal(
+    (await diary(env.DB, ann.who.userId, "America/New_York", now).today())
+      .calories,
+    20,
+  );
+  await assert.rejects(stale.apply("log_meal", { ...meal, id: "late-id-1" }));
+});
+test("account deletion while a sign-in finishes queues the orphan Apple token", async () => {
+  const env = setup(),
+    ann = await join(env, "race-delete");
+  const batch = env.DB.batch;
+  env.DB.batch = (queries) => {
+    env.DB.prepare("DELETE FROM users WHERE id=?").bind(ann.who.userId).run();
+    return batch(queries);
+  };
+  await assert.rejects(signIn(env, await apple.native("race-delete")));
+  assert.equal(count(env, "apple_revocations"), 1);
+  assert.equal(count(env, "credentials"), 0);
+});

@@ -1,31 +1,86 @@
 import assert from "node:assert/strict";
 import { randomUUID, createHash } from "node:crypto";
-const base = process.env.TEST_ORIGIN || "http://localhost:8787";
-const key = process.env.OWNER_KEY;
-assert.ok(key?.length >= 32);
-const local = base === "http://localhost:8787";
+import { serveApple } from "./apple.mjs";
+// Local only: it needs a stand-in for Apple. Create .dev.vars with
+// scripts/local-vars.mjs. Never point this at a deployed Worker.
+const base = "http://localhost:8787";
+// Sign-in budgets are hourly per network. A new documentation address for each
+// run, and each person, keeps reruns against the same database independent.
+let network;
+const move = () =>
+  (network =
+    "2001:db8:" +
+    randomUUID().slice(0, 4) +
+    ":" +
+    randomUUID().slice(0, 4) +
+    "::1");
+move();
+const fetch = (url, options = {}) =>
+  globalThis.fetch(url, {
+    ...options,
+    headers: { ...options.headers, "cf-connecting-ip": network },
+  });
+const { OPERATOR_KEY, APPLE_PRIVATE_KEY } = process.env;
+assert.ok(OPERATOR_KEY?.length >= 32 && APPLE_PRIVATE_KEY);
+const apple = await serveApple(APPLE_PRIVATE_KEY.replaceAll("\\n", "\n"));
 const hash = (s) => createHash("sha256").update(s);
-const auth = { Authorization: "Bearer " + key };
+const as = (token) => ({ Authorization: "Bearer " + token });
+const operator = as(OPERATOR_KEY);
 async function request(path, options = {}, status = 200) {
   const r = await fetch(base + path, { redirect: "manual", ...options });
   assert.equal(r.status, status, path + " status " + r.status);
   return r;
 }
+const json = (body, headers = {}) => ({
+  method: "POST",
+  headers: { "content-type": "application/json", ...headers },
+  body: JSON.stringify(body),
+});
+const read = async (path, options, status) =>
+  (await request(path, options, status)).json();
+assert.deepEqual(await read("/health"), { service: "today", ready: true });
 await request("/v1/today", {}, 401);
 await request("/mcp", {}, 401);
-const initial = await (await request("/v1/today", { headers: auth })).json();
-const widget = {
-  Authorization: "Bearer " + hash("widget:" + key).digest("hex"),
-};
-await request("/v1/today", { headers: widget }, 401);
-await request("/v1/push", { method: "POST", headers: widget, body: "{}" }, 401);
-assert.ok(
-  !(
-    "entries" in
-    (await (await request("/v1/widget", { headers: widget })).json())
-  ),
+// The old single-owner and GitHub entrances are gone.
+await request("/callback?code=x&state=y", {}, 404);
+await request("/v1/today", { headers: as("k".repeat(32)) }, 401);
+await request("/operator/invites", {}, 401);
+const invite = async (body = {}) =>
+  (await read("/operator/invites", json(body, operator))).code;
+const session = async (sub, extra, status) =>
+  read("/v1/session", json(await apple.native(sub, extra)), status);
+const sub = "ann-" + randomUUID(),
+  other = "bob-" + randomUUID();
+assert.equal((await session(sub, {}, 403)).code, "invite_required");
+assert.equal(
+  (await session(sub, { invite: "WRONG" }, 403)).code,
+  "invite_invalid",
 );
-console.log("Private REST and limited widget access passed");
+const code1 = await invite();
+const ann = await session(sub, { invite: code1, firstName: "Ann" });
+assert.equal(
+  (await session(other, { invite: code1 }, 403)).code,
+  "invite_invalid",
+);
+const bob = await session(other, { invite: await invite() });
+const auth = as(ann.token),
+  widget = as(ann.widget),
+  limited = as(ann.targets),
+  bobAuth = as(bob.token);
+// The operator can issue invites but can't open a diary, and the reverse.
+await request("/v1/today", { headers: operator }, 401);
+await request("/operator/diagnostics", { headers: auth }, 401);
+const initial = await read("/v1/today", { headers: auth });
+assert.equal(initial.chatEnabled, false);
+assert.match(
+  (await read("/v1/chat", json({ message: "hi" }, auth), 409)).error,
+  /turned off/,
+);
+await request("/v1/today", { headers: widget }, 401);
+await request("/v1/account", { headers: widget }, 401);
+await request("/v1/push", { method: "POST", headers: widget, body: "{}" }, 401);
+assert.ok(!("entries" in (await read("/v1/widget", { headers: widget }))));
+console.log("Invites, Apple sign-in and limited credentials passed");
 // Body limits must hold when a client streams without Content-Length.
 async function streamedPost(path, data, status) {
   const bytes = new TextEncoder().encode(data);
@@ -49,94 +104,114 @@ async function streamedPost(path, data, status) {
 await streamedPost("/v1/set_goals", "{}".padEnd(16001), 413);
 const removal = JSON.stringify({ installation: randomUUID(), token: null });
 await streamedPost("/v1/push", removal.padEnd(1025), 413);
-if (local) await streamedPost("/v1/push", removal.padEnd(1024), 200);
+await streamedPost("/v1/push", removal.padEnd(1024), 200);
 console.log("Streamed body limit passed");
-const json = (body) => ({
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify(body),
-});
 const redirect_uri = "http://127.0.0.1:9031/callback";
-const { client_id } = await (
-  await request(
-    "/oauth/register",
-    json({
-      client_name: "Today integration check",
-      redirect_uris: [redirect_uri],
-      token_endpoint_auth_method: "none",
-      grant_types: ["authorization_code", "refresh_token"],
-      response_types: ["code"],
-    }),
-    201,
-  )
-).json();
-const verifier = hash(randomUUID()).digest("base64url");
 const resource = base + "/mcp";
-const qs = new URLSearchParams({
-  response_type: "code",
-  redirect_uri,
-  client_id,
-  state: randomUUID(),
-  resource,
-  code_challenge_method: "S256",
-  code_challenge: hash(verifier).digest("base64url"),
-  scope: "diary:read diary:write offline_access",
-});
-const page = await request("/authorize?" + qs);
-const cookie = page.headers
-  .getSetCookie()
-  .map((v) => v.split(";")[0])
-  .join("; ");
-const handle = (await page.text()).match(/name="handle" value="([^"]+)"/)?.[1];
-assert.ok(handle);
-const stale = await request(
-  "/authorize",
-  {
+const cookies = (r) =>
+  r.headers
+    .getSetCookie()
+    .map((v) => v.split(";")[0])
+    .join("; ");
+async function connect(
+  person,
+  scope = "diary:read diary:write offline_access",
+  client,
+) {
+  move();
+  const { client_id } =
+    client ??
+    (await read(
+      "/oauth/register",
+      json({
+        client_name: "Today integration check",
+        redirect_uris: [redirect_uri],
+        token_endpoint_auth_method: "none",
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+      }),
+      201,
+    ));
+  const verifier = hash(randomUUID()).digest("base64url");
+  const qs = new URLSearchParams({
+    response_type: "code",
+    redirect_uri,
+    client_id,
+    state: randomUUID(),
+    resource,
+    code_challenge_method: "S256",
+    code_challenge: hash(verifier).digest("base64url"),
+    scope,
+  });
+  const page = await request("/authorize?" + qs);
+  const cookie = cookies(page);
+  const html = await page.text();
+  assert.equal(
+    html.includes("change goals"),
+    scope.includes("diary:write"),
+    "consent describes the access",
+  );
+  assert.ok(!/owner key|GitHub/i.test(html));
+  const handle = html.match(/name="handle" value="([^"]+)"/)?.[1];
+  const form = (headers) => ({
     method: "POST",
-    headers: { origin: base },
-    body: new URLSearchParams({ handle, decision: "allow", key }),
-  },
-  400,
-);
-assert.match(await stale.text(), /approve within 10 minutes/);
-const approved = await request(
-  "/authorize",
-  {
-    method: "POST",
-    headers: { cookie, origin: base },
-    body: new URLSearchParams({ handle, decision: "allow", key }),
-  },
-  302,
-);
-const callback = new URL(approved.headers.get("location"));
-assert.equal(callback.searchParams.get("state"), qs.get("state"));
-const code = callback.searchParams.get("code");
-assert.ok(code);
-const token = await (
-  await request("/oauth/token", {
+    headers: { origin: base, ...headers },
+    body: new URLSearchParams({ handle, decision: "allow" }),
+  });
+  const stale = await request("/authorize", form({}), 400);
+  assert.match(await stale.text(), /approve within 10 minutes/);
+  const toApple = await request("/authorize", form({ cookie }), 302);
+  const target = new URL(toApple.headers.get("location"));
+  assert.equal(target.searchParams.get("scope"), null);
+  const back = new URL(
+    (await apple.handle(target.href, { sub: person })).headers.get("location"),
+  );
+  const path = back.pathname + back.search;
+  // Another browser can't finish this sign-in.
+  await request(path, {}, 400);
+  const response = await fetch(base + path, {
+    headers: { cookie: cookies(toApple) },
+    redirect: "manual",
+  });
+  if (response.status !== 302) return { response };
+  await request(path, { headers: { cookie: cookies(toApple) } }, 400);
+  const callback = new URL(response.headers.get("location"));
+  assert.equal(callback.searchParams.get("state"), qs.get("state"));
+  const token = await read("/oauth/token", {
     method: "POST",
     body: new URLSearchParams({
       grant_type: "authorization_code",
       client_id,
-      code,
+      code: callback.searchParams.get("code"),
       redirect_uri,
       resource,
       code_verifier: verifier,
     }),
-  })
-).json();
-assert.ok(token.access_token);
-async function rpc(method, params) {
-  const data = json({ jsonrpc: "2.0", id: 1, method, params });
-  const response = await request("/mcp", {
-    ...data,
-    headers: {
-      ...data.headers,
-      Authorization: "Bearer " + token.access_token,
-      Accept: "application/json, text/event-stream",
-    },
   });
+  assert.ok(token.access_token);
+  return { ...token, client_id };
+}
+const stranger = "stranger-" + randomUUID();
+const refused = await connect(stranger);
+assert.equal(refused.response.status, 403);
+assert.match(await refused.response.text(), /no Today account/);
+const token = await connect(sub);
+async function rpc(method, params, bearer = token.access_token, status = 200) {
+  const data = json({ jsonrpc: "2.0", id: 1, method, params });
+  const response = await request(
+    "/mcp",
+    {
+      ...data,
+      headers: {
+        ...data.headers,
+        Authorization: "Bearer " + bearer,
+        Accept: "application/json, text/event-stream",
+      },
+    },
+    status,
+  );
   const text = await response.text();
+  if (status !== 200) return text;
   const msg = JSON.parse(
     text.startsWith("{")
       ? text
@@ -154,6 +229,16 @@ await rpc("initialize", {
   clientInfo: { name: "today-test", version: "1" },
 });
 const tools = (await rpc("tools/list", {})).tools.map((t) => t.name);
+const narrowed = await read("/oauth/token", {
+  method: "POST",
+  body: new URLSearchParams({
+    grant_type: "refresh_token",
+    client_id: token.client_id,
+    refresh_token: token.refresh_token,
+    scope: "diary:write",
+  }),
+});
+await rpc("tools/list", {}, narrowed.access_token, 403);
 for (const name of [
   "save_slot",
   "remove_slot",
@@ -168,7 +253,7 @@ const call = async (name, args = {}) =>
   (await rpc("tools/call", { name, arguments: args })).structuredContent;
 assert.equal((await call("get_today")).calories, initial.calories);
 console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
-if (local) {
+{
   await request("/v1/diagnostics", {}, 401);
   await request("/v1/diagnostics", { headers: widget }, 401);
   const fail = await rpc("tools/call", {
@@ -186,12 +271,12 @@ if (local) {
     ...body,
     headers: { ...body.headers, ...auth },
   });
-  const read = async () =>
-    (await (await request("/v1/diagnostics", { headers: auth })).json()).events;
-  let rows = await read();
+  const events = async (headers = auth) =>
+    (await read("/v1/diagnostics", { headers })).events;
+  let rows = await events();
   for (let i = 0; i < 10 && !rows.some((e) => e.id.startsWith(ref)); i++) {
     await new Promise((r) => setTimeout(r, 100));
-    rows = await read();
+    rows = await events();
   }
   assert.ok(
     rows.some(
@@ -207,7 +292,8 @@ if (local) {
   );
   assert.ok(rows.some((e) => e.source === "watch" && e.status === 503));
   assert.ok(!JSON.stringify(rows).includes("sensitive-unknown-"));
-  console.log("Owner-only diagnostics and tool conflict correlation passed");
+  assert.ok(!(await events(bobAuth)).some((e) => e.id.startsWith(ref)));
+  console.log("Private diagnostics and tool conflict correlation passed");
   const food = {
     id: randomUUID(),
     description: "Toast",
@@ -226,9 +312,6 @@ if (local) {
     (await call("remove_saved", { name })).calories,
     initial.calories,
   );
-  const limited = {
-    authorization: "Bearer " + hash("targets:" + key).digest("hex"),
-  };
   const fiber = { key: "fiber", amount: 25, direction: "min" };
   await request("/v1/today", { headers: limited }, 401);
   await request(
@@ -372,21 +455,16 @@ if (local) {
   await call("remove_saved", { name: "new-" + id });
   console.log("Local MCP goal, write, retry, edit and undo passed");
 }
-
-if (local) {
-  const scoped = (scope) => ({
-    Authorization: "Bearer " + hash(scope + ":" + key).digest("hex"),
-    "X-Today-Source": "siri",
-  });
-  const logging = scoped("voice-log"),
-    favorites = scoped("voice-favorite");
+{
+  const logging = as(ann.log),
+    favorites = as(ann.favorite);
   const post = async (route, headers, body = {}, status = 200) =>
     request("/v1/" + route, { ...json(body), headers }, status);
-  for (const denied of [widget, scoped("targets"), favorites]) {
+  for (const denied of [widget, limited, favorites]) {
     await post("voice_menu", denied, {}, 401);
     await post("voice_log", denied, {}, 401);
   }
-  for (const denied of [logging, widget, scoped("targets")])
+  for (const denied of [logging, widget, limited])
     await post("voice_favorite", denied, {}, 401);
   for (const headers of [logging, favorites]) {
     await request("/v1/today", { headers }, 401);
@@ -411,6 +489,9 @@ if (local) {
     name,
     food,
   });
+  const otherMenu = await (await post("voice_menu", as(bob.log))).json();
+  assert.ok(!otherMenu.favorites.some((f) => f.name === name));
+  await post("voice_both", as(ann.favorite + "." + bob.log), {}, 401);
   const choices = await menu();
   assert.deepEqual(Object.keys(choices).sort(), ["day", "favorites", "slots"]);
   const { version } = choices.favorites.find((f) => f.name === name);
@@ -450,3 +531,198 @@ if (local) {
   await post("remove_saved", auth, { name });
   console.log("Siri scope, favorite and replay checks passed");
 }
+{
+  // A second person sees none of it, through REST, OAuth or a key.
+  const meal = {
+    id: "shared-" + randomUUID(),
+    description: "Private soup",
+    serving: "1 bowl",
+    calories: 321,
+    estimated: true,
+  };
+  await call("log_meal", meal);
+  const theirs = await connect(other);
+  const text = async (method, params, bearer) =>
+    JSON.stringify(await rpc(method, params, bearer));
+  const today = { name: "get_today", arguments: {} };
+  const make = async (write, headers = bobAuth) =>
+    read(
+      "/v1/create_key",
+      json({ name: write ? "Writer" : "Reader", write, days: 30 }, headers),
+    );
+  const writer = await make(true),
+    reader = await make(false);
+  for (const bearer of [theirs.access_token, writer.key, reader.key])
+    assert.ok(
+      !(await text("tools/call", today, bearer)).includes("Private soup"),
+    );
+  for (const path of ["/v1/today", "/v1/changes?after=0"])
+    assert.ok(
+      !(await (await request(path, { headers: bobAuth })).text()).includes(
+        "Private soup",
+      ),
+    );
+  const removal = {
+    name: "remove_meal",
+    arguments: { id: meal.id, revision: 1 },
+  };
+  assert.ok((await rpc("tools/call", removal, writer.key)).isError);
+  // Bob can reuse the id for his own meal without touching Ann's.
+  const same = await rpc(
+    "tools/call",
+    { name: "log_meal", arguments: { ...meal, calories: 1 } },
+    writer.key,
+  );
+  assert.equal(same.structuredContent.calories, 1);
+  assert.equal(
+    (await read("/v1/today", { headers: auth })).calories,
+    initial.calories + 321,
+  );
+  // Read-only access lists and runs only the tools that read.
+  const names = async (bearer) =>
+    (await rpc("tools/list", {}, bearer)).tools.map((t) => t.name).sort();
+  const readonly = await connect(other, "diary:read offline_access");
+  for (const bearer of [reader.key, readonly.access_token]) {
+    assert.deepEqual(await names(bearer), ["get_today", "suggest_pantry"]);
+    const attempt = await fetch(base + "/mcp", {
+      ...json(
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "log_meal",
+            arguments: { ...meal, id: randomUUID() },
+          },
+        },
+        { ...as(bearer), Accept: "application/json, text/event-stream" },
+      ),
+    });
+    await attempt.text();
+  }
+  assert.equal((await read("/v1/today", { headers: bobAuth })).calories, 1);
+  // Keys stay out of the private API, and app tokens stay out of MCP.
+  for (const path of ["/v1/today", "/v1/account", "/v1/diagnostics"])
+    await request(path, { headers: as(writer.key) }, 401);
+  await request("/v1/create_key", json({}, as(writer.key)), 401);
+  await request("/operator/invites", { headers: as(writer.key) }, 401);
+  for (const bearer of [
+    bob.token,
+    bob.widget,
+    bob.targets,
+    bob.log,
+    bob.favorite,
+  ])
+    await rpc("tools/list", {}, bearer, 401);
+  console.log("Two people, OAuth and keys stay separate and scoped");
+
+  // Revocation holds on the very next request.
+  const access = async (headers) =>
+    (await read("/v1/account", { headers })).access;
+  const revoke = (id, headers = bobAuth) =>
+    read("/v1/revoke_access", json({ id }, headers));
+  const mine = (await access(auth)).find((a) => a.kind === "connection");
+  await revoke(mine.id);
+  await rpc("tools/list", {});
+  await revoke(writer.id);
+  await rpc("tools/list", {}, writer.key, 401);
+  // Reconnecting from the same client replaces its earlier approval.
+  const again = await connect(other, undefined, theirs);
+  await rpc("tools/list", {}, theirs.access_token, 401);
+  const list = (await access(bobAuth)).filter((a) => a.kind === "connection");
+  assert.equal(list.length, 2);
+  for (const { id } of list) await revoke(id);
+  await rpc("tools/list", {}, again.access_token, 401);
+  await rpc("tools/list", {}, readonly.access_token, 401);
+  const refresh = () =>
+    fetch(base + "/oauth/token", {
+      method: "POST",
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: again.client_id,
+        refresh_token: again.refresh_token,
+        resource,
+      }),
+    });
+  let ended = await refresh();
+  for (let i = 0; i < 10 && ended.ok; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    ended = await refresh();
+  }
+  assert.equal((await ended.json()).error, "invalid_grant");
+
+  const second = await session(other);
+  await request(
+    "/v1/voice_both",
+    json({}, as(bob.favorite + "." + second.log)),
+    401,
+  );
+  await read("/v1/sign_out", json({}, as(second.token)));
+  await request("/v1/voice_menu", json({}, as(second.log)), 401);
+  await request("/v1/voice_favorite", json({}, as(second.favorite)), 401);
+  for (const [path, token] of [
+    ["/v1/today", second.token],
+    ["/v1/widget", second.widget],
+  ])
+    await request(path, { headers: as(token) }, 401);
+  await request("/v1/today", { headers: bobAuth });
+
+  const profile = await read(
+    "/v1/profile",
+    json({ zone: "Pacific/Kiritimati", firstName: "Bob" }, bobAuth),
+  );
+  assert.equal(profile.zone, "Pacific/Kiritimati");
+  assert.equal(profile.firstName, "Bob");
+  const last = await connect(other);
+  await request("/v1/delete_account", json({}, bobAuth), 400);
+  await read(
+    "/v1/delete_account",
+    json({ confirm: "delete my account" }, bobAuth),
+  );
+  await request("/v1/today", { headers: bobAuth }, 401);
+  await request("/v1/widget", { headers: as(bob.widget) }, 401);
+  await rpc("tools/list", {}, reader.key, 401);
+  await rpc("tools/list", {}, last.access_token, 401);
+  assert.equal((await session(other, {}, 403)).code, "invite_required");
+  for (let i = 0; i < 20 && apple.revoked.length < 3; i++)
+    await new Promise((r) => setTimeout(r, 100));
+  // Include the refused web exchange that never attached to a diary.
+  assert.deepEqual(
+    apple.revoked.map(([, t]) => apple.tokens.get(t)).sort(),
+    [stranger, other, other].sort(),
+  );
+  assert.equal(
+    (await read("/v1/today", { headers: auth })).calories,
+    initial.calories + 321,
+  );
+  await read(
+    "/v1/delete_account",
+    json({ confirm: "delete my account" }, auth),
+  );
+  console.log("Revocation, sign-out and account deletion passed");
+}
+// Guessing at sign-in is cut off per address, without affecting signed-in use.
+const statuses = [];
+for (let i = 0; i < 40; i++)
+  statuses.push((await fetch(base + "/v1/session", json({}))).status);
+assert.equal(statuses[0], 400);
+assert.equal(statuses.at(-1), 429);
+const register = async () =>
+  (
+    await fetch(
+      base + "/oauth/register",
+      json({
+        client_name: "Flood",
+        redirect_uris: [redirect_uri],
+        token_endpoint_auth_method: "none",
+      }),
+    )
+  ).status;
+move();
+const flood = [];
+for (let i = 0; i < 14; i++) flood.push(await register());
+assert.deepEqual(flood, [...Array(12).fill(201), 429, 429]);
+move();
+assert.equal(await register(), 201, "another network is unaffected");
+console.log("Sign-in rate limit passed");
+apple.close();

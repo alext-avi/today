@@ -9,6 +9,9 @@ import {
 import { catalog, keys, type Direction, type Nutrient } from "./nutrients";
 import { MealSlots, SlotPicker, SlotReminders } from "./ui/MealSlots";
 import { Diagnostics } from "./ui/Diagnostics";
+import * as Apple from "expo-apple-authentication";
+import { Account } from "./ui/Account";
+import { SignIn } from "./ui/SignIn";
 import React, { useState, useEffect, useRef } from "react";
 import {
   View,
@@ -47,7 +50,10 @@ import {
   scheduleSlots,
   setAlerts,
   day,
-  disconnect,
+  forgetDevice,
+  restore,
+  Session,
+  SignedOut,
   native,
   secret,
   sync,
@@ -89,6 +95,7 @@ const errorText = (e: unknown) =>
 type Panel =
   | "slots"
   | "diagnostics"
+  | "account"
   | "add"
   | "settings"
   | "chat"
@@ -114,7 +121,6 @@ function Dashboard() {
   });
   const [ready, setReady] = useState(false),
     [key, setKey] = useState(""),
-    [draft, setDraft] = useState(""),
     [data, setData] = useState<Today | null>(null);
   const [busy, setBusy] = useState(false),
     lock = useRef(false),
@@ -180,13 +186,25 @@ function Dashboard() {
     [message, setMessage] = useState(""),
     [photo, setPhoto] = useState<string>(),
     [proposal, setProposal] = useState<Food>();
+  const [shownKey, setShownKey] = useState<{ id: string; key: string } | null>(
+    null,
+  );
+  // Discard an already displayed key when closing. A response arriving
+  // after dismissal stays available for its first display on reopening.
+  function closePanel() {
+    if (panel === "account") setShownKey(null);
+    setPanel(null);
+  }
   const [, tick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => tick((t) => t + 1), 60000);
     return () => clearInterval(timer);
   }, []);
   const current = data && data.day === day(data.zone) ? data : null;
-  async function run(fn: () => Promise<void>) {
+  // Background refreshes skip while something is running. A choice someone just
+  // confirmed waits its turn instead, so it is never silently dropped.
+  async function run(fn: () => Promise<void>, wait = false) {
+    while (wait && lock.current) await new Promise((r) => setTimeout(r, 100));
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
@@ -194,11 +212,51 @@ function Dashboard() {
     try {
       await fn();
     } catch (e) {
-      setError(errorText(e));
+      let text = errorText(e);
+      if (e instanceof SignedOut)
+        await leave().catch((left) => {
+          text += " " + errorText(left);
+        });
+      setError(text);
     } finally {
       setBusy(false);
       lock.current = false;
     }
+  }
+  // Also runs when the server says the session was revoked, so nothing of this
+  // person's diary stays on screen, in the widget or on the Watch.
+  async function leave() {
+    setShownKey(null);
+    setKey("");
+    setData(null);
+    setWrite(false);
+    setActivity(false);
+    setActive(null);
+    setMessages([]);
+    setPhoto(undefined);
+    setMessage("");
+    setProposal(undefined);
+    setNotice("");
+    setEvents([]);
+    setPanel(null);
+    if (!(await forgetDevice()))
+      throw Error(
+        "You’re signed out, but the widget may still show old totals. Remove the Today widget to clear them.",
+      );
+  }
+  function enter(session: Session) {
+    return run(async () => {
+      try {
+        await forgetDevice();
+        await secret.save(session);
+      } catch (e) {
+        // Don't leave a session behind that this phone can't use.
+        await api(session.token, "sign_out", {}).catch(() => {});
+        throw e;
+      }
+      setKey(session.token);
+      await refresh(session.token);
+    });
   }
   async function refresh(
     k: string,
@@ -208,11 +266,6 @@ function Dashboard() {
     exp = write,
   ) {
     const d = await api(k, action, input);
-    if (!key) {
-      await secret.save(k);
-      setKey(k);
-      setDraft("");
-    }
     setData(d);
     setNotice("");
     if (action !== "today")
@@ -224,7 +277,7 @@ function Dashboard() {
           : null,
       );
     try {
-      await cache(d, k);
+      await cache(d);
     } catch {
       failure("widget", "snapshot");
       setNotice("Widget cache unavailable. Check App Groups signing.");
@@ -260,24 +313,54 @@ function Dashboard() {
     }
     void flush(k);
   }
-  useEffect(() => {
-    void run(async () => {
-      const [k, c, r, w] = await Promise.all([
-        secret.read(),
-        Storage.getItem("today"),
-        Storage.getItem("activity"),
-        Storage.getItem("export"),
-      ]);
-      setReady(true);
+  const [blocked, setBlocked] = useState(false);
+  // Asks iOS whether this person withdrew Today's access to their Apple Account.
+  // Unknown, slow and offline answers all count as still allowed.
+  async function withdrawn(session: Session) {
+    if (!session.apple || !native) return false;
+    const state = await Promise.race([
+      Apple.getCredentialStateAsync(session.apple).catch(() => null),
+      new Promise<null>((r) => setTimeout(() => r(null), 2000)),
+    ]);
+    return state === Apple.AppleAuthenticationCredentialState.REVOKED;
+  }
+  const start = () =>
+    run(async () => {
+      // Until this succeeds, offer Try again instead of the sign-in form.
+      setBlocked(true);
+      const session = await restore();
+      const [c, r, w] = await Promise.all(
+        ["today", "activity", "export"].map((item) =>
+          Storage.getItem(item).catch(() => null),
+        ),
+      );
+      setBlocked(false);
+      const k = session?.token;
       if (k) {
         setKey(k);
         setActivity(r === "1");
         setWrite(w === "1");
         setData(cachedToday(c));
-        await refresh(k, "today", undefined, r === "1", w === "1");
       }
+      setReady(true);
+      if (!session || !k) return;
+      if (await withdrawn(session)) {
+        await api(k, "sign_out", {}).catch(() => {});
+        throw new SignedOut(
+          "Today no longer has access to your Apple Account. Sign in again.",
+        );
+      }
+      await refresh(k, "today", undefined, r === "1", w === "1");
     }).finally(() => setReady(true));
-  }, []);
+  useEffect(() => void start(), []);
+  // iOS can start the app in the background while the phone is locked.
+  useEffect(() => {
+    if (!blocked) return;
+    const sub = AppState.addEventListener("change", (v) => {
+      if (v === "active") void start();
+    });
+    return () => sub.remove();
+  }, [blocked]);
   useEffect(() => {
     if (!key) return;
     const reload = () => {
@@ -497,18 +580,12 @@ function Dashboard() {
             Your calories and nutrients, one day at a time.
           </Text>
           <Text style={s.small}>{endpoint || "No server configured"}</Text>
-          <Field
-            label="Private owner key"
-            secure
-            value={draft}
-            set={setDraft}
-          />
+          {blocked ? (
+            <Button text="Try again" disabled={busy} press={start} />
+          ) : (
+            <SignIn busy={busy} enter={enter} />
+          )}
           {warning}
-          <Button
-            text={busy ? "Connecting…" : "Connect"}
-            disabled={!draft.trim() || busy}
-            press={() => run(() => refresh(draft.trim()))}
-          />
         </ScrollView>
       </SafeAreaView>
     );
@@ -707,7 +784,7 @@ function Dashboard() {
           StatusBar.setBarStyle(dark ? "light-content" : "dark-content")
         }
         animationType={preview ? "none" : "slide"}
-        onRequestClose={() => setPanel(null)}
+        onRequestClose={closePanel}
       >
         <KeyboardAvoidingView style={s.screen} behavior="padding">
           <ScrollView
@@ -718,31 +795,33 @@ function Dashboard() {
               <Text style={[s.section, { flex: 1 }]}>
                 {panel === "slots"
                   ? "Meal slots"
-                  : panel === "diagnostics"
-                    ? "Diagnostics"
-                    : panel === "add"
-                      ? edit
-                        ? "Edit meal"
-                        : "Quick add"
-                      : panel === "settings"
-                        ? "Settings"
-                        : panel === "chat"
-                          ? "Meal chat"
-                          : panel === "library"
-                            ? tab === "Ideas"
-                              ? "I’m hungry"
-                              : tab === "Regulars"
-                                ? "Regular meals"
-                                : "Pantry"
-                            : panel === "template"
-                              ? (originalName ? "Edit " : "New ") +
-                                (isPantry ? "pantry item" : "regular meal")
-                              : ""}
+                  : panel === "account"
+                    ? "Account"
+                    : panel === "diagnostics"
+                      ? "Diagnostics"
+                      : panel === "add"
+                        ? edit
+                          ? "Edit meal"
+                          : "Quick add"
+                        : panel === "settings"
+                          ? "Settings"
+                          : panel === "chat"
+                            ? "Meal chat"
+                            : panel === "library"
+                              ? tab === "Ideas"
+                                ? "I’m hungry"
+                                : tab === "Regulars"
+                                  ? "Regular meals"
+                                  : "Pantry"
+                              : panel === "template"
+                                ? (originalName ? "Edit " : "New ") +
+                                  (isPantry ? "pantry item" : "regular meal")
+                                : ""}
               </Text>
               <Pressable
                 accessibilityLabel="Close"
                 style={s.circle}
-                onPress={() => setPanel(null)}
+                onPress={closePanel}
               >
                 {icon("xmark", ink)}
               </Pressable>
@@ -760,6 +839,18 @@ function Dashboard() {
             )}
             {panel === "diagnostics" && (
               <Diagnostics events={events} busy={busy} inspect={inspect} />
+            )}
+            {panel === "account" && (
+              <Account
+                shown={shownKey}
+                setShown={setShownKey}
+                token={key}
+                busy={busy}
+                run={run}
+                error={error}
+                changed={() => refresh(key)}
+                leave={leave}
+              />
             )}
             {panel === "library" &&
               (tab === "Ideas" ? (
@@ -1031,6 +1122,14 @@ function Dashboard() {
                   />
                 )}
                 <ThemePicker />
+                <Button
+                  muted
+                  text="Account and connections"
+                  press={() => {
+                    setError("");
+                    setPanel("account");
+                  }}
+                />
                 <Button muted text="Diagnostics" press={inspect} />
                 {process.env.EXPO_PUBLIC_TODAY_BUILD && (
                   <Text style={s.small}>
@@ -1072,29 +1171,6 @@ function Dashboard() {
                       past meals and corrections. Turning this off leaves
                       existing samples in Health.
                     </Text>
-                    <Button
-                      muted
-                      text="Disconnect"
-                      disabled={busy}
-                      press={() =>
-                        run(async () => {
-                          await disconnect();
-                          setData(null);
-                          setKey("");
-                          setWrite(false);
-                          setActivity(false);
-                          setActive(null);
-                          setMessages([]);
-                          setPhoto(undefined);
-                          setMessage("");
-                          setProposal(undefined);
-                          setNotice("");
-                          setEvents([]);
-
-                          setPanel(null);
-                        })
-                      }
-                    />
                   </>
                 )}
               </>
