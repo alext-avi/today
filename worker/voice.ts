@@ -88,33 +88,31 @@ export function voice(db: D1Database, store: ReturnType<typeof diary>) {
     if (cmd.day !== store.day)
       throw new Conflict("Diary day changed. Review the meal again.");
     if ("id" in cmd) {
+      let result;
       const base = { id: cmd.id, slotId: cmd.slotId };
       if ("saved" in cmd) {
-        await store.apply(
+        result = await store.apply(
           "log_saved",
           { ...base, name: cmd.saved.name },
           cmd.saved.version,
         );
       } else {
-        await store.apply("log_meal", {
+        result = await store.apply("log_meal", {
           ...base,
           ...cmd.food,
           ...("name" in cmd ? { favorite: cmd.name } : {}),
         });
       }
-      // A replay acknowledges the original request even after reattribution.
-      const confirmedSlotId = cmd.slotId
-        ? await sql(
-            "SELECT slot_id FROM entries WHERE user_id=? AND id=? AND day=? AND deleted=0 AND slot_id=?",
-            store.user,
-            cmd.id,
-            cmd.day,
-            cmd.slotId,
-          ).first<string>("slot_id")
-        : null;
+      // A replay acknowledges the original request even after reattribution. One
+      // food still in the slot is enough to confirm it.
+      const { logged = [] } = result as {
+        logged?: { slotId: string | null }[];
+      };
+      const inSlot =
+        !!cmd.slotId && logged.some((e) => e.slotId === cmd.slotId);
       return {
         ...(await store.totals()),
-        confirmedSlotId: confirmedSlotId ?? null,
+        confirmedSlotId: inSlot ? cmd.slotId : null,
       };
     }
 

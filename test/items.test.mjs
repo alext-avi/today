@@ -277,6 +277,19 @@ test("Siri logs each food of a regular and can rename but not flatten it", async
   assert.equal((await run("voice_log", log)).confirmedSlotId, "breakfast");
   assert.equal((await run("voice_log", log)).calories, 285);
   assert.equal((await d.today()).entries.length, 3);
+  // A retry still confirms the slot after the first food was moved out of it.
+  const [first] = (await d.today()).entries;
+  await d.apply("attribute_meal", {
+    id: log.id,
+    revision: first.revision,
+    slotId: null,
+  });
+  assert.equal((await run("voice_log", log)).confirmedSlotId, "breakfast");
+  await d.apply("attribute_meal", {
+    id: log.id,
+    revision: first.revision + 1,
+    slotId: "breakfast",
+  });
   // An older app doesn't mention the default slot, so it isn't applied.
   await run("voice_log", { day, id: "voice-usual-2", saved });
   assert.equal(slot(await d.today(), "breakfast").count, 3);
@@ -304,6 +317,32 @@ test("Siri logs each food of a regular and can rename but not flatten it", async
   assert.equal(edited.slotId, "lunch");
   await d.apply("remove_slot", { id: "lunch", revision: 1 });
   assert.ok(!("slotId" in (await run("voice_menu", {})).favorites[0]));
+});
+
+test("the previous Worker's Siri edit can't erase separate foods after a rollback", async () => {
+  const { db, d } = setup();
+  const edit = (from, to) => {
+    const { name, version } = db
+      .prepare("SELECT name,version FROM regulars WHERE name=?")
+      .bind(from)
+      .all().results[0];
+    // The statement that Worker runs, with the combined portion it was shown.
+    return db
+      .prepare(
+        "UPDATE OR IGNORE regulars SET name=?,food=? WHERE user_id=? AND name=? COLLATE BINARY AND version=?",
+      )
+      .bind(to, JSON.stringify(milk), d.user, name, version)
+      .run().meta.changes;
+  };
+  await d.apply("save_items", { name: "Usual", slotId: "breakfast", items });
+  await d.apply("save_items", { name: "Milk", items: [milk] });
+  // No change is what makes that Worker answer with a conflict.
+  assert.equal(edit("Usual", "Weekday"), 0);
+  assert.ok(edit("Milk", "Oat milk"));
+  const { saved } = await d.today();
+  const usual = saved.find((r) => r.name === "Usual");
+  assert.equal(usual.items.length, 3);
+  assert.equal(usual.slotId, "breakfast");
 });
 
 test("tool listing asks for a slot and items while older calls still work", async () => {

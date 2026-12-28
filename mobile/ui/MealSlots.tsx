@@ -8,9 +8,11 @@ export function SlotPicker({
   slots,
   value,
   change,
+  locked = false,
 }: {
   slots: MealSlot[];
   value: string | null;
+  locked?: boolean;
   change: (id: string | null) => void;
 }) {
   const { s, green, soft, ink } = useTheme();
@@ -28,6 +30,7 @@ export function SlotPicker({
               accessibilityRole="radio"
               accessibilityState={{ checked: selected }}
               aria-checked={selected}
+              disabled={locked}
               onPress={() => change(id)}
               style={{
                 minHeight: 44,

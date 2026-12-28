@@ -44,6 +44,10 @@ test("a regular with several foods logs each one and survives a lost reply", asy
   });
   await click("Log 3 foods");
   await expect(page.getByText(/Connection lost/).first()).toBeVisible();
+  // It may be saved already, so a retry has to be the same request.
+  await expect(
+    page.getByRole("radio", { name: "Lunch", exact: true }),
+  ).toBeDisabled();
   await click("Log 3 foods");
   await expect(page.getByRole("button", { name: "Log 3 foods" })).toHaveCount(
     0,
@@ -107,5 +111,9 @@ test("a usual slot applies to its own regular, not the next one tapped", async (
   await slot("Lunch").click();
   await button("Early").click();
   await chosen("Lunch");
+  // So does choosing no slot at all.
+  await slot("No slot").click();
+  await button("Late").click();
+  await chosen("No slot");
   for (const name of Object.keys(usual)) await post("remove_saved", { name });
 });

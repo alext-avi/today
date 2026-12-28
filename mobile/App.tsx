@@ -8,6 +8,7 @@ import {
 } from "./ui/Targets";
 import { catalog, keys, type Direction, type Nutrient } from "./nutrients";
 import { MealSlots, SlotPicker, SlotReminders } from "./ui/MealSlots";
+import { ResponseError } from "./outcomes";
 import { Diagnostics } from "./ui/Diagnostics";
 import * as Apple from "expo-apple-authentication";
 import { Account } from "./ui/Account";
@@ -160,8 +161,9 @@ function Dashboard() {
   const [tab, setTab] = useState<"Ideas" | "Regulars" | "Pantry">("Ideas");
   const [originalName, setOriginalName] = useState("");
   const [available, setAvailable] = useState(true);
-  // The slot someone chose, as opposed to one a regular suggested.
-  const [picked, setPicked] = useState<string | null>(null);
+  // The slot someone chose, as opposed to one a regular suggested. Null is a
+  // choice of no slot, undefined is no choice yet.
+  const [picked, setPicked] = useState<string | null>();
   function pickSlot(id: string | null) {
     setSlotId(id);
     setPicked(id);
@@ -177,9 +179,13 @@ function Dashboard() {
     setPanel("template");
   }
   // Several foods are reviewed and logged as separate entries. The form holds one.
-  function review(f: Food | Regular, selected: string | null = null) {
+  function review(f: Food | Regular, selected?: string | null) {
     const saved = "name" in f ? f : undefined;
-    open(f, undefined, selected ?? saved?.slotId ?? null);
+    open(
+      f,
+      undefined,
+      selected === undefined ? (saved?.slotId ?? null) : selected,
+    );
     // A usual slot must not carry over to the next food tapped.
     setPicked(selected);
     if (!saved?.items) return;
@@ -188,6 +194,8 @@ function Dashboard() {
     setTab("Regulars");
     setPanel("regular");
   }
+  // Sent without a clear answer, so a retry must repeat the same request.
+  const [unsure, setUnsure] = useState(false);
   function logRegular() {
     void run(() =>
       refresh(key, "log_items", {
@@ -203,6 +211,9 @@ function Dashboard() {
             nutrients: f.nutrients ?? {},
           }),
         ),
+      }).catch((e) => {
+        setUnsure(!(e instanceof ResponseError && e.status < 500));
+        throw e;
       }),
     );
   }
@@ -438,8 +449,9 @@ function Dashboard() {
       clearInterval(interval);
     };
   }, [key, data, activity, write]);
-  function open(food?: Food, entry?: Entry, selected: string | null = null) {
-    setSlotId(entry?.slotId ?? selected);
+  function open(food?: Food, entry?: Entry, selected?: string | null) {
+    setUnsure(false);
+    setSlotId(entry?.slotId ?? selected ?? null);
     setPicked(selected);
     setEdit(entry);
     requestId.current = Crypto.randomUUID();
@@ -1055,7 +1067,14 @@ function Dashboard() {
                   slots={current?.slots ?? []}
                   value={slotId}
                   change={pickSlot}
+                  locked={busy || unsure}
                 />
+                {unsure && (
+                  <Text style={s.small}>
+                    This may already be logged. Log it again to finish, then
+                    change the slot in your diary.
+                  </Text>
+                )}
                 <Button
                   text={"Log " + regular.items.length + " foods"}
                   disabled={busy}
