@@ -36,7 +36,7 @@ export type MealSlot = {
 // Several foods saved under one name. The outer portion is their total.
 export type Regular = Food & {
   name: string;
-  items?: Food[];
+  items?: Omit<Food, "protein">[];
   slotId?: string | null;
 };
 export type Entry = Food & {
@@ -329,12 +329,14 @@ export function cachedToday(raw: string | null): Today | null {
         new Set(d.targets.map((t: Target) => t.key)).size !== d.targets.length)
     )
       return null;
-    const food = (v: Food) =>
-      amounts(v) &&
+    const item = (v: Omit<Food, "protein">) =>
+      v &&
+      Number.isFinite(v.calories) &&
       validMap(v.nutrients) &&
       text(v.description) &&
       text(v.serving) &&
       typeof v.estimated === "boolean";
+    const food = (v: Food) => item(v) && Number.isFinite(v.protein);
     const named = (v: Food & { name: string }) => food(v) && text(v.name);
     const clock = (v: unknown) =>
       v === undefined ||
@@ -383,7 +385,7 @@ export function cachedToday(raw: string | null): Today | null {
           (f.items === undefined ||
             (Array.isArray(f.items) &&
               f.items.length > 0 &&
-              f.items.every(food))),
+              f.items.every(item))),
       ) ||
       !d.frequent.every(food) ||
       d.pantry?.some(

@@ -382,3 +382,25 @@ test("tool listing asks for a slot and items while older calls still work", asyn
   assert.ok(!old.issues);
   assert.equal((await d.apply("log_meal", old.value)).entries[0].slotId, null);
 });
+
+test("saved items round-trip without turning unknown protein into zero", async () => {
+  const { d } = setup();
+  const items = [
+    { ...cereal, nutrients: { fiber: 1 } },
+    { ...milk, nutrients: { protein: 0 } },
+  ];
+  const name = "Round trip";
+  await d.apply("save_items", { name, items });
+  const copy = (await d.today()).saved.find((r) => r.name === name).items;
+  assert.deepEqual(copy, items);
+  await d.apply("save_items", { name, items: copy });
+  const { logged } = await d.apply("log_items", {
+    id,
+    slotId: null,
+    items: copy,
+  });
+  assert.deepEqual(
+    logged.map((e) => e.nutrients),
+    items.map((i) => i.nutrients),
+  );
+});

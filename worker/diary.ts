@@ -180,7 +180,9 @@ function library(rows: Record<string, unknown>[], pantry: boolean) {
       return [
         {
           ...decode(parsed),
-          ...(list ? { items: list.map(decode) } : {}),
+          // Keep nested foods valid inputs for save_items and log_items.
+          // Only the outer legacy portion needs a protein placeholder.
+          ...(list ? { items: list } : {}),
           ...(slot ? { slotId: slot } : {}),
           available: "available" in parsed ? !!parsed.available : true,
         },
@@ -788,7 +790,7 @@ export function diary(
             slot,
             JSON.stringify(
               portions.map((p, i) => {
-                const map = "name" in args ? p.nutrients! : values(p);
+                const map = "name" in args ? (p.nutrients ?? {}) : values(p);
                 return {
                   id: ids[i],
                   description: p.description,

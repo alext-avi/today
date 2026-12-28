@@ -510,6 +510,22 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   await undo(three.logged);
   const usual = { name: "Usual " + id, slotId: "breakfast", items: food3 };
   assert.equal((await call("save_items", usual)).calories, initial.calories);
+  // MCP clients may copy the returned item list unchanged into either tool.
+  const copy = (await call("get_today")).saved.find(
+    (r) => r.name === usual.name,
+  ).items;
+  assert.ok(copy.every((item) => !("protein" in item)));
+  assert.equal(
+    (await call("save_items", { ...usual, items: copy })).calories,
+    initial.calories,
+  );
+  const replayed = await call("log_items", {
+    id: randomUUID(),
+    slotId: null,
+    items: copy,
+  });
+  assert.equal(replayed.logged.length, 3);
+  await undo(replayed.logged);
   const again = { name: usual.name, id: randomUUID() };
   await call("log_saved", again);
   const expanded = await call("log_saved", again);
