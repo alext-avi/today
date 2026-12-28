@@ -212,7 +212,9 @@ function Dashboard() {
           }),
         ),
       }).catch((e) => {
-        setUnsure(!(e instanceof ResponseError && e.status < 500));
+        const rejected = e instanceof ResponseError && e.status < 500;
+        // Rejecting a retry doesn't tell whether the first request was saved.
+        setUnsure((before) => before || !rejected);
         throw e;
       }),
     );

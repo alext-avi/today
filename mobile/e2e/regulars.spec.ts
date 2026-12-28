@@ -38,6 +38,8 @@ test("a regular with several foods logs each one and survives a lost reply", asy
   const ids: string[] = [];
   await page.route("**/v1/log_items", async (route) => {
     ids.push(route.request().postDataJSON().id);
+    if (ids.length === 2)
+      return route.fulfill({ status: 429, json: { error: "Slow down." } });
     const response = await route.fetch();
     if (ids.length === 1) await route.abort("connectionfailed");
     else await route.fulfill({ response });
@@ -45,14 +47,17 @@ test("a regular with several foods logs each one and survives a lost reply", asy
   await click("Log 3 foods");
   await expect(page.getByText(/Connection lost/).first()).toBeVisible();
   // It may be saved already, so a retry has to be the same request.
-  await expect(
-    page.getByRole("radio", { name: "Lunch", exact: true }),
-  ).toBeDisabled();
+  const lunch = page.getByRole("radio", { name: "Lunch", exact: true });
+  await expect(lunch).toBeDisabled();
+  // A rejected retry says nothing about the first request.
+  await click("Log 3 foods");
+  await expect(page.getByText("Slow down.").first()).toBeVisible();
+  await expect(lunch).toBeDisabled();
   await click("Log 3 foods");
   await expect(page.getByRole("button", { name: "Log 3 foods" })).toHaveCount(
     0,
   );
-  expect(ids[1]).toBe(ids[0]);
+  expect(ids).toEqual([ids[0], ids[0], ids[0]]);
   const after = await read();
   const added = after.entries.filter(
     (e: { id: string }) =>
