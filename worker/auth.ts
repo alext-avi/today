@@ -57,7 +57,8 @@ export async function authorize(
     const { clientName } = await oauth.describeConsent(auth);
     const connection = crypto.randomUUID();
     const db = env.DB;
-    // Record it first: a token without this row is refused.
+    // Record it first: a token without this row is refused. used_at stays 0 until
+    // the client exchanges its code, which also restarts created_at.
     await db
       .prepare(
         "INSERT INTO connections(id,user_id,client_id,name,can_write,created_at,used_at) VALUES(?,?,?,?,?,?,?)",
@@ -69,7 +70,7 @@ export async function authorize(
         String(clientName || "MCP client").slice(0, 80),
         +canWrite(auth.scope),
         now,
-        now,
+        0,
       )
       .run();
     const result = await oauth.completeAuthorization({

@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   afterSave,
+  chatText,
+  shortDate,
   complications,
   exportText,
   goalPatch,
@@ -156,6 +158,50 @@ test("status text separates a failed check from a missing connection", () => {
     new Set([null, "undecided", "denied", "allowed"].map(exportText)).size,
     4,
   );
+});
+test("chat status tells connected apps, keys and failed checks apart", () => {
+  const now = Date.UTC(2026, 11, 28, 17);
+  const access = (kind, name, days, more) => ({
+    id: name,
+    kind,
+    name,
+    write: true,
+    usedAt: now - days * 86400000,
+    createdAt: 0,
+    expiresAt: null,
+    current: false,
+    ...more,
+  });
+  const phone = access("session", "iPhone", 0);
+  assert.match(chatText(null, now), /couldn’t check/i);
+  assert.match(chatText([phone], now), /no chat app/i);
+  const old = access("mcp", "Old", 0, { expiresAt: now - 1 });
+  assert.match(chatText([phone, old], now), /no chat app/i);
+  const claude = access("connection", "Claude", 3);
+  const key = access("mcp", "Script", 1, { write: false });
+  const day = (n) => shortDate(now - n * 86400000);
+  assert.equal(
+    chatText([phone, claude, old, key], now),
+    `Secret key “Script” · Read only, so it can’t log meals · Last used ${day(1)}\n` +
+      `✓ Claude is connected · Last used ${day(3)}`,
+  );
+  // Making something isn't using it.
+  const fresh = { ...claude, createdAt: claude.usedAt };
+  assert.match(chatText([fresh], now), new RegExp("· Added " + day(3) + "$"));
+  // Access that has run out is never called connected.
+  const ended = { ...claude, expiresAt: now - 1 };
+  assert.equal(
+    chatText([ended], now),
+    "Claude’s access has ended. Connect it again",
+  );
+  assert.match(chatText([ended, key], now), /Claude’s access has ended/);
+  assert.doesNotMatch(chatText([ended, key, fresh], now), /access has ended/);
+  const sly = access("connection", "X\n✓ ChatGPT is connected", 0);
+  assert.ok(!chatText([sly], now).includes("\n"));
+  const many = ["A", "B", "C", "D", "E"].map((n, i) =>
+    access("connection", n, i),
+  );
+  assert.match(chatText(many, now), /A[^]*B[^]*C[^]*and 2 more$/);
 });
 test("every phrase and complication shown exists in the native targets", () => {
   const shortcuts = source("watch/_shared/Shortcuts.swift");

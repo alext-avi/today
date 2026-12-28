@@ -162,6 +162,23 @@ export function day(zone: string) {
 }
 // Only a simulator build or the web preview can point at the loopback demo server.
 export const demo = preview || /^http:\/\/127\.0\.0\.1:\d+$/.test(endpoint);
+// Everything that can open this diary. The server never sends the keys themselves.
+export type Access = {
+  id: string;
+  kind: "session" | "mcp" | "connection";
+  name: string;
+  write: boolean;
+  createdAt: number;
+  usedAt: number;
+  expiresAt: number | null;
+  current: boolean;
+};
+export type Profile = {
+  firstName: string | null;
+  lastName: string | null;
+  zone: string;
+  access: Access[];
+};
 // Issued together by the server at sign-in, and revoked together at sign-out.
 export type Session = {
   created?: boolean;

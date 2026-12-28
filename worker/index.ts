@@ -20,6 +20,7 @@ import {
   account,
   allowed as within,
   cleanUp,
+  CONNECTION_LIFE,
   flushRevocations,
   invites,
   signIn,
@@ -177,7 +178,7 @@ function authorizationServer(env: Env) {
     defaultResource: resource,
     scopesSupported: ["diary:read", "diary:write", "offline_access"],
     accessTokenTTL: 600,
-    refreshTokenTTL: 2592000,
+    refreshTokenTTL: CONNECTION_LIFE / 1000,
     clientRegistrationEndpoint: "/oauth/register",
     clientRegistrationTTL: 86400,
     clientIdMetadataDocumentEnabled: true,
@@ -185,13 +186,28 @@ function authorizationServer(env: Env) {
     clientIdMetadataDocumentFallback: false,
     // Ends the grant itself once its approval is gone, including grants from the
     // single-owner version, so clients reconnect instead of refreshing forever.
-    tokenExchangeCallback: async ({ props }) => {
-      if (!(await connected(env, props)))
+    tokenExchangeCallback: async ({ props, grantType }) => {
+      const active =
+        grantType === "authorization_code"
+          ? await finished(env, props)
+          : await connected(env, props);
+      if (!active)
         throw new OAuthError("invalid_grant", {
           description: "Access was revoked. Reconnect.",
         });
     },
   });
+}
+// The client now holds its tokens, and their fixed lifetime starts here.
+async function finished(env: Env, props: Connection) {
+  if (!props?.connection || !props.userId) return false;
+  const now = Date.now();
+  const { meta } = await env.DB.prepare(
+    "UPDATE connections SET created_at=?,used_at=? WHERE id=? AND user_id=?",
+  )
+    .bind(now, now, props.connection, props.userId)
+    .run();
+  return meta.changes > 0;
 }
 // Returns the person's time zone when the approval still stands.
 async function connected(env: Env, props: Connection) {
