@@ -14,7 +14,7 @@ import * as Apple from "expo-apple-authentication";
 import { Account } from "./ui/Account";
 import { Welcome } from "./ui/Welcome";
 import { SignIn } from "./ui/SignIn";
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   View,
   Text,
@@ -55,6 +55,7 @@ import {
   day,
   forgetDevice,
   restore,
+  Profile,
   Session,
   SignedOut,
   native,
@@ -127,10 +128,30 @@ function Dashboard() {
     [key, setKey] = useState(""),
     [data, setData] = useState<Today | null>(null);
   const [welcome, setWelcome] = useState(false);
+  const session = useRef(key);
+  session.current = key;
+  const readAccount = useCallback(async () => {
+    try {
+      return await api<Profile>(key, "account");
+    } catch (e) {
+      // Revoked: `run` clears this person's data, unless someone else is in by now.
+      if (e instanceof SignedOut)
+        void run(async () => {
+          if (session.current === key) throw e;
+        }, true);
+      throw e;
+    }
+  }, [key]);
   const [busy, setBusy] = useState(false),
     lock = useRef(false),
     [error, setError] = useState(""),
-    [notice, setNotice] = useState("");
+    [notice, setNotice] = useState(""),
+    // The part of `notice` that is about Apple Health, for the welcome flow.
+    [healthNotice, setHealthNotice] = useState("");
+  function noteHealth(text: string) {
+    setNotice(text);
+    setHealthNotice(text);
+  }
   const [voiceEstimates, setVoiceEstimates] = useState(
     () => native?.voiceEstimates?.() ?? false,
   );
@@ -300,7 +321,7 @@ function Dashboard() {
     setPhoto(undefined);
     setMessage("");
     setProposal(undefined);
-    setNotice("");
+    noteHealth("");
     setEvents([]);
     setPanel(null);
     if (!(await forgetDevice()))
@@ -332,7 +353,7 @@ function Dashboard() {
   ) {
     const d = await api(k, action, input);
     setData(d);
-    setNotice("");
+    noteHealth("");
     if (action !== "today")
       setPanel(
         ["save_pantry", "save_meal", "remove_saved", "remove_pantry"].includes(
@@ -367,13 +388,13 @@ function Dashboard() {
         const pending = await sync(k);
         if (pending) {
           failure("health", "export");
-          setNotice(
+          noteHealth(
             `Diary saved. Apple Health has ${pending} pending ${pending === 1 ? "change" : "changes"}. Retrying on refresh.`,
           );
         }
       } catch {
         failure("health", "export");
-        setNotice("Diary saved. Apple Health sync will retry on refresh.");
+        noteHealth("Diary saved. Apple Health sync will retry on refresh.");
       }
     }
     void flush(k);
@@ -554,6 +575,7 @@ function Dashboard() {
   function toggle(v: boolean, exporting: boolean, setup = false) {
     return run(
       async () => {
+        noteHealth("");
         if (v) {
           if (!native) throw Error("Install a native iOS build to use Health.");
           try {
@@ -566,13 +588,21 @@ function Dashboard() {
         await Storage.setItem(exporting ? "export" : "activity", v ? "1" : "0");
         if (exporting) setWrite(v);
         else setActivity(v);
-        await refresh(
-          key,
-          "today",
-          undefined,
-          exporting ? activity : v,
-          exporting ? v : write,
-        );
+        try {
+          await refresh(
+            key,
+            "today",
+            undefined,
+            exporting ? activity : v,
+            exporting ? v : write,
+          );
+        } catch (e) {
+          // The choice is saved already. Don't report it as a failed change.
+          if (!setup || e instanceof SignedOut) throw e;
+          noteHealth(
+            "Your choice is saved, but your diary couldn’t refresh. Today will try again.",
+          );
+        }
       },
       false,
       setup,
@@ -664,7 +694,14 @@ function Dashboard() {
     return (
       <Welcome
         today={current}
-        close={() => setWelcome(false)}
+        account={readAccount}
+        close={() => {
+          setWelcome(false);
+          // The person may have logged a meal by chat while setup was open.
+          void run(async () => {
+            if (session.current === key) await refresh(key);
+          }, true);
+        }}
         write={(patch) =>
           run(() => refresh(key, "welcome_goals", patch), false, true)
         }
@@ -675,6 +712,7 @@ function Dashboard() {
                 exporting: write,
                 active,
                 change: (on, exporting) => toggle(on, exporting, true),
+                notice: healthNotice,
               }
             : undefined
         }
