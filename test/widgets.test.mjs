@@ -365,3 +365,43 @@ test("only a push token or null can be registered", () => {
   ])
     assert.ok(!widgetInput.safeParse(bad).success);
 });
+
+test("a transient totals failure leaves a durable retry for cron", async () => {
+  const { env, t, diary, changed, cron, rows } = await setup();
+  await diary().apply("log_meal", meal(crypto.randomUUID()));
+  const prepare = env.DB.prepare.bind(env.DB);
+  env.DB.prepare = (sql) => {
+    if (sql.includes("FROM settings"))
+      throw new Error("simulated read failure");
+    return prepare(sql);
+  };
+  await changed();
+  env.DB.prepare = prepare;
+  assert.equal(t.sent.length, 0);
+  t.now += 60000;
+  await cron();
+  assert.deepEqual(t.sent, [phone]);
+  assert.equal(rows()[0].due, null);
+});
+
+for (const caughtUp of [true, false]) {
+  test(`a new change gets fresh retries after exhaustion (widget fetched: ${caughtUp})`, async () => {
+    const { t, diary, changed, fetch, cron } = await setup();
+    t.status = 503;
+    await diary().apply("log_meal", meal(crypto.randomUUID()));
+    await changed();
+    for (let i = 0; i < 4; i++) {
+      t.now += 60000;
+      await cron();
+    }
+    assert.equal(t.sent.length, 3);
+    if (caughtUp) await fetch("one", phone);
+    await diary().apply("log_meal", meal(crypto.randomUUID()));
+    await changed();
+    assert.equal(t.sent.length, 4);
+    t.status = 200;
+    t.now += 60000;
+    await cron();
+    assert.equal(t.sent.length, 5);
+  });
+}
