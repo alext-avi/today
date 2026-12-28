@@ -13,6 +13,9 @@ struct SummarySmoke {
     }
     let new = try summary("null")
     precondition(new.needsGoals(now))
+    for notice in ["Syncing…", "Couldn’t refresh. Showing last sync.", "Open Today on iPhone to refresh."] {
+      precondition(!new.needsGoals(now, refreshNotice: notice))
+    }
     precondition(!new.needsGoals(now.addingTimeInterval(86400)))
     let old = try summary("null", day: "2026-12-27")
     precondition(!old.needsGoals(now))

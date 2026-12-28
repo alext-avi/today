@@ -139,7 +139,10 @@ struct Summary: Codable {
   }
   var proteinFraction: Double { min(1, Double(calories) / Double(max(1, goals?.calories ?? 1))) }
   // Up to date, but the account has no goals yet. Refreshing would not help.
-  func needsGoals(_ date: Date) -> Bool { goals == nil && valid(date) }
+  func needsGoals(_ date: Date, refreshNotice: String = "") -> Bool {
+    // A same-day snapshot can predate a goal change on another device.
+    refreshNotice.isEmpty && goals == nil && valid(date)
+  }
   func valid(_ date: Date) -> Bool {
     let d = calendar.dateComponents([.year, .month, .day], from: date)
     return day == String(format: "%04d-%02d-%02d", d.year!, d.month!, d.day!)
