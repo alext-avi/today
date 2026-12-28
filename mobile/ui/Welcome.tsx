@@ -56,6 +56,7 @@ const steps = [
 ] as const;
 const address = endpoint + "/mcp";
 const copyError = "Couldn’t copy. Touch and hold the address instead.";
+const shareError = "Couldn’t share the address. Try Copy address instead.";
 
 function Step({ n, children }: { n: number; children: React.ReactNode }) {
   const { s, soft } = useTheme();
@@ -124,7 +125,9 @@ export function Welcome({
     name?: string | null;
     access: Profile["access"] | null;
   } | null>(null);
-  const [copied, setCopied] = useState<"" | "yes" | "failed">("");
+  const [copied, setCopied] = useState<"" | "yes" | "failed" | "shareFailed">(
+    "",
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const lock = useRef(false);
@@ -245,9 +248,13 @@ export function Welcome({
     if (!copied) return;
     if (Platform.OS === "ios")
       AccessibilityInfo.announceForAccessibility(
-        copied === "yes" ? "Copied" : copyError,
+        copied === "yes"
+          ? "Copied"
+          : copied === "shareFailed"
+            ? shareError
+            : copyError,
       );
-    if (copied === "failed") return;
+    if (copied !== "yes") return;
     const timer = setTimeout(() => setCopied(""), 4000);
     return () => clearTimeout(timer);
   }, [copied]);
@@ -349,10 +356,10 @@ export function Welcome({
             <>
               <Status text={status} />
               <Text style={s.body}>
-                Tell Claude or ChatGPT what you ate, and it logs the meal here.
-                Both need this address, and you add it on their website. Access
-                lasts 30 days, then you connect again.
+                Choose one service below. Add Today on its website to log meals
+                by chat. Reconnect with Apple after 30 days.
               </Text>
+              <Button muted text="Skip chat setup" press={() => go(2)} />
               <View style={s.box}>
                 <Text style={s.bold}>Your Today address</Text>
                 <Text style={s.body} selectable testID="mcp-address">
@@ -367,16 +374,21 @@ export function Welcome({
                     )
                   }
                 />
-                {copied === "failed" && (
+                {(copied === "failed" || copied === "shareFailed") && (
                   <Text accessibilityRole="alert" style={s.warn}>
-                    {copyError}
+                    {copied === "shareFailed" ? shareError : copyError}
                   </Text>
                 )}
                 {!preview && (
                   <Button
                     muted
                     text="Send to my computer"
-                    press={() => void Share.share({ message: address })}
+                    press={() =>
+                      void Share.share({ message: address }).then(
+                        () => setCopied(""),
+                        () => setCopied("shareFailed"),
+                      )
+                    }
                   />
                 )}
               </View>
@@ -392,13 +404,14 @@ export function Welcome({
                 </View>
               ))}
               <View style={s.box}>
-                <Text style={s.bold}>Then start a new chat and say</Text>
+                <Text style={s.bold}>Try your first meal</Text>
                 <Text style={s.body} selectable>
                   “{sampleMeal}”
                 </Text>
                 <Text style={s.small}>
-                  Allow it to use Today if it asks. Your food then shows up in
-                  this app.
+                  Replace the example with what you actually ate. Allow the chat
+                  app to use Today if it asks, then close setup to see your
+                  diary.
                 </Text>
               </View>
             </>

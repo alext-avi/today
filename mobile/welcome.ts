@@ -126,12 +126,18 @@ export function chatText(access: Access[] | null, now = Date.now()) {
   const live = all.filter((a) => !a.expiresAt || a.expiresAt > now);
   // Clients name themselves, so a name can't be allowed to add its own line.
   const name = (a: Access) => a.name.replace(/[\s\p{C}]+/gu, " ").trim();
-  if (!live.length) {
-    const ended = all.find((a) => a.kind === "connection");
-    return ended
-      ? `${name(ended)}’s access has ended. Connect it again`
-      : "No chat app is connected yet";
-  }
+  // A script key doesn't renew a chat client's expired grant. Only suppress
+  // the reconnect hint when that same client already has a live grant.
+  const connected = new Set(
+    live.filter((a) => a.kind === "connection").map(name),
+  );
+  const ended = all.find(
+    (a) =>
+      a.kind === "connection" &&
+      a.expiresAt != null &&
+      a.expiresAt <= now &&
+      !connected.has(name(a)),
+  );
   const lines = live.slice(0, 3).map(
     (a) =>
       (a.kind === "connection"
@@ -144,7 +150,8 @@ export function chatText(access: Access[] | null, now = Date.now()) {
         : ` · Added ${shortDate(a.createdAt)}`),
   );
   if (live.length > 3) lines.push(`and ${live.length - 3} more`);
-  return lines.join("\n");
+  if (ended) lines.push(`${name(ended)}’s access has ended. Connect it again`);
+  return lines.join("\n") || "No chat app is connected yet";
 }
 // Neither company documents adding a custom server from its phone app, and both rename
 // these menus often. Sources: claude.com/docs/connectors/custom/remote-mcp and
@@ -167,7 +174,7 @@ export const chatApps = [
       "Tick “I understand and want to continue,” then choose Create as a plugin. When asked, choose Continue with Apple and use the same Apple Account as in this app.",
       "Install the plugin. In a new chat, type @ and pick Today.",
     ],
-    note: "OpenAI offers this on the web only, for Business, Enterprise and Edu plans. On Business, an admin or owner has to add it. On the others, an admin may need to allow it.",
+    note: "Missing meal or nutrient tools? Open Today in Plugins, select Refresh, then start a new chat. OpenAI offers this on the web only, for Business, Enterprise and Edu plans. On Business, an admin or owner has to add it. On the others, an admin may need to allow it.",
   },
 ];
 export const sampleMeal =

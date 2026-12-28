@@ -181,7 +181,12 @@ test("Settings can reopen setup and close without changing goals", async ({
   await expect(heading(page, "Welcome, Demo")).toBeVisible();
   await button(page, "Skip for now").click();
   await expect(heading(page, "Connect Claude or ChatGPT")).toBeVisible();
+  await expect(page.getByText(/Missing meal or nutrient tools/)).toBeVisible();
+  const refreshed = page.waitForResponse(
+    (response) => response.url().endsWith("/v1/today") && response.ok(),
+  );
   await button(page, "Close setup").click();
+  await refreshed;
   await expect(page.getByLabel("Settings", { exact: true })).toBeVisible();
 });
 
@@ -303,6 +308,8 @@ test("a connection made on a computer shows up while the step is open", async ({
   ];
   await page.clock.runFor(11000);
   await expect(page.getByText(/✓ Claude is connected/)).toBeVisible();
+  await button(page, "Skip chat setup").click();
+  await expect(heading(page, "Ask Siri")).toBeVisible();
 });
 
 test("copying says so when the browser has no clipboard", async ({ page }) => {

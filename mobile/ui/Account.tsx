@@ -166,9 +166,10 @@ export function Account({
                 : " · Read only"}
             {(a.kind === "session" ? " · Signed in " : " · Added ") +
               date(a.createdAt)}
-            {" · Last used " + date(a.usedAt)}
+            {(a.kind === "session" || a.usedAt > a.createdAt) &&
+              " · Last used " + date(a.usedAt)}
             {a.expiresAt
-              ? (a.expiresAt < Date.now() ? " · Expired " : " · Expires ") +
+              ? (a.expiresAt <= Date.now() ? " · Expired " : " · Expires ") +
                 date(a.expiresAt)
               : ""}
           </Text>

@@ -695,7 +695,13 @@ function Dashboard() {
       <Welcome
         today={current}
         account={readAccount}
-        close={() => setWelcome(false)}
+        close={() => {
+          setWelcome(false);
+          // The person may have logged a meal by chat while setup was open.
+          void run(async () => {
+            if (session.current === key) await refresh(key);
+          }, true);
+        }}
         write={(patch) =>
           run(() => refresh(key, "welcome_goals", patch), false, true)
         }

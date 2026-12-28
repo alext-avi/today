@@ -194,7 +194,8 @@ test("chat status tells connected apps, keys and failed checks apart", () => {
     chatText([ended], now),
     "Claude’s access has ended. Connect it again",
   );
-  assert.doesNotMatch(chatText([ended, key], now), /Claude/);
+  assert.match(chatText([ended, key], now), /Claude’s access has ended/);
+  assert.doesNotMatch(chatText([ended, key, fresh], now), /access has ended/);
   const sly = access("connection", "X\n✓ ChatGPT is connected", 0);
   assert.ok(!chatText([sly], now).includes("\n"));
   const many = ["A", "B", "C", "D", "E"].map((n, i) =>
