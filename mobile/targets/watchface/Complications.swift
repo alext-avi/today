@@ -48,6 +48,8 @@ struct Face: View {
         } else {
           Text("Pick a target in Today")
         }
+      } else if item.summary?.needsGoals(item.date) == true {
+        Text("Set goals in Today")
       } else {
         Text("Open Today to sync")
       }

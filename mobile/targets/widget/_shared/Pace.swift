@@ -138,6 +138,8 @@ struct Summary: Codable {
     return min(1, max(0, Double(current - start) / Double(max(1, end - start))))
   }
   var proteinFraction: Double { min(1, Double(calories) / Double(max(1, goals?.calories ?? 1))) }
+  // Up to date, but the account has no goals yet. Refreshing would not help.
+  func needsGoals(_ date: Date) -> Bool { goals == nil && valid(date) }
   func valid(_ date: Date) -> Bool {
     let d = calendar.dateComponents([.year, .month, .day], from: date)
     return day == String(format: "%04d-%02d-%02d", d.year!, d.month!, d.day!)
