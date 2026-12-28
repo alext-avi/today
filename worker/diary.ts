@@ -10,7 +10,14 @@ import {
   targetSchema,
   values,
 } from "./nutrients.ts";
-import { catalog, status, type Direction } from "../mobile/nutrients.ts";
+import {
+  catalog,
+  keys,
+  round,
+  status,
+  type Direction,
+  type Values,
+} from "../mobile/nutrients.ts";
 import {
   clockTime,
   slotId,
@@ -32,6 +39,13 @@ const food = z
     estimated: z.boolean(),
   })
   .strict();
+// Foods eaten or saved together. New actions take the nutrient map only.
+export const MAX_ITEMS = 20;
+const items = z
+  .array(food.omit({ protein: true }))
+  .min(1)
+  .max(MAX_ITEMS);
+type Item = z.infer<typeof items>[number];
 // The phone setup screen edits a subset of settings, never a replacement list.
 const welcomeGoals = z
   .strictObject({
@@ -70,6 +84,22 @@ export const schemas = {
     ),
     eaten: z.iso.datetime({ offset: true }).optional(),
   }),
+  log_items: z.strictObject({
+    // Later items add a three-character suffix to this id.
+    id: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{8,77}$/)
+      .describe(
+        "Fresh unique request ID for the whole meal. Reuse only when retrying the same request.",
+      ),
+    slotId: slotId
+      .nullable()
+      .describe(
+        "The slot's id from get_today for every item, or null if none is intended.",
+      ),
+    eaten: z.iso.datetime({ offset: true }).optional(),
+    items: items.describe("One item per distinct food or drink."),
+  }),
   update_meal: existing
     .extend({
       ...food.shape,
@@ -79,6 +109,13 @@ export const schemas = {
     .strict(),
   remove_meal: existing.strict(),
   save_meal: food.extend({ name: label }),
+  save_items: z.strictObject({
+    name: label,
+    slotId: slotId
+      .nullish()
+      .describe("Default slot from get_today for logging this regular."),
+    items: items.describe("One item per distinct food or drink."),
+  }),
   remove_saved: z.object({ name: label }).strict(),
   save_pantry: food.extend({ name: label, available: z.boolean() }),
   remove_pantry: z.object({ name: label }).strict(),
@@ -108,17 +145,43 @@ type Meal = Omit<z.infer<typeof schemas.update_meal>, "nutrients"> & {
   eaten: string;
   nutrients: string | null;
 };
+// One portion standing for several foods, for clients that show a regular as one
+// line. A nutrient unknown in any item stays unknown in the sum.
+function combine(list: Item[]) {
+  const names = list.map((i) => i.description).join(", ");
+  const nutrients: Values = {};
+  for (const key of keys)
+    if (list.every((i) => i.nutrients?.[key] !== undefined))
+      nutrients[key] = round(list.reduce((n, i) => n + i.nutrients![key]!, 0));
+  const calories = list.reduce((n, i) => n + i.calories, 0);
+  if (calories > 50000 || Object.values(nutrients).some((n) => n! > 1000000))
+    throw new Conflict("These foods add up to more than one regular can hold.");
+  return food.parse({
+    description:
+      names.length > 160
+        ? names.slice(0, 159).replace(/[\ud800-\udbff]$/, "") + "…"
+        : names,
+    serving: list.length + " items",
+    calories,
+    nutrients,
+    estimated: list.some((i) => i.estimated),
+  });
+}
+// Regulars with several foods keep them in food.items beside the combined
+// portion, so the previous Worker and older apps can still read the row.
 function library(rows: Record<string, unknown>[], pantry: boolean) {
   const schema = (pantry ? schemas.save_pantry : schemas.save_meal).strip();
   return rows.flatMap((r) => {
     try {
-      const parsed = schema.parse({
-        ...JSON.parse(String(r.food)),
-        name: r.name,
-      });
+      const raw = JSON.parse(String(r.food));
+      const parsed = schema.parse({ ...raw, name: r.name });
+      const list = pantry || !raw.items ? null : items.parse(raw.items);
+      const slot = pantry ? undefined : slotId.safeParse(raw.slotId).data;
       return [
         {
           ...decode(parsed),
+          ...(list ? { items: list.map(decode) } : {}),
+          ...(slot ? { slotId: slot } : {}),
           available: "available" in parsed ? !!parsed.available : true,
         },
       ];
@@ -137,10 +200,30 @@ function preserveNutrients(
   item.nutrients = { ...prior, protein: item.protein };
 }
 // Keep the pre-migration serialization for protein-only retries.
-function originalRequest(
-  input: z.infer<typeof schemas.log_meal> | z.infer<typeof schemas.log_saved>,
+async function originalRequest(
+  input:
+    | z.infer<typeof schemas.log_meal>
+    | z.infer<typeof schemas.log_saved>
+    | z.infer<typeof schemas.log_items>,
 ) {
   if ("name" in input) return JSON.stringify(input);
+  if ("items" in input) {
+    // Every row of the meal stores this, so keep a digest instead of the list.
+    const text = JSON.stringify({
+      ...input,
+      items: input.items.map((i) => ({ ...i, nutrients: values(i) })),
+    });
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(text),
+    );
+    return (
+      "items:" +
+      [...new Uint8Array(digest)]
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("")
+    );
+  }
   const map = values(input);
   return JSON.stringify(
     schemas.log_meal.parse({
@@ -152,6 +235,11 @@ function originalRequest(
     }),
   );
 }
+// Regulars may hold rows an older version wrote badly, so test before reading JSON.
+const hasItems =
+  "CASE WHEN json_valid(food) THEN json_type(food,'$.items') END IS NOT NULL";
+export const storedSlot =
+  "CASE WHEN json_valid(food) THEN json_object('slotId',json_extract(food,'$.slotId')) ELSE '{}' END";
 // Every statement below is scoped by user_id. Keep it first in each WHERE clause.
 export function diary(
   db: D1Database,
@@ -212,7 +300,7 @@ export function diary(
     entries: {
       calories: number;
       protein: number;
-      nutrients: import("../mobile/nutrients.ts").Values;
+      nutrients: Values;
     }[],
   ) {
     const goal = goals[0] as
@@ -365,8 +453,12 @@ export function diary(
         target?.calorieDirection ?? "max",
       ),
       entries,
+      // A regular outlives its default slot.
       saved: library(saved.results, false).map(
-        ({ available, ...item }) => item,
+        ({ available, slotId, ...item }) =>
+          slotRows.results.some((s) => s.id === slotId)
+            ? { ...item, slotId }
+            : item,
       ),
       frequent: frequent.results.map((r) => ({
         ...decode(r),
@@ -540,8 +632,19 @@ export function diary(
           const prior = library(previous.results, action === "save_pantry")[0];
           if (prior) preserveNutrients(item, prior.nutrients);
         }
+        // This action can't show or send several foods or a default slot. Keep the
+        // slot, and leave replacing the foods to save_items.
+        const regular = action === "save_meal";
         const saved = await sql(
-          `INSERT OR REPLACE INTO ${table}(user_id,name,food) SELECT ?1,?2,?3 WHERE (SELECT count(*) FROM ${table} WHERE user_id=?1)<100 OR EXISTS(SELECT 1 FROM ${table} WHERE user_id=?1 AND name=?2)`,
+          `INSERT OR REPLACE INTO ${table}(user_id,name,food) SELECT ?1,?2,${
+            regular
+              ? `json_patch(?3,coalesce((SELECT ${storedSlot} FROM regulars WHERE user_id=?1 AND name=?2),'{}'))`
+              : "?3"
+          } WHERE ((SELECT count(*) FROM ${table} WHERE user_id=?1)<100 OR EXISTS(SELECT 1 FROM ${table} WHERE user_id=?1 AND name=?2))${
+            regular
+              ? ` AND NOT EXISTS(SELECT 1 FROM regulars WHERE user_id=?1 AND name=?2 AND ${hasItems})`
+              : ""
+          }`,
           user,
           name,
           JSON.stringify({
@@ -552,27 +655,76 @@ export function diary(
         ).run();
         if (!saved.meta.changes)
           throw new Conflict(
-            "List full. Remove an item before adding another.",
+            regular &&
+              (await sql(
+                `SELECT 1 AS found FROM regulars WHERE user_id=? AND name=? AND ${hasItems}`,
+                user,
+                name,
+              ).first("found"))
+              ? "This regular has several foods. Replace them all with save_items, or use another name."
+              : "List full. Remove an item before adding another.",
+          );
+        break;
+      }
+      case "save_items": {
+        const f = schemas.save_items.parse(input);
+        const list = f.items.map((i) => ({ ...i, nutrients: values(i) }));
+        const regular =
+          list.length > 1 ? { ...combine(list), items: list } : list[0];
+        const saved = await sql(
+          `INSERT OR REPLACE INTO regulars(user_id,name,food) SELECT ?1,?2,${
+            // Leaving the slot out keeps it, as other edits do. Null clears it.
+            f.slotId === undefined
+              ? `json_patch(?3,coalesce((SELECT ${storedSlot} FROM regulars WHERE user_id=?1 AND name=?2),'{}'))`
+              : "?3"
+          } WHERE ((SELECT count(*) FROM regulars WHERE user_id=?1)<100 OR EXISTS(SELECT 1 FROM regulars WHERE user_id=?1 AND name=?2)) AND (?4 IS NULL OR EXISTS(SELECT 1 FROM slots WHERE user_id=?1 AND id=?4))`,
+          user,
+          f.name,
+          JSON.stringify({ ...regular, slotId: f.slotId ?? undefined }),
+          f.slotId ?? null,
+        ).run();
+        if (!saved.meta.changes)
+          throw new Conflict(
+            "Check the slot in get_today. If it exists, the list is full.",
           );
         break;
       }
       case "log_saved":
+      case "log_items":
       case "log_meal": {
         const args = schemas[action].parse(input);
         const original =
           reviewedVersion === undefined
-            ? originalRequest(args)
+            ? await originalRequest(args)
             : JSON.stringify({ ...args, reviewedVersion });
-        const priorLog = () =>
-          sql(
-            "SELECT original FROM entries WHERE user_id=? AND id=? AND day=? AND deleted=0",
-            user,
-            args.id,
-            day,
-          ).first("original");
+        // The first item keeps the request id, so a retry always meets it even if
+        // the regular has changed size since.
+        const entryIds = (count: number) =>
+          Array.from({ length: count }, (_, i) =>
+            i ? args.id + "-" + String(i + 1).padStart(2, "0") : args.id,
+          );
+        const committed = async () =>
+          (
+            await sql(
+              "SELECT id FROM entries WHERE user_id=? AND id IN (SELECT value FROM json_each(?)) AND original=? AND day=? AND deleted=0",
+              user,
+              JSON.stringify(entryIds(action === "log_meal" ? 1 : MAX_ITEMS)),
+              original,
+              day,
+            ).all<{ id: string }>()
+          ).results.map((r) => r.id);
+        const reply = async (ids: string[]) => {
+          const result = await today();
+          return {
+            ...result,
+            logged: result.entries.filter((e) => ids.includes(e.id)),
+          };
+        };
         // A committed log survives changes to its template. Check before reading it.
-        if (reviewedVersion !== undefined && (await priorLog()) === original)
-          break;
+        if (reviewedVersion !== undefined) {
+          const ids = await committed();
+          if (ids.length) return reply(ids);
+        }
         const saved =
           "name" in args
             ? library(
@@ -591,56 +743,83 @@ export function diary(
             : null;
         if ("name" in args && !saved) {
           // A lost acknowledgement can outlive the template. Never recreate a removed entry.
-          if ((await priorLog()) === original) break;
+          const ids = await committed();
+          if (ids.length) return reply(ids);
           throw new Conflict("Unknown saved meal");
         }
-        const f = "name" in args ? saved! : args;
+        const portions: z.infer<typeof food>[] =
+          "items" in args
+            ? args.items
+            : "name" in args
+              ? (saved!.items ?? [saved!])
+              : [args];
+        const ids = entryIds(portions.length);
+        if (ids.at(-1)!.length > 80) {
+          // The regular may have grown since this request was saved.
+          const prior = await committed();
+          if (prior.length) return reply(prior);
+          throw new Conflict("Use a shorter request ID for this regular.");
+        }
         const eaten =
           "eaten" in args && args.eaten ? new Date(args.eaten) : now;
         if (localDay(eaten, zone) !== day)
           throw new Conflict("Only meals from today can be logged");
         const favorite = "favorite" in args ? args.favorite : undefined;
-        const map = saved ? saved.nutrients : values(f);
+        // An explicit slot must exist. A default one may have been removed since.
+        // Siri only gets the slot it read aloud, never an unspoken default.
+        const slot =
+          args.slotId === undefined && reviewedVersion === undefined
+            ? (saved?.slotId ?? null)
+            : (args.slotId ?? null);
+        // One statement writes every item or none of them.
         const result = await writeMeal(
           sql(
-            "INSERT INTO entries (user_id,id,day,eaten,description,serving,calories,protein,nutrients,estimated,original,slot_id) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM users WHERE id=? AND zone=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM slots WHERE user_id=? AND id=?)) AND " +
-              (favorite ? favoriteGuard : "1") +
-              (reviewedVersion !== undefined
-                ? " AND EXISTS(SELECT 1 FROM regulars WHERE user_id=? AND name=? COLLATE BINARY AND version=?)"
+            "INSERT INTO entries (user_id,id,day,eaten,description,serving,calories,protein,nutrients,estimated,original,slot_id) SELECT ?1,json_extract(item.value,'$.id'),?2,?3,json_extract(item.value,'$.description'),json_extract(item.value,'$.serving'),json_extract(item.value,'$.calories'),json_extract(item.value,'$.protein'),json_extract(item.value,'$.nutrients'),json_extract(item.value,'$.estimated'),?4,(SELECT id FROM slots WHERE user_id=?1 AND id=?5) FROM json_each(?6) AS item WHERE EXISTS(SELECT 1 FROM users WHERE id=?1 AND zone=?7) AND (?8 IS NULL OR EXISTS(SELECT 1 FROM slots WHERE user_id=?1 AND id=?8)) AND NOT EXISTS(SELECT 1 FROM entries WHERE user_id=?1 AND id IN (SELECT value FROM json_each(?9)))" +
+              (favorite
+                ? " AND NOT EXISTS (SELECT 1 FROM regulars WHERE user_id=?1 AND name=?10) AND (SELECT count(*) FROM regulars WHERE user_id=?1)<100"
                 : "") +
-              " ON CONFLICT(user_id,id) DO NOTHING",
+              (reviewedVersion !== undefined
+                ? " AND EXISTS(SELECT 1 FROM regulars WHERE user_id=?1 AND name=?10 COLLATE BINARY AND version=?11)"
+                : ""),
             user,
-            args.id,
             day,
             eaten.toISOString(),
-            f.description,
-            f.serving,
-            f.calories,
-            map.protein ?? 0,
-            JSON.stringify(map),
-            +f.estimated,
             original,
-            args.slotId ?? null,
-            user,
+            slot,
+            JSON.stringify(
+              portions.map((p, i) => {
+                const map = "name" in args ? p.nutrients! : values(p);
+                return {
+                  id: ids[i],
+                  description: p.description,
+                  serving: p.serving,
+                  calories: p.calories,
+                  protein: map.protein ?? 0,
+                  nutrients: map,
+                  estimated: +p.estimated,
+                };
+              }),
+            ),
             zone,
             args.slotId ?? null,
-            user,
-            args.slotId ?? null,
-            ...(favorite ? [user, favorite, user] : []),
+            JSON.stringify(ids),
+            ...(favorite ? [favorite] : []),
             ...(reviewedVersion !== undefined && "name" in args
-              ? [user, args.name, reviewedVersion]
+              ? [args.name, reviewedVersion]
               : []),
           ),
           favorite,
-          f,
+          portions[0],
         );
-        if (!result.meta.changes && (await priorLog()) !== original)
+        if (result.meta.changes) return reply(ids);
+        const prior = await committed();
+        if (!prior.length)
           throw new Conflict(
             favorite
               ? "Check the diary and use a new favorite name with space in Regulars."
               : "ID already used or slot unavailable. Check the diary before retrying.",
           );
-        break;
+        return reply(prior);
       }
       case "update_meal":
       case "remove_meal": {

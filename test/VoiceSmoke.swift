@@ -60,6 +60,14 @@ struct VoiceSmoke {
       throw MealVoiceError.missing
     }
     precondition(favorite.food.nutrients["protein"] == nil)
+    // A favorite's usual slot applies only when none is spoken.
+    let usual = VoiceFavorite(
+      name: "Usual", version: favorite.version, slotId: "breakfast", food: favorite.food)
+    let unspoken = try choices.slot(nil, for: usual)
+    let spoken = try choices.slot("lunch", for: usual)
+    let plain = try choices.slot(nil, for: favorite)
+    precondition(unspoken?.id == "breakfast" && spoken?.id == "lunch" && plain == nil)
+    precondition(favorite.several == nil)
     let log = VoiceRequest.log(day: day, slot: lunch.id, favorite: favorite)
     struct Totals: Decodable { let calories: Int }
     for _ in 0..<2 {

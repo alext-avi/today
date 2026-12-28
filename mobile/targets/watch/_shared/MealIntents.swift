@@ -101,7 +101,7 @@
     fileprivate func logFavorite(
       _ favorite: VoiceFavorite, _ menu: VoiceMenu, _ client: VoiceClient, _ slot: String?
     ) async throws -> String {
-      let slot = try menu.slot(slot)
+      let slot = try menu.slot(slot, for: favorite)
       let question =
         "Log \(favorite.name): \(favorite.food.spoken)\(slot.map{" for "+$0.name} ?? "")?"
       return try await confirmed(
@@ -213,6 +213,9 @@
       let menu = try await client.menu()
       guard let saved = menu.favorites.first(where: { $0.name == favorite.id }) else {
         throw MealVoiceError.missing
+      }
+      if saved.several == true, [.calories, .protein, .serving].contains(action) {
+        throw MealVoiceError.several
       }
       var item = saved.food
       var name = saved.name

@@ -38,6 +38,7 @@ import * as Crypto from "expo-crypto";
 import * as Picker from "expo-image-picker";
 import Storage from "@react-native-async-storage/async-storage";
 import {
+  type Regular,
   Today,
   EventRow,
   failure,
@@ -102,6 +103,7 @@ type Panel =
   | "chat"
   | "library"
   | "template"
+  | "regular"
   | null;
 export default function App() {
   return (
@@ -158,6 +160,13 @@ function Dashboard() {
   const [tab, setTab] = useState<"Ideas" | "Regulars" | "Pantry">("Ideas");
   const [originalName, setOriginalName] = useState("");
   const [available, setAvailable] = useState(true);
+  // The slot someone chose, as opposed to one a regular suggested.
+  const [picked, setPicked] = useState<string | null>(null);
+  function pickSlot(id: string | null) {
+    setSlotId(id);
+    setPicked(id);
+  }
+  const [regular, setRegular] = useState<Regular>();
   const isPantry = tab === "Pantry";
   const library = isPantry ? data?.pantry : data?.saved;
   function template(f?: Food & { name: string; available?: boolean }) {
@@ -166,6 +175,36 @@ function Dashboard() {
     setOriginalName(f?.name ?? "");
     setAvailable(f?.available ?? true);
     setPanel("template");
+  }
+  // Several foods are reviewed and logged as separate entries. The form holds one.
+  function review(f: Food | Regular, selected: string | null = null) {
+    const saved = "name" in f ? f : undefined;
+    open(f, undefined, selected ?? saved?.slotId ?? null);
+    // A usual slot must not carry over to the next food tapped.
+    setPicked(selected);
+    if (!saved?.items) return;
+    setRegular(saved);
+    setOriginalName(saved.name);
+    setTab("Regulars");
+    setPanel("regular");
+  }
+  function logRegular() {
+    void run(() =>
+      refresh(key, "log_items", {
+        id: requestId.current,
+        slotId,
+        // Send what is on screen, in case the regular has changed since.
+        items: regular!.items!.map(
+          ({ description, serving, calories, estimated, ...f }) => ({
+            description,
+            serving,
+            calories,
+            estimated,
+            nutrients: f.nutrients ?? {},
+          }),
+        ),
+      }),
+    );
   }
   function removeTemplate() {
     const remove = () =>
@@ -401,6 +440,7 @@ function Dashboard() {
   }, [key, data, activity, write]);
   function open(food?: Food, entry?: Entry, selected: string | null = null) {
     setSlotId(entry?.slotId ?? selected);
+    setPicked(selected);
     setEdit(entry);
     requestId.current = Crypto.randomUUID();
     setDesc(food?.description || "");
@@ -850,10 +890,12 @@ function Dashboard() {
                                 : tab === "Regulars"
                                   ? "Regular meals"
                                   : "Pantry"
-                              : panel === "template"
-                                ? (originalName ? "Edit " : "New ") +
-                                  (isPantry ? "pantry item" : "regular meal")
-                                : ""}
+                              : panel === "regular"
+                                ? "Regular meal"
+                                : panel === "template"
+                                  ? (originalName ? "Edit " : "New ") +
+                                    (isPantry ? "pantry item" : "regular meal")
+                                  : ""}
               </Text>
               <Pressable
                 accessibilityLabel="Close"
@@ -967,17 +1009,70 @@ function Dashboard() {
                           : ""}
                       </Text>
                       <View style={s.row}>
-                        <Button muted text="Edit" press={() => template(f)} />
-                        <Button
-                          muted
-                          text="Review portion"
-                          press={() => open(f)}
-                        />
+                        {"items" in f && f.items ? (
+                          <Button
+                            muted
+                            text="Review foods"
+                            press={() => review(f)}
+                          />
+                        ) : (
+                          <>
+                            <Button
+                              muted
+                              text="Edit"
+                              press={() => template(f)}
+                            />
+                            <Button
+                              muted
+                              text="Review portion"
+                              press={() => review(f)}
+                            />
+                          </>
+                        )}
                       </View>
                     </View>
                   ))}
                 </>
               ))}
+            {panel === "regular" && regular?.items && (
+              <>
+                <Text style={s.bold}>{regular.name}</Text>
+                <Text style={s.body}>
+                  Each food is logged as its own entry, so you can correct one
+                  without changing the rest.
+                </Text>
+                {regular.items.map((f, i) => (
+                  <View style={s.box} key={i}>
+                    <Text style={s.bold}>{f.description}</Text>
+                    <Text style={s.body}>{f.serving}</Text>
+                    <Text style={s.small}>
+                      {f.estimated ? "≈ " : ""}
+                      {f.calories} kcal · {describe(f)}
+                    </Text>
+                  </View>
+                ))}
+                <SlotPicker
+                  slots={current?.slots ?? []}
+                  value={slotId}
+                  change={pickSlot}
+                />
+                <Button
+                  text={"Log " + regular.items.length + " foods"}
+                  disabled={busy}
+                  press={logRegular}
+                />
+                <Text style={s.small}>
+                  To change these foods, ask Claude or ChatGPT to update this
+                  regular.
+                </Text>
+                <Button
+                  muted
+                  text="Remove from list"
+                  press={removeTemplate}
+                  disabled={busy}
+                />
+              </>
+            )}
             {panel === "template" && (
               <>
                 {originalName ? (
@@ -1037,7 +1132,7 @@ function Dashboard() {
                           key={i}
                           muted
                           text={"name" in f ? String(f.name) : f.description}
-                          press={() => open(f, undefined, slotId)}
+                          press={() => review(f, picked)}
                         />
                       ),
                     )}
@@ -1046,7 +1141,7 @@ function Dashboard() {
                 <SlotPicker
                   slots={current?.slots ?? []}
                   value={slotId}
-                  change={setSlotId}
+                  change={pickSlot}
                 />
                 <Field label="Food" value={desc} set={setDesc} />
                 <Field label="Portion" value={portion} set={setPortion} />
