@@ -274,3 +274,56 @@ test("a slow old account check can't undo a newer one", async ({ page }) => {
   await page.waitForTimeout(200);
   await expect(status).toBeVisible();
 });
+
+test("a connection made on a computer shows up while the step is open", async ({
+  page,
+}) => {
+  await page.clock.install();
+  let access: object[] = [];
+  await page.route("**/v1/account", (route) =>
+    route.fulfill({ json: { firstName: null, access } }),
+  );
+  await page.goto("/#welcome");
+  await button(page, "Skip for now").click();
+  const none = page.getByText("No chat app is connected yet");
+  await expect(none).toBeVisible();
+  await expect(none).toHaveAttribute("aria-live", "polite");
+  const now = await page.evaluate(() => Date.now());
+  access = [
+    {
+      id: "1",
+      kind: "connection",
+      name: "Claude",
+      write: true,
+      createdAt: now,
+      usedAt: now,
+      expiresAt: now + 30 * 86400000,
+      current: false,
+    },
+  ];
+  await page.clock.runFor(11000);
+  await expect(page.getByText(/✓ Claude is connected/)).toBeVisible();
+});
+
+test("copying says so when the browser has no clipboard", async ({ page }) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "clipboard", { value: undefined }),
+  );
+  await page.goto("/#welcome");
+  await button(page, "Skip for now").click();
+  await button(page, "Copy address").click();
+  await expect(page.getByRole("alert")).toHaveText(/Couldn’t copy/);
+});
+
+test("a session revoked during setup signs the person out", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Settings", { exact: true }).click();
+  await page.route("**/v1/account", (route) =>
+    route.fulfill({ status: 401, json: { code: "signed_out", error: "" } }),
+  );
+  await button(page, "Review setup").click();
+  await expect(page.getByText(/You’ve been signed out/)).toBeVisible();
+  await expect(heading(page, "Welcome to Today")).toHaveCount(0);
+});

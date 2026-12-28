@@ -120,6 +120,7 @@ async function connect(
   person,
   scope = "diary:read diary:write offline_access",
   client,
+  approved = async () => {},
 ) {
   move();
   const { client_id } =
@@ -180,6 +181,7 @@ async function connect(
   await request(path, { headers: { cookie: cookies(toApple) } }, 400);
   const callback = new URL(response.headers.get("location"));
   assert.equal(callback.searchParams.get("state"), qs.get("state"));
+  await approved();
   const token = await read("/oauth/token", {
     method: "POST",
     body: new URLSearchParams({
@@ -687,7 +689,30 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   // Read-only access lists and runs only the tools that read.
   const names = async (bearer) =>
     (await rpc("tools/list", {}, bearer)).tools.map((t) => t.name).sort();
-  const readonly = await connect(other, "diary:read offline_access");
+  // An approval isn't a connection until the client finishes, and its 30 days
+  // start then.
+  let finishing;
+  const connections = async () =>
+    (await read("/v1/account", { headers: bobAuth })).access.filter(
+      (a) => a.kind === "connection",
+    );
+  const before = (await connections()).map((a) => a.id);
+  const readonly = await connect(
+    other,
+    "diary:read offline_access",
+    undefined,
+    async () => {
+      assert.deepEqual(
+        (await connections()).map((a) => a.id),
+        before,
+        "an unfinished approval isn't listed",
+      );
+      finishing = Date.now();
+    },
+  );
+  const made = (await connections()).find((a) => !before.includes(a.id));
+  assert.ok(made.createdAt >= finishing, "dates start at the exchange");
+  assert.equal(made.usedAt, made.createdAt);
   for (const bearer of [reader.key, readonly.access_token]) {
     assert.deepEqual(await names(bearer), ["get_today", "suggest_pantry"]);
     const attempt = await fetch(base + "/mcp", {

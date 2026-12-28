@@ -82,6 +82,7 @@ function Status({ text }: { text: string }) {
   const { s, soft } = useTheme();
   return (
     <Text
+      accessibilityLiveRegion="polite"
       style={[s.bold, { backgroundColor: soft, padding: 14, borderRadius: 14 }]}
     >
       {text}
@@ -129,21 +130,44 @@ export function Welcome({
   const lock = useRef(false);
   const scroll = useRef<ScrollView>(null);
 
-  // Only the latest check counts, or a slow old one could undo it.
-  const latest = useRef(0);
-  const look = useCallback(async () => {
-    const turn = ++latest.current;
-    const current = () => turn === latest.current;
-    // Apart, so a slow connection doesn't hold up what the phone knows.
-    void account().then(
-      (p) => current() && setProfile({ name: p.firstName, access: p.access }),
-      () => current() && setProfile((p) => ({ name: p?.name, access: null })),
+  // Only the latest check of each kind counts, or a slow old one could undo it.
+  const latest = useRef({ account: 0, phone: 0 });
+  const lookOnline = useCallback(async () => {
+    const turn = ++latest.current.account;
+    const next = await account().catch(() => null);
+    if (turn !== latest.current.account) return;
+    setProfile((p) =>
+      next
+        ? { name: next.firstName, access: next.access }
+        : { name: p?.name, access: null },
     );
+  }, [account]);
+  const look = useCallback(async () => {
+    // Apart, so a slow connection doesn't hold up what the phone knows.
+    void lookOnline();
+    const turn = ++latest.current.phone;
     const next = await check().catch(() => unknown);
-    if (!current()) return;
+    if (turn !== latest.current.phone) return;
     setLinks(next);
     setChecked(true);
-  }, [account, check]);
+  }, [lookOnline, check]);
+  // People connect a chat app on a computer with this step open beside them.
+  useEffect(() => {
+    if (step !== 1) return;
+    let timer: ReturnType<typeof setTimeout>;
+    let stopped = false;
+    const wait = () => {
+      timer = setTimeout(async () => {
+        if (AppState.currentState === "active") await lookOnline();
+        if (!stopped) wait();
+      }, 10000);
+    };
+    wait();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [step, lookOnline]);
   // People leave to connect a chat app, add a widget or install the Watch app.
   // Check again on return.
   useEffect(() => {

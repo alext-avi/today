@@ -128,7 +128,20 @@ function Dashboard() {
     [key, setKey] = useState(""),
     [data, setData] = useState<Today | null>(null);
   const [welcome, setWelcome] = useState(false);
-  const readAccount = useCallback(() => api<Profile>(key, "account"), [key]);
+  const session = useRef(key);
+  session.current = key;
+  const readAccount = useCallback(async () => {
+    try {
+      return await api<Profile>(key, "account");
+    } catch (e) {
+      // Revoked: `run` clears this person's data, unless someone else is in by now.
+      if (e instanceof SignedOut)
+        void run(async () => {
+          if (session.current === key) throw e;
+        }, true);
+      throw e;
+    }
+  }, [key]);
   const [busy, setBusy] = useState(false),
     lock = useRef(false),
     [error, setError] = useState(""),

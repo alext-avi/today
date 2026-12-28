@@ -23,7 +23,7 @@ import { Conflict, localDay } from "./diary.ts";
 export type AccountEnv = VaultEnv & AppleEnv;
 const HOUR = 3600000,
   DAY = 24 * HOUR;
-// From approval, however often it is used. Then the person connects again.
+// From sign-in, however often it is used. Then the person connects again.
 export const CONNECTION_LIFE = 30 * DAY;
 const personal = z
   .string()
@@ -248,7 +248,7 @@ export function account(env: AccountEnv, who: Principal) {
         .bind(userId),
       db
         .prepare(
-          "SELECT id,'connection' AS kind,name,can_write AS write,created_at AS createdAt,used_at AS usedAt,created_at+? AS expiresAt FROM connections WHERE user_id=? ORDER BY created_at",
+          "SELECT id,'connection' AS kind,name,can_write AS write,created_at AS createdAt,used_at AS usedAt,created_at+? AS expiresAt FROM connections WHERE user_id=? AND used_at>0 ORDER BY created_at",
         )
         .bind(CONNECTION_LIFE, userId),
     ]);
@@ -470,7 +470,11 @@ export async function cleanUp(env: AccountEnv, now: number) {
       now - 180 * DAY,
     ),
     // Its access ended after CONNECTION_LIFE, so an unused connection is already dead.
-    run("DELETE FROM connections WHERE used_at<?", now - 45 * DAY),
+    // One never finished has used_at 0, so its approval date counts instead.
+    run(
+      "DELETE FROM connections WHERE used_at<?1 AND created_at<?1",
+      now - 45 * DAY,
+    ),
     // Two days covers every time zone's current day.
     run(
       "DELETE FROM deliveries WHERE day<?",

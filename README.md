@@ -74,7 +74,7 @@ Copy the current `HASH_KEY` to `HASH_KEY_PREVIOUS` and set a new `HASH_KEY`. Eac
 
 For Claude Code use `claude mcp add --transport http today https://YOUR-HOST/mcp` then authenticate through /mcp. For ChatGPT, add the same remote MCP URL as a custom plugin with OAuth in a workspace that supports it. Check the client and return address, then choose Continue with Apple and use the same Apple Account as in the app. Create your account on iPhone first.
 
-A connection lasts 30 days from approval, however often it is used. Then connect the client again.
+A connection lasts 30 days from sign-in, however often it is used. Then connect the client again.
 
 After a server update, a client can keep using the tool list it saved earlier. If it lacks `log_items`, `save_items` or a `slotId` field, refresh it:
 

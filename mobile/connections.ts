@@ -19,5 +19,6 @@ export async function readConnections(): Promise<Connections> {
   return { watch, widgets, healthExport };
 }
 
-export const copy = (text: string) =>
+// async, so a missing clipboard rejects like any other failure.
+export const copy = async (text: string) =>
   native ? native.copy(text) : navigator.clipboard.writeText(text);
