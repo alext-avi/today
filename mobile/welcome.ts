@@ -1,5 +1,5 @@
 // Rules and wording for the welcome flow, kept free of React so node can test them.
-import type { Today } from "./diary";
+import type { Access, Today } from "./diary";
 import type { Target } from "./nutrients";
 
 // proteinGoal is what the diary held when the screen opened.
@@ -110,6 +110,68 @@ export function exportText(access: Connections["healthExport"]) {
   if (access === "undecided") return "Health hasn’t asked for permission yet";
   return "Couldn’t check Health permission";
 }
+
+export const shortDate = (at: number) =>
+  new Date(at).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+// A key only shows that it was made and used, not that a chat app has it.
+export function chatText(access: Access[] | null, now = Date.now()) {
+  if (!access) return "Couldn’t check your chat apps";
+  const all = access
+    .filter((a) => a.kind !== "session")
+    .sort((a, b) => b.usedAt - a.usedAt);
+  const live = all.filter((a) => !a.expiresAt || a.expiresAt > now);
+  // Clients name themselves, so a name can't be allowed to add its own line.
+  const name = (a: Access) => a.name.replace(/[\s\p{C}]+/gu, " ").trim();
+  if (!live.length) {
+    const ended = all.find((a) => a.kind === "connection");
+    return ended
+      ? `${name(ended)}’s access has ended. Connect it again`
+      : "No chat app is connected yet";
+  }
+  const lines = live.slice(0, 3).map(
+    (a) =>
+      (a.kind === "connection"
+        ? `✓ ${name(a)} is connected`
+        : `Secret key “${name(a)}”`) +
+      (a.write ? "" : " · Read only, so it can’t log meals") +
+      // Use in the first hour isn't recorded, so don't call it unused.
+      (a.usedAt > a.createdAt
+        ? ` · Last used ${shortDate(a.usedAt)}`
+        : ` · Added ${shortDate(a.createdAt)}`),
+  );
+  if (live.length > 3) lines.push(`and ${live.length - 3} more`);
+  return lines.join("\n");
+}
+// Neither company documents adding a custom server from its phone app, and both rename
+// these menus often. Sources: claude.com/docs/connectors/custom/remote-mcp and
+// OpenAI's help article 12584461.
+export const chatApps = [
+  {
+    name: "Claude",
+    steps: [
+      "On a computer, open claude.ai/customize/connectors and sign in.",
+      "Choose Add, then Add custom connector. Paste the address, choose Continue, then Add.",
+      "Choose Connect, then Continue with Apple. Use the same Apple Account as in this app.",
+    ],
+    note: "It then works in the Claude app on your iPhone too. Free accounts can have one custom connector. On a Team or Enterprise plan, an owner adds it first.",
+  },
+  {
+    name: "ChatGPT",
+    steps: [
+      "On a computer, open chatgpt.com/plugins and sign in.",
+      "Choose +, then Add custom MCP server. Name it Today, paste the address and choose OAuth if it asks how to sign in.",
+      "Tick “I understand and want to continue,” then choose Create as a plugin. When asked, choose Continue with Apple and use the same Apple Account as in this app.",
+      "Install the plugin. In a new chat, type @ and pick Today.",
+    ],
+    note: "OpenAI offers this on the web only, for Business, Enterprise and Edu plans. On Business, an admin or owner has to add it. On the others, an admin may need to allow it.",
+  },
+];
+export const sampleMeal =
+  "I had two eggs and sourdough for breakfast. Log it as an estimate.";
 
 // test/welcome.test.mjs checks these against the native targets.
 export const phrases = [

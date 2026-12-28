@@ -1,9 +1,10 @@
 import ExpoModulesCore
 import HealthKit
+import UIKit
 import WatchConnectivity
 import WidgetKit
 
-// Read-only checks for the welcome flow. nil means the check itself failed.
+// Checks for the welcome flow. nil means the check itself failed.
 public final class ConnectionsModule: Module {
   public func definition() -> ModuleDefinition {
     Name("TodayConnections")
@@ -28,6 +29,10 @@ public final class ConnectionsModule: Module {
         }
       }
     }
+
+    AsyncFunction("copy") { (text: String) in
+      UIPasteboard.general.string = text
+    }.runOnQueue(.main)
 
     // HealthKit reports write access only. It never reveals whether reading was allowed.
     AsyncFunction("healthExport") { () async -> String? in

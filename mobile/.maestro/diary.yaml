@@ -3,7 +3,7 @@ appId: com.alexanderjthomas.today
 - launchApp
 - assertVisible: "http://127.0.0.1:4187"
 - tapOn: "Open demo diary"
-- assertVisible: "Welcome to Today"
+- assertVisible: "Welcome, Demo"
 - tapOn:
     id: "Calories · kcal"
 - inputText: "2200"
@@ -15,7 +15,9 @@ appId: com.alexanderjthomas.today
     element: "Save goals"
     direction: DOWN
 - tapOn: "Save goals"
-- assertVisible: "Ask Siri"
+- assertVisible: "Connect Claude or ChatGPT"
+- tapOn: "Copy address"
+- assertVisible: "Copied"
 - tapOn: "Close setup"
 - assertVisible: "2,200"
 - tapOn: ".*Quick add"

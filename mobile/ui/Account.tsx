@@ -1,30 +1,17 @@
 import React, { useEffect, useState } from "react";
 import { Alert, Share, Text, View } from "react-native";
-import { api, endpoint, preview, savedKeys, SignedOut } from "../diary";
+import {
+  api,
+  endpoint,
+  preview,
+  savedKeys,
+  SignedOut,
+  type Access,
+  type Profile,
+} from "../diary";
+import { shortDate as date } from "../welcome";
 import { useTheme } from "./Theme";
 import { Button, Field, Toggle } from "./Controls";
-type Access = {
-  id: string;
-  kind: "session" | "mcp" | "connection";
-  name: string;
-  write: boolean;
-  createdAt: number;
-  usedAt: number;
-  expiresAt: number | null;
-  current: boolean;
-};
-type Profile = {
-  firstName: string | null;
-  lastName: string | null;
-  zone: string;
-  access: Access[];
-};
-const date = (at: number) =>
-  new Date(at).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
 const kinds = {
   session: "Signed-in iPhone",
   mcp: "Secret key",

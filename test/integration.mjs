@@ -728,6 +728,7 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   const revoke = (id, headers = bobAuth) =>
     read("/v1/revoke_access", json({ id }, headers));
   const mine = (await access(auth)).find((a) => a.kind === "connection");
+  assert.equal(mine.expiresAt, mine.createdAt + 30 * 86400000);
   await revoke(mine.id);
   await rpc("tools/list", {});
   await revoke(writer.id);
