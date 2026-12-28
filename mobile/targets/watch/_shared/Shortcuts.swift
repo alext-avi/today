@@ -102,7 +102,7 @@ struct CheckTargetIntent: AppIntent {
       let (body, response) = try await URLSession.shared.data(for: req)
       let code = (response as? HTTPURLResponse)?.statusCode ?? 503
       noteOutcome("siri", "target", code == 200 ? 200 : 503)
-      return try VoiceSync.withSnapshot {
+      let reply = try VoiceSync.withSnapshot {
         // Don't put this diary's totals in a widget that now belongs to someone else.
         guard code == 200, defaults?.string(forKey: "endpoint") == base,
           targetsCredential() == owner
@@ -116,6 +116,9 @@ struct CheckTargetIntent: AppIntent {
         return amount == nil
           ? "Removed the \(key.label) target." : "Updated the \(key.label) target."
       }
+      // Otherwise the Watch keeps asking for goals that were just set.
+      await VoiceSync.publish(slot: nil, day: "")
+      return reply
     } catch {
       noteOutcome("siri", "target", 503)
       return "Couldn’t confirm the change. Check Today."

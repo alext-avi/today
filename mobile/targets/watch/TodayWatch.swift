@@ -99,10 +99,14 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
                 Text("Updated \(t,style:.time)").font(.caption2).foregroundStyle(
                   .white.opacity(0.76))
               }
-            } else {
+            } else if link.summary?.needsGoals(ctx.date, refreshNotice: link.notice) == true {
+              Text("Open Today on iPhone to set your goals.").font(.caption)
+            } else if link.notice.isEmpty {
               Text("Open Today on iPhone to sync your goals.").font(.caption)
             }
-            if !link.notice.isEmpty { Text(link.notice).font(.caption2) }
+            if !link.notice.isEmpty {
+              Text(link.notice).font(.caption2)
+            }
             Button("Refresh") { link.refresh() }
           }.padding(.horizontal, 4).privacySensitive()
         }

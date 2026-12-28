@@ -78,6 +78,10 @@ jobs:
       - run: npm run check
       - run: node ../scripts/build.mjs ci
       - run: xcodebuild -version
+      - name: Check widget and Watch goal messages
+        run: |
+          xcrun swiftc -parse-as-library targets/widget/_shared/Pace.swift ../test/SummarySmoke.swift -o "$RUNNER_TEMP/SummarySmoke"
+          "$RUNNER_TEMP/SummarySmoke"
       - run: npx expo export --platform ios
       - run: npx expo prebuild -p ios --no-install
       - run: cd ios && pod install

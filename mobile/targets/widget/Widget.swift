@@ -80,6 +80,8 @@ struct TodayView: View {
               .minimumScaleFactor(0.78)
           }
         }
+      } else if entry.summary?.needsGoals(entry.date) == true {
+        Text("Open Today to set your goals.").font(.subheadline)
       } else {
         Text("Open Today to refresh your goals.").font(.subheadline)
       }

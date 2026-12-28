@@ -83,3 +83,8 @@ xcrun --sdk iphonesimulator swiftc -target "$(uname -m)-apple-ios16.0-simulator"
   -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -parse-as-library \
   "$root/mobile/targets/watch/_shared/VoiceMeals.swift" "$root/test/VoiceSmoke.swift" -o "$out/VoiceSmoke"
 xcrun simctl spawn "$device" "$out/VoiceSmoke"
+# The widget and Watch choose their message from this shared summary.
+xcrun --sdk iphonesimulator swiftc -target "$(uname -m)-apple-ios17.0-simulator" \
+  -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -parse-as-library \
+  "$root/mobile/targets/widget/_shared/Pace.swift" "$root/test/SummarySmoke.swift" -o "$out/SummarySmoke"
+xcrun simctl spawn "$device" "$out/SummarySmoke"
