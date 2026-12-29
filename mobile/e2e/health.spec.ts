@@ -10,6 +10,8 @@ async function phone(page: Page, reading: Reading | null | "locked") {
     const state = Object.assign(globalThis, {
       reading: first,
       asked: 0,
+      midnight: false,
+      shift: 0,
       saved: "",
     });
     const native = new Proxy(
@@ -27,6 +29,9 @@ async function phone(page: Page, reading: Reading | null | "locked") {
                       void (state.asked += workouts ? 1 : 0)
                   : name === "activity"
                     ? async () => {
+                        if (state.midnight) {
+                          state.shift = 86400000;
+                        }
                         if (state.reading === "locked") throw Error("Locked");
                         return state.reading;
                       }
@@ -247,7 +252,7 @@ test("saving other goals in Settings keeps a base goal set there", async ({
   expect((await today(page)).goals.calories).toBe(1500);
 });
 
-test("nothing is sent while the phone and the diary disagree on the day", async ({
+test("nothing is sent when the day changes during the reading", async ({
   page,
 }) => {
   const sent: unknown[] = [];
@@ -255,17 +260,28 @@ test("nothing is sent while the phone and the diary disagree on the day", async 
     if (r.url().endsWith("/v1/activity")) sent.push(r.postDataJSON());
   });
   await phone(page, { moving: 600, other: 200 });
-  // A slow clock, just after midnight in the diary's zone.
   await page.addInitScript(() => {
-    const format = Intl.DateTimeFormat.prototype.format;
-    Intl.DateTimeFormat.prototype.format = function (date) {
-      const slow = this.resolvedOptions().locale === "en-CA" ? 86400000 : 0;
-      return format.call(this, new Date(+(date ?? Date.now()) - slow));
-    };
+    const state = Object.assign(globalThis, { midnight: true, shift: 0 });
+    const proto = Intl.DateTimeFormat.prototype;
+    const { get } = Object.getOwnPropertyDescriptor(proto, "format")!;
+    Object.defineProperty(proto, "format", {
+      get() {
+        const shift =
+          this.resolvedOptions().locale === "en-CA" ? state.shift : 0;
+        return (date?: Date) =>
+          get!.call(this)(new Date(+(date ?? Date.now()) + shift));
+      },
+    });
   });
   await turnOn(page);
-  await expect(page.getByText("Activity isn’t included yet")).toBeVisible();
-  expect(sent).toEqual([]);
+  await page.waitForFunction("shift");
+  // The next reading, on one day, is the first to be sent.
+  await page.evaluate("midnight = false; shift = 0");
+  await expect(async () => {
+    await readAgain(page, { moving: 100, other: 0 });
+    expect(sent.at(-1)).toMatchObject({ calories: 90 });
+  }).toPass();
+  expect(sent).toHaveLength(1);
 });
 
 for (const how of ["stopping", "a chat app stopping it"])
