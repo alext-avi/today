@@ -24,7 +24,10 @@ test("Codex gets the request and test plan, not earlier conclusions", () => {
     "For #7. Adds a goal.\n## Approach\nSmall.\n## Test plan\nTry zero.\n## Review\n- review-behavior: nothing\n## Not tested\nA phone";
   const issue = { number: 7, title: "Need a goal", body: "Because." };
   const text = brief({ title: "Goals", body }, [issue], "abc123");
-  for (const part of ["Adds a goal", "Try zero", "Because.", "abc123..."])
+  for (const part of [
+    ...["Adds a goal", "Try zero", "Because.", "abc123..."],
+    ...["free plans", "Cost: fits"],
+  ])
     assert.ok(text.includes(part), part);
   for (const part of ["review-behavior", "A phone", "Small."])
     assert.ok(!text.includes(part), part);
@@ -69,7 +72,10 @@ async function run({ codex, author = "me", fork = false, stop }) {
 test("only a finished run counts as a review", async () => {
   const good = await run({ codex: 'echo "Nothing. $SECRET." > "$2"' });
   assert.equal(good.code, 0);
-  assert.match(good.out, /gpt-6.3-astra reviewed f00\n\nNothing\. \./);
+  assert.match(
+    good.out,
+    /^Codex reviewed f00 with gpt-6\.3-astra\.\n\nNothing\. \.\n\n<!-- codex -->/,
+  );
   for (const bad of [
     { codex: "exit 1" },
     { codex: "true" },
