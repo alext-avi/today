@@ -118,6 +118,21 @@ struct Summary: Codable {
     }
     return list
   }
+  // Calories, then the nutrients a widget asks for, or else the first pinned ones.
+  // `hidden` counts the ones that didn't fit.
+  func shown(_ chosen: [String], limit: Int) -> (rows: [DailyTarget], hidden: Int) {
+    let calories = metrics.filter { $0.key == "calories" }
+    let pinned = metrics.filter { $0.pinned && $0.key != "calories" }
+    var picked: [DailyTarget] = []
+    for key in chosen {
+      if let t = pinned.first(where: { $0.key == key }), !picked.contains(where: { $0.key == key }) {
+        picked.append(t)
+      }
+    }
+    // Unpinned or removed goals can't leave the widget empty.
+    let list = picked.isEmpty ? pinned : picked
+    return (calories + list.prefix(limit), max(0, list.count - limit))
+  }
   func marker(_ t: DailyTarget, _ date: Date) -> Double {
     t.key == "calories" ? elapsed(date) : proteinFraction
   }

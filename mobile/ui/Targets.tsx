@@ -84,6 +84,7 @@ export function TargetEditor({
 }) {
   const { s } = useTheme();
   const [adding, setAdding] = useState(false);
+  const waiting = list.filter((t) => t.pinned && t.amount.trim()).slice(2);
   const available = keys.filter((k) => !list.some((t) => t.key === k));
   return (
     <>
@@ -155,8 +156,14 @@ export function TargetEditor({
           />
         ))}
       <Text style={s.small}>
-        Blank amounts remove optional goals. The small widget shows the first
-        pinned nutrient, the medium shows two.
+        Blank amounts remove optional goals. Beside calories, the small widget
+        shows the first pinned nutrient and the medium shows two.
+        {waiting.length > 0 &&
+          " In neither: " +
+            waiting.map((t) => catalog[t.key][0]).join(", ") +
+            "."}{" "}
+        To choose for each widget, add Today goals to your Home Screen, then
+        touch and hold it and choose Edit Widget.
       </Text>
     </>
   );

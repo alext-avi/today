@@ -326,7 +326,7 @@ function Dashboard() {
     setPanel(null);
     if (!(await forgetDevice()))
       throw Error(
-        "You’re signed out, but the widget may still show old totals. Remove the Today widget to clear them.",
+        "You’re signed out, but the widget may still show old totals. Remove your Today widgets to clear them.",
       );
   }
   function enter(session: Session) {

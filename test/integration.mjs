@@ -373,6 +373,33 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
       })
     ).targets.some((t) => t.key === "saturatedFat"),
   );
+  const units = listing.find((t) => t.name === "set_target").inputSchema
+    .properties;
+  assert.ok(
+    units.key.enum.includes("vitaminD") && units.unit.enum.includes("ug"),
+  );
+  assert.ok(
+    "vitaminD" in
+      listing.find((t) => t.name === "log_meal").inputSchema.properties
+        .nutrients.properties,
+  );
+  const kept = (d) => [
+    d.goals.calories,
+    d.targets.filter((t) => t.key !== "vitaminD").map((t) => [t.key, t.amount]),
+  ];
+  const before = kept(await call("get_today"));
+  const vitamin = await call("set_target", {
+    key: "vitaminD",
+    direction: "min",
+    amount: 20,
+    unit: "\u03bcg",
+  });
+  assert.equal(vitamin.targets.find((t) => t.key === "vitaminD").amount, 20);
+  assert.deepEqual(kept(vitamin), before);
+  assert.deepEqual(
+    kept(await call("remove_target", { key: "vitaminD" })),
+    before,
+  );
   const checkId = randomUUID();
   const check = await call("log_meal", {
     id: checkId,
