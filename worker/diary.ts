@@ -62,8 +62,8 @@ const welcomeGoals = z
     protein: targetSchema.shape.amount.nullable().optional(),
   })
   .refine((p) => Object.keys(p).length > 0);
-// From the phone only. Not in schemas, which would make it a chat tool.
 const kcal = z.int().nonnegative().max(20000);
+// From the phone only. Not in schemas, which would make it a chat tool.
 const activityTotal = z.strictObject({
   day: z.iso.date(),
   reading: z.strictObject({ moving: kcal, other: kcal }).nullable(),

@@ -51,6 +51,7 @@ export function Metric({
     pace = nutrient ? round(goal * marker) : Math.round(goal * marker),
     state = status(direction, value, goal, pace, unknown),
     diff = round(goal - value);
+  const [base, added] = activity ? activityText(activity).split(" + ") : [];
   return (
     <View style={{ gap: 9 }}>
       <View style={s.group}>
@@ -64,18 +65,14 @@ export function Metric({
       </View>
       {activity && (
         <Text style={[s.small, { color: "#ffffffde" }]}>
-          {activityText(activity)
-            .split("+")
-            .map((part, i) => (
-              <Text key={i} style={!!i && { color: mint }}>
-                {(i ? "+" : "") + part}
-              </Text>
-            ))}
+          {base}
+          {!!added && <Text style={{ color: mint }}> + {added}</Text>}
         </Text>
       )}
       <View style={s.track}>
         {!!activity?.calories && (
           <View
+            testID="day-activity"
             style={{
               position: "absolute",
               right: 0,

@@ -71,7 +71,7 @@ struct HourlyPlan: Codable {
   }
   // nil stays quiet. Each send is a request, a database write and a widget refresh.
   func toSend(_ reading: [String: Double], on day: String) -> [String: Int]? {
-    let next = ["moving", "other"].reduce(into: [:]) { $0[$1] = Int((reading[$1] ?? 0).rounded()) }
+    let next = reading.mapValues { Int($0.rounded()) }
     guard self.day == day, let sent else { return next }
     return abs(counted(next) - counted(sent)) >= 30 ? next : nil
   }

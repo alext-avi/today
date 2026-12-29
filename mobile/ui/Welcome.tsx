@@ -360,10 +360,15 @@ export function Welcome({
           {step === 1 && (
             <>
               <Text style={s.body}>Eat more on days you move more.</Text>
-              {health ? (
+              {!today ? (
+                <Text style={s.body}>
+                  Your diary hasn’t loaded yet. Wait a moment, or skip this and
+                  choose later in Settings.
+                </Text>
+              ) : health ? (
                 <ActivityChoice
-                  goal={today?.goals?.calories ?? null}
-                  activity={today?.activity ?? null}
+                  goal={today.goals?.calories ?? null}
+                  activity={today.activity ?? null}
                   reading={health.reading}
                   busy={busy}
                   skip={() => go(step + 1)}

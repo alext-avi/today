@@ -17,50 +17,55 @@ const names = {
   higher: ["Higher", "Full fuel"],
 };
 const n = (v: number) => v.toLocaleString("en-US");
+// Amounts come in steps of 10, and a small one isn't none.
+const amount = (v: number) => (v ? n(v) : "less than 10");
 // How the day's calorie goal is made up.
 export const activityText = ({ calories, goal }: Activity) =>
   calories === null
     ? "Activity isn’t included yet"
-    : `${n(goal - calories)} base + ${n(calories)} activity`;
+    : `${n(goal - calories)} base + ${amount(calories)} activity`;
 
 // The base and the activity as parts of one bar. null draws the activity as an outline.
 function DayBar({ base, added }: { base: number; added: number | null }) {
   const { s, green, mint, dim } = useTheme();
-  const parts = [
-    { color: green, text: `${n(base)} base`, size: base },
-    {
-      color: mint,
-      text: added === null ? "+ activity" : `${n(added)} activity`,
-      size: added ?? base / 4,
-    },
-  ];
-  const look = (i: number) =>
-    i && added === null
-      ? { borderWidth: 2, borderStyle: "dashed" as const, borderColor: dim }
-      : { backgroundColor: parts[i].color };
+  const part = (color: string, text: string) => (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <View
+        style={{
+          width: 12,
+          height: 12,
+          borderRadius: 6,
+          backgroundColor: color,
+        }}
+      />
+      <Text style={s.bold}>{text}</Text>
+    </View>
+  );
   return (
     <View
       accessible
-      accessibilityLabel={`${n(base)} base + ${added === null ? "" : n(added) + " "}activity`}
+      accessibilityLabel={`${n(base)} base + ${added === null ? "" : amount(added) + " "}activity`}
       style={{ gap: 10 }}
     >
       <View style={{ flexDirection: "row", gap: 4, height: 28 }}>
-        {parts.map((p, i) => (
-          <View key={i} style={[{ flex: p.size, borderRadius: 8 }, look(i)]} />
-        ))}
+        <View style={{ flex: base, borderRadius: 8, backgroundColor: green }} />
+        <View
+          testID="bar-activity"
+          style={[
+            { flex: added ?? base / 4, borderRadius: 8, borderColor: dim },
+            added === null
+              ? { borderWidth: 2, borderStyle: "dashed" }
+              : !!added && { borderWidth: 1, backgroundColor: mint },
+          ]}
+        />
       </View>
       <View style={s.row}>
-        {parts.map((p, i) => (
-          <View
-            key={i}
-            style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
-          >
-            <View
-              style={[{ width: 12, height: 12, borderRadius: 6 }, look(i)]}
-            />
-            <Text style={s.bold}>{p.text}</Text>
-          </View>
-        ))}
+        {part(green, `${n(base)} base`)}
+        {added === null ? (
+          <Text style={s.bold}>+ activity</Text>
+        ) : (
+          part(mint, `${amount(added)} activity`)
+        )}
       </View>
     </View>
   );
@@ -73,6 +78,7 @@ function More({ title, children }: { title: string; children: string }) {
     <View>
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={title}
         accessibilityState={{ expanded: open }}
         aria-expanded={open}
         onPress={() => setOpen(!open)}
@@ -88,8 +94,9 @@ function More({ title, children }: { title: string; children: string }) {
 }
 
 // Whether this iPhone reads Apple Health for it. A chat app or another phone may have
-// turned activity on. "failed" is only the last try, for example while locked.
-export type Reads = "off" | "failed" | "on";
+// turned activity on. "failed" is only the last try, for example while locked. "found"
+// means that Health has activity, whether or not the server got it.
+export type Reads = "off" | "failed" | "found" | "on";
 
 // Turns activity on, off, up or down. Used in setup and in Settings.
 export function ActivityChoice({
@@ -145,7 +152,9 @@ export function ActivityChoice({
         ? ""
         : reading === "failed"
           ? "Couldn’t read Apple Health. Today will try again."
-          : "No activity found in Apple Health yet.";
+          : reading === "found"
+            ? "Couldn’t update your activity. Today will try again."
+            : "No activity found in Apple Health yet.";
   return (
     <>
       <DayBar
@@ -166,7 +175,7 @@ export function ActivityChoice({
       )}
       {!activity && (
         <Field
-          label="Base for a day you barely move · kcal"
+          label="Base if you barely move, not maintenance · kcal"
           numeric
           value={base}
           set={setBase}
@@ -217,7 +226,9 @@ export function ActivityChoice({
         />
       ) : (
         <>
-          <Text style={s.small}>Next: allow Active Energy and Workouts.</Text>
+          <Text style={s.small}>
+            Next, iOS asks for access, if it hasn’t before.
+          </Text>
           <Button
             text="Count my activity"
             disabled={busy || !validCalories(base)}
@@ -235,7 +246,7 @@ export function ActivityChoice({
         </More>
       )}
       <More title="How it works">
-        {`${names[chosen][0]} adds ${moving * 100}% of the active calories from runs, walks, rides and other distance workouts, and ${other * 100}% of everything else.\n\nThis is a starting point. How your weight changes over a few weeks is the better guide.\n\nYour base shouldn’t be a maintenance number, which already includes normal movement.\n\nToday’s server gets two totals for the day, never your workouts.`}
+        {`${names[chosen][0]} adds ${moving * 100}% of the active calories from runs, walks, rides and other distance workouts, and ${other * 100}% of everything else.\n\nThese are starting points, so let your weight over a few weeks guide you.\n\nA maintenance number already includes normal movement, so it would count twice as a base.\n\nToday’s server gets two totals for the day, about hourly even while Today is closed: active calories from distance workouts, and from everything else. It never gets single workouts, times or routes.`}
       </More>
     </>
   );
