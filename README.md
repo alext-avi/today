@@ -212,12 +212,12 @@ Use the mobile npm scripts for numbered builds. Settings shows the label, e.g. `
 
 Run `npm ci` in the repo root and `npm ci` inside mobile. Run the following commands from mobile.
 
-| Command                           | Result                                                                                                                                                                         |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `npm run preview`                 | Starts a React Native Web demo at http://127.0.0.1:4187 with sample meals and an in-memory database.                                                                           |
-| `npx playwright install chromium` | Installs the test browser once.                                                                                                                                                |
-| `npm run test:ui`                 | Tests goals, validation, logging, editing, deletion, favorites, lost responses, offline cache and small screens. Archives screenshots, a Playwright report and failure traces. |
-| `npm run test:ios`                | Builds the iOS app and widget against the local demo, runs Maestro on a new iPhone 16 simulator and deletes only that simulator on exit.                                       |
+| Command | Result |
+| --- | --- |
+| `npm run preview` | Starts a React Native Web demo at http://127.0.0.1:4187 with sample meals and an in-memory database. |
+| `npx playwright install chromium` | Installs the test browser once. |
+| `npm run test:ui` | Tests goals, validation, logging, editing, deletion, favorites, lost responses, offline cache and small screens. Archives screenshots, a Playwright report and failure traces. |
+| `npm run test:ios` | Builds the iOS app and widget against the local demo, runs Maestro on a new iPhone 16 simulator and deletes only that simulator on exit. |
 
 Stop the preview before running either UI suite because they share the same port. When a Maestro step fails, check the screenshot and UI hierarchy saved under `mobile/artifacts/<date>/<build>/native` before rerunning. The preview always uses fake data. Web tests use the same React Native components, with substitutes for Keychain, native icons and deletion confirmation. Use the iOS build for HealthKit, widget and permission testing.
 
