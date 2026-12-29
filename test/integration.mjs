@@ -373,6 +373,24 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
       })
     ).targets.some((t) => t.key === "saturatedFat"),
   );
+  const input = (name) =>
+    listing.find((tool) => tool.name === name).inputSchema;
+  const goalSchema = input("set_goals");
+  assert.deepEqual(goalSchema.required, ["calories"]);
+  const target = goalSchema.properties.targets.items;
+  assert.deepEqual(Object.keys(target.properties).sort(), [
+    "amount",
+    "direction",
+    "key",
+    "pinned",
+  ]);
+  assert.ok(target.properties.key.enum.includes("vitaminD"));
+  assert.deepEqual(input("remove_target").required, ["key"]);
+  assert.deepEqual(
+    input("remove_target").properties.key.enum,
+    target.properties.key.enum,
+  );
+  assert.ok(!target.properties.key.enum.includes("calories"));
   const units = listing.find((t) => t.name === "set_target").inputSchema
     .properties;
   assert.ok(
