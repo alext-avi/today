@@ -79,6 +79,13 @@ struct GoalsProvider: AppIntentTimelineProvider {
 }
 struct GoalsWidget: Widget {
   var body: some WidgetConfiguration {
+    if #available(iOS 26.0, *) {
+      return configuration.pushHandler(RefreshPush.self)
+    } else {
+      return configuration
+    }
+  }
+  private var configuration: some WidgetConfiguration {
     AppIntentConfiguration(kind: "TodayGoals", intent: ChooseGoals.self, provider: GoalsProvider())
     {
       TodayView(entry: $0.today, chosen: $0.chosen)
