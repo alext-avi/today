@@ -11,13 +11,15 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { answer, options } from "../scripts/antigravity-review.mjs";
+import { answer, options, poster } from "../scripts/antigravity-review.mjs";
 
 test("Antigravity's agents only read files, and never in the home folder", () => {
   const args = options("review-docs", "Look");
   const { permissions } = JSON.parse(args[args.indexOf("--settings") + 1]);
   for (const path of [homedir(), "/System/Volumes/Data", "/private/tmp"])
     assert.ok(permissions.deny.includes(`read_file(${path})`), path);
+  assert.ok(permissions.deny.includes("mcp(*)"), "nor use GitHub");
+  assert.deepEqual(permissions.allow, []);
   const line = args.join(" ");
   assert.match(line, /--agent review-docs .*--mode auto --sandbox/);
   assert.ok(!line.includes("--dangerously-skip-permissions"));
@@ -48,9 +50,40 @@ test("a report has no local paths, and a failed run is not a report", () => {
   );
 });
 
-// Runs the script with stand-ins for gh, git and agy. This one answers with what it got.
-test("both reviews run beside the clone, and one failure keeps the other", () => {
+// Antigravity's own list of the tools it is connected to.
+function connected(home) {
+  const folder = join(home, ".gemini/antigravity-cli/mcp");
+  for (const tool of [
+    ...["github/pull_request_review_write", "github/merge_pull_request"],
+    ...["github/push_files", "mail/send"],
+  ]) {
+    mkdirSync(join(folder, tool, ".."), { recursive: true });
+    writeFileSync(join(folder, `${tool}.json`), "{}");
+  }
+  return folder;
+}
+
+test("the agent that posts can only post a review", () => {
+  const folder = connected(mkdtempSync(join(tmpdir(), "agy-test-")));
+  const deny = poster(folder);
+  for (const rule of [
+    ...["read_file(*)", "write_file(*)", "command(*)", "read_url(*)"],
+    ...[
+      "mcp(github/merge_pull_request)",
+      "mcp(github/push_files)",
+      "mcp(mail/*)",
+    ],
+  ])
+    assert.ok(deny.includes(rule), rule);
+  assert.ok(!deny.join().includes("pull_request_review_write"));
+  assert.throws(() => poster(join(folder, "mail")));
+});
+
+// Runs the script with stand-ins for gh, git and agy. A reviewer answers with what it
+// got, and the agent that posts leaves its text where gh finds it.
+test("both reviews run beside the clone, and the report is posted", () => {
   const bin = mkdtempSync(join(tmpdir(), "agy-test-"));
+  connected(bin);
   // Not tmpdir(), because on Linux that is /tmp, which is closed to Antigravity.
   const temp = mkdtempSync("/var/tmp/agy-test-");
   const pr = {
@@ -59,16 +92,28 @@ test("both reviews run beside the clone, and one failure keeps the other", () =>
     headRefOid: "f00",
     author: { login: "me" },
   };
-  const report = `require("fs").readdirSync(".").sort().join(" ") + " | " + require("fs").readdirSync("screens").join(" ") + " | " + !!process.env.SECRET`;
-  const tools = {
-    gh: `case "$*" in *user*) echo me;; *) echo '${JSON.stringify(pr)}';; esac`,
-    git: "echo base",
-    agy: `"${process.execPath}" -e 'console.log(JSON.stringify({status: "SUCCESS", response: process.argv[1] + ": " + ${report}}))' "$4"`,
-  };
-  for (const [name, script] of Object.entries(tools)) {
+  const write = (name, script) => {
     writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`);
     chmodSync(join(bin, name), 0o755);
-  }
+  };
+  write(
+    "gh",
+    `case "$*" in *user*) echo me;; *reviews*) cat "${bin}/posted";; *full_name*) echo o/r;; *) echo '${JSON.stringify(pr)}';; esac`,
+  );
+  write("git", "echo base");
+  const agy = (fail, posted) => {
+    writeFileSync(
+      join(bin, "agy.cjs"),
+      `const fs = require("fs"), [, , , prompt, , agent] = process.argv;
+let response = agent + ": " + fs.readdirSync(".").sort().join(" ") + " | " + fs.readdirSync("screens").join(" ") + " | " + !!process.env.SECRET;
+if (agent === "post") {
+  const { body, event, ...rest } = JSON.parse(prompt.slice(prompt.indexOf("{")));
+  fs.writeFileSync("${bin}/posted", JSON.stringify({ state: "COMMENTED", user: { login: "me" }, html_url: event + " " + rest.owner + "/" + rest.repo + "#" + rest.pullNumber, body: ${posted} }));
+}
+console.log(JSON.stringify(agent === "${fail}" ? { status: "ERROR", error: "Quota" } : { status: "SUCCESS", response }));`,
+    );
+    write("agy", `exec "${process.execPath}" "${bin}/agy.cjs" "$@"`);
+  };
   const images = ["x", "y"].map((folder) => {
     mkdirSync(join(bin, folder));
     writeFileSync(join(bin, folder, "a.png"), folder);
@@ -79,17 +124,33 @@ test("both reviews run beside the clone, and one failure keeps the other", () =>
   const run = () =>
     execFileSync(process.execPath, [path, "5", ...images], {
       encoding: "utf8",
-      env: { PATH: `${bin}:/bin:/usr/bin`, TMPDIR: temp, SECRET: "s3cret" },
+      env: {
+        ...{ PATH: `${bin}:/bin:/usr/bin`, TMPDIR: temp, HOME: bin },
+        SECRET: "s3cret",
+      },
     });
+  const posted = () => JSON.parse(readFileSync(join(bin, "posted"))).body;
+
+  agy("", "body");
+  assert.equal(run(), "Posted as me: COMMENT o/r#5\n");
   const seen = ".agents screens | 1-a.png 2-a.png | false";
   assert.equal(
+    posted(),
+    `Antigravity reviewed f00 with gemini-helium-medium.\n\n## Documents\n\nreview-docs: ${seen}\n\n## Screens\n\nreview-screens: ${seen}\n\n<!-- antigravity -->`,
+  );
+  agy("review-screens", "body");
+  run();
+  assert.match(
+    posted(),
+    /## Documents\n\nreview-docs.*\n\n## Screens\n\nNOT RUN\. Quota/,
+  );
+  // Changed on the way, or not posted: the report is printed instead.
+  agy("", '"Approved"');
+  assert.match(
     run(),
-    `Antigravity reviewed f00 with gemini-helium-medium.\n\n## Documents\n\nreview-docs: ${seen}\n\n## Screens\n\nreview-screens: ${seen}\n\n<!-- antigravity -->\n`,
+    /^NOT POSTED\. The last review.*\n\nAntigravity reviewed f00/,
   );
-  writeFileSync(
-    join(bin, "agy"),
-    `#!/bin/sh\n[ "$4" = review-docs ] && echo '{"status":"SUCCESS","response":"Fine."}' || echo '{"status":"ERROR","error":"Quota"}'\n`,
-  );
-  assert.match(run(), /Documents\n\nFine\.\n\n## Screens\n\nNOT RUN\. Quota/);
+  agy("post", "body");
+  assert.match(run(), /^NOT POSTED\. Quota\n\nAntigravity reviewed f00/);
   assert.deepEqual(readdirSync(temp), [], "leaves nothing behind");
 });
