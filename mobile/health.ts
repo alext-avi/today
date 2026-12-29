@@ -1,4 +1,4 @@
-// Persist only sequence numbers. Re-read failed rows from the server so newer
+// Persist only sequence numbers. Refused rows are read again from the server, so newer
 // corrections or deletions replace old values before a retry.
 type Progress = { through: number; pending: number[] };
 function restore(raw: string | null): Progress {
@@ -19,35 +19,47 @@ function restore(raw: string | null): Progress {
   return { through: 0, pending: [] };
 }
 
+// The server takes up to this many numbers at once.
+const group = 50;
+
 export async function exportChanges<T extends { seq: number }>(
   raw: string | null,
   read: (after: number) => Promise<T[]>,
+  // Only the changes that are still a meal's latest. `read` brings the newer ones.
+  readAgain: (seqs: number[]) => Promise<T[]>,
   write: (change: T) => Promise<void>,
   persist: (json: string) => Promise<void>,
 ) {
-  const { through, pending } = restore(raw);
-  const retry = new Set(pending);
-  let after = pending.reduce((min, n) => Math.min(min, n - 1), through);
+  let { through, pending: waiting } = restore(raw);
   const failed: number[] = [];
-  for (;;) {
-    const page = await read(after);
-    for (const item of page) {
-      if (!Number.isSafeInteger(item.seq) || item.seq <= after)
-        throw Error("Invalid change order");
-      after = item.seq;
-      if (after <= through && !retry.has(after)) continue;
-      try {
-        await write(item);
-      } catch {
-        failed.push(after);
-      }
+  const attempt = async (item: T) => {
+    try {
+      await write(item);
+    } catch {
+      failed.push(item.seq);
     }
-    // Keep outstanding retries on unread pages if we stop between requests.
-    const checkpoint: Progress = {
-      through: Math.max(through, after),
-      pending: [...failed, ...pending.filter((n) => n > after)],
-    };
-    await persist(JSON.stringify(checkpoint));
-    if (page.length < 100) return checkpoint.pending.length;
+  };
+  const save = () =>
+    persist(JSON.stringify({ through, pending: [...waiting, ...failed] }));
+  for (;;) {
+    const page = await read(through);
+    for (const item of page) {
+      if (!Number.isSafeInteger(item.seq) || item.seq <= through)
+        throw Error("Invalid change order");
+      through = item.seq;
+      await attempt(item);
+    }
+    await save();
+    if (page.length < 100) break;
   }
+  // Stop at the first group with a refusal, so that a refresh costs the same however many
+  // are waiting. Refused ones go to the back, so every meal gets its turn.
+  const before = failed.length;
+  while (waiting.length && failed.length === before) {
+    const asked = waiting.slice(0, group);
+    for (const item of await readAgain(asked)) await attempt(item);
+    waiting = waiting.slice(group);
+    await save();
+  }
+  return waiting.length + failed.length;
 }

@@ -148,6 +148,7 @@ export function begin(request: Request) {
           "widget",
           "chat",
           "changes",
+          "pending_changes",
           "push",
           "session",
           "account",
