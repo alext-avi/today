@@ -22,13 +22,14 @@ export const options = (agent, prompt) => [
 ];
 
 // The answer, without this computer's paths, because it becomes a public comment.
-export function answer(output, code, folder) {
+export function answer(output, code, temp) {
   let result = {};
   try {
     result = JSON.parse(output);
   } catch {}
   const clean = (text) =>
-    [folder, folder.replace(/^\/private/, "")]
+    [temp, temp.replace(/^\/private/, "")]
+      .flatMap((path) => [`${path}/today`, path])
       .reduce(
         (text, path) =>
           text
@@ -47,6 +48,8 @@ export function answer(output, code, folder) {
 }
 
 async function review(number, temp, stop) {
+  if (closed.some((path) => temp.startsWith(`${path}/`)))
+    throw new Error("Set TMPDIR to a folder that Antigravity may read.");
   const { pr, issues, base, folder } = checkout(number, temp);
   // Antigravity starts in the folder above the clone, with this checkout's agents. The
   // change can't bring its own agents, hooks or settings.
@@ -79,15 +82,16 @@ ${issues.map((issue) => `# Ticket ${issue.number}: ${issue.title}\n\n${issue.bod
     const code = await new Promise((done, fail) =>
       child.on("error", fail).on("close", done),
     );
-    return answer(output, code, folder);
+    return answer(output, code, temp);
   };
   const parts = [`## Documents\n\n${await ask("review-docs", request)}`];
   if (images.length) {
     const prompt = `${request}\nThe screenshots:\n${images.join("\n")}`;
     // The first report has used quota already, so it's kept if this one fails.
-    const screens = await ask("review-screens", prompt).catch(
-      (error) => `NOT RUN. ${error.message}`,
-    );
+    const screens = await ask("review-screens", prompt).catch((error) => {
+      if (stop.signal.aborted) throw error;
+      return `NOT RUN. ${error.message}`;
+    });
     parts.push(`## Screens\n\n${screens}`);
   }
   return `Antigravity reviewed ${pr.headRefOid} with ${model}.\n\n${parts.join("\n\n")}\n\n<!-- antigravity -->`;

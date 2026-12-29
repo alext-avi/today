@@ -31,19 +31,19 @@ test("Antigravity's agents only read files, and never in the home folder", () =>
 });
 
 test("a report has no local paths, and a failed run is not a report", () => {
-  const folder = "/private/t/today";
+  const temp = "/private/t";
+  const folder = `${temp}/today`;
   const json = (value) => JSON.stringify({ status: "SUCCESS", ...value });
-  const response = `[a](file://${folder}/a.ts), ${folder}/b.ts, /t/today/c.ts, ${folder} and ${homedir()}/d\n`;
+  const response = `[a](file://${folder}/a.ts), ${folder}/b.ts, /t/today/c.ts, ${folder}, ${temp}/screens/1-x.png and ${homedir()}/d\n`;
   assert.equal(
-    answer(json({ response }), 0, folder),
-    "[a](a.ts), b.ts, c.ts, . and ~/d",
+    answer(json({ response }), 0, temp),
+    "[a](a.ts), b.ts, c.ts, ., screens/1-x.png and ~/d",
   );
   for (const bad of ["", "oops", json({}), json({ response: " " })])
-    assert.throws(() => answer(bad, 0, folder), /no answer/);
-  assert.throws(() => answer(json({ response }), 1, folder), /no answer/);
+    assert.throws(() => answer(bad, 0, temp), /no answer/);
+  assert.throws(() => answer(json({ response }), 1, temp), /no answer/);
   assert.throws(
-    () =>
-      answer(json({ status: "ERROR", response, error: "Quota" }), 0, folder),
+    () => answer(json({ status: "ERROR", response, error: "Quota" }), 0, temp),
     /Quota/,
   );
 });
