@@ -394,13 +394,39 @@ const routes = {
               ? widgetInput.safeParse(await readJson(request, 1024)).data
               : null;
           const totals = await store.totals();
-          if (device && who.parent)
-            await registerWidget(
-              env,
-              { userId: who.userId, session: who.parent },
-              device,
-              totals,
-            ).catch(() => console.warn("widget registration failed"));
+          if (who.kind === "widget" && request.method === "POST") {
+            const registration =
+              device && who.parent
+                ? await registerWidget(
+                    env,
+                    { userId: who.userId, session: who.parent },
+                    device,
+                    totals,
+                  ).catch(() => "registration_failed")
+                : "registration_invalid";
+            const status =
+              registration === "registration_failed"
+                ? 503
+                : registration === "registration_invalid"
+                  ? 400
+                  : 200;
+            // The totals response still succeeds even when registration fails.
+            if (status === 200) trace.operation = registration;
+            else
+              ctx.waitUntil(
+                diagnostics(env.DB)
+                  .record(
+                    crypto.randomUUID(),
+                    "widget",
+                    registration,
+                    status,
+                    Date.now() - trace.started,
+                    who.userId,
+                  )
+                  .catch(() => console.warn("diagnostic write failed")),
+              );
+            console.info("Widget delivery", registration, status);
+          }
           return json(nativeSummary(totals));
         }
         if (who.kind === "targets") {

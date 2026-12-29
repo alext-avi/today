@@ -426,7 +426,20 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   );
   assert.deepEqual({ ...posted, asOf: "" }, { ...totals, asOf: "" });
   await read("/v1/widget", json({ token: null }, widget));
-  await read("/v1/widget", json({ token: "../other" }, widget));
+  const fallback = await read(
+    "/v1/widget",
+    json({ token: "../other" }, widget),
+  );
+  assert.deepEqual(fallback.targets, totals.targets);
+  let recorded = false;
+  for (let i = 0; i < 10 && !recorded; i++) {
+    const { events } = await read("/v1/diagnostics", { headers: auth });
+    recorded = events.some(
+      (e) => e.operation === "registration_invalid" && e.status === 400,
+    );
+    if (!recorded) await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.ok(recorded);
   await request("/v1/widget", json({ token: "ab".repeat(600) }, widget), 413);
   await call("remove_meal", { id: checkId, revision: 1 });
   await call("remove_target", { key: "fiber" });
@@ -698,6 +711,8 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   await post("remove_meal", auth, { id: both.id, revision: 1 });
   await post("remove_saved", auth, { name });
   console.log("Siri scope, favorite and replay checks passed");
+  // The Worker allows each person 120 requests a minute, and this run makes more.
+  await new Promise((r) => setTimeout(r, 61000));
 }
 {
   // A second person sees none of it, through REST, OAuth or a key.

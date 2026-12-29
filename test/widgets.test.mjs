@@ -833,3 +833,34 @@ test("a slow write about an old push doesn't erase a newer one of the same total
   }
   assert.equal(t.sent.length, 2);
 });
+
+test("diagnostics separate APNs acceptance, rejection and transport failure without payloads", async () => {
+  const { env, t, diary } = await setup();
+  for (const response of [200, 403, null]) {
+    t.now += 120000;
+    await diary().apply("log_meal", meal(crypto.randomUUID()));
+    await widgetsChanged(env, "person-one", undefined, {
+      now: () => t.now,
+      wait: async (ms) => {
+        t.now += ms;
+      },
+      deliver: async () => {
+        if (response === null) throw Error("private transport detail");
+        return response;
+      },
+    });
+  }
+  const records = env.DB.prepare(
+    "SELECT operation, status FROM events WHERE source='widget' ORDER BY seq",
+  )
+    .bind()
+    .all().results;
+  assert.deepEqual(
+    records.map((e) => [e.operation, e.status]),
+    [
+      ["apns", 200],
+      ["apns", 403],
+      ["transport", 503],
+    ],
+  );
+});
