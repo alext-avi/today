@@ -29,11 +29,15 @@ const settled = (text = "") => {
     (found !== undefined && +found === +done[0] + +(done[1] ?? 0))
   );
 };
-// The text under a heading, without the template's comments.
+// The text under a heading, without comments, which nobody sees.
 const section = (body, heading) =>
-  (body.split(/^## /m).find((part) => part.startsWith(heading)) ?? "")
+  (
+    body
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .split(/^## /m)
+      .find((part) => part.startsWith(heading)) ?? ""
+  )
     .slice(heading.length)
-    .replace(/<!--[\s\S]*?-->/g, "")
     .trim();
 const short = (sha) => sha.slice(0, 9);
 // Agents use the owner's account, so only that account settles anything.
@@ -136,7 +140,7 @@ export function problems(pr) {
         );
       if (item.body && !ours && !summary && !liked(item))
         found.push(
-          `A ${kind} from ${name(item)} has no thumbs up yet (${item.id}): ${item.body
+          `A ${kind} from ${name(item)} has no thumbs up since its last edit (${item.id}): ${item.body
             .replace(/<[^>]*>/g, "")
             .replace(/\s+/g, " ")
             .trim()

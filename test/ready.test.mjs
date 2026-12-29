@@ -336,6 +336,11 @@ test("hidden text, look-alike statuses and later edits don't count", () => {
     },
     /review covers 0b41a6e4a/,
   );
+  const hidden = pr().body.replace(
+    /## Review[\s\S]*(?=## Not tested)/,
+    "<!--\n$&-->\n",
+  );
+  assert.ok(problems(pr({ body: hidden })).length);
   only(
     {
       checks: list([
@@ -359,7 +364,7 @@ test("hidden text, look-alike statuses and later edits don't count", () => {
     ],
   };
   const comments = list([...pr().comments.nodes, comment]);
-  only({ comments }, /no thumbs up yet/);
+  only({ comments }, /no thumbs up since/);
   comment.reactionGroups[0].createdAt = "2026-01-03T00:00:00Z";
   assert.deepEqual(problems(pr({ comments })), []);
 });
