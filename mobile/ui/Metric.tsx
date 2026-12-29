@@ -47,8 +47,7 @@ export function Metric({
   const color = nutrient ? mint : amber,
     unit = nutrient ? catalog[nutrient][1] : "kcal",
     pace = nutrient ? round(goal * marker) : Math.round(goal * marker),
-    state = status(direction, value, goal, pace, unknown),
-    text = (v: number) => (nutrient ? shown(v, unit) : String(v));
+    state = status(direction, value, goal, pace, unknown);
   return (
     <View style={{ gap: 9 }}>
       <View style={s.group}>
@@ -56,8 +55,7 @@ export function Metric({
           {nutrient ? catalog[nutrient][0] : "Calories"} · {direction}
         </Text>
         <Text style={[s.small, { color: "#ffffffde" }]}>
-          {nutrient ? shownTotal(value, unit, unknown) : value} / {text(goal)}{" "}
-          {unit}
+          {shownTotal(value, unit, unknown)} / {shown(goal, unit)} {unit}
         </Text>
       </View>
       <View style={s.track}>
@@ -84,7 +82,7 @@ export function Metric({
       </View>
       <Text style={[s.small, { color: "#ffffffde" }]}>
         {nutrient ? "At this intake" : "By now"} ·{" "}
-        {text(nutrient ? goal * marker : pace)} {unit} ·{" "}
+        {shown(nutrient ? goal * marker : pace, unit)} {unit} ·{" "}
         {state === "met" ? "✓ Met" : state}
         {!!unknown &&
           " · " +
