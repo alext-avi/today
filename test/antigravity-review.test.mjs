@@ -51,7 +51,8 @@ test("a report has no local paths, and a failed run is not a report", () => {
 // Runs the script with stand-ins for gh, git and agy. This one answers with what it got.
 test("both reviews run beside the clone, and one failure keeps the other", () => {
   const bin = mkdtempSync(join(tmpdir(), "agy-test-"));
-  const temp = mkdtempSync(join(tmpdir(), "agy-test-"));
+  // Not tmpdir(), because on Linux that is /tmp, which is closed to Antigravity.
+  const temp = mkdtempSync("/var/tmp/agy-test-");
   const pr = {
     title: "T",
     body: "B",
