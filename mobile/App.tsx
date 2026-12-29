@@ -171,7 +171,7 @@ function Dashboard() {
     // Shows active energy on this phone. Counting it is a separate choice.
     [activity, setActivity] = useState(false),
     [write, setWrite] = useState(false),
-    [active, setActive] = useState<Reading | null>(null);
+    [active, setActive] = useState<Reading | null>();
   // Health refused the last read, for example because the phone was locked.
   const [unread, setUnread] = useState(false);
   const [slotId, setSlotId] = useState<string | null>(null);
@@ -322,7 +322,7 @@ function Dashboard() {
     setWrite(false);
     setActivity(false);
     counting.current = null;
-    setActive(null);
+    setActive(undefined);
     setMessages([]);
     setPhoto(undefined);
     setMessage("");
@@ -389,6 +389,8 @@ function Dashboard() {
         failure("widget", "snapshot");
         setNotice("Widget cache unavailable. Check App Groups signing.");
       });
+    // Before reading Health and sending, which iOS may interrupt.
+    await store();
     if (native && (read || (counting.current && d.activity))) {
       const early = day(d.zone);
       let reading: Reading | null | undefined;
@@ -422,13 +424,12 @@ function Dashboard() {
           });
           setData(d);
           counting.current!.at = Date.now();
+          await store();
         } catch (e) {
           // The next refresh sends it.
           if (e instanceof SignedOut) throw e;
         }
     }
-    // Once, with activity in it, because every change reloads the widgets.
-    await store();
     try {
       await scheduleSlots(d, k);
     } catch {
@@ -479,7 +480,9 @@ function Dashboard() {
         setKey(k);
         setActivity(r === "1");
         setWrite(w === "1");
-        counting.current = counted && { ...JSON.parse(counted), at: 0 };
+        try {
+          counting.current = counted && { ...JSON.parse(counted), at: 0 };
+        } catch {} // Without a readable choice, this phone sends nothing.
         setData(cachedToday(c));
       }
       setReady(true);
@@ -641,7 +644,9 @@ function Dashboard() {
       ? "failed"
       : active
         ? "found"
-        : "on";
+        : active === null
+          ? "none"
+          : "waiting";
   function countActivity(
     level: Level | "off",
     calories?: number,
@@ -659,7 +664,14 @@ function Dashboard() {
           await authorize(false, true);
           await count("", "", 0);
         }
-        await refresh(key, "set_activity", { level, calories });
+        try {
+          await refresh(key, "set_activity", { level, calories });
+        } catch (e) {
+          if (!(e instanceof ResponseError) || e.status !== 409) throw e;
+          // Turned off elsewhere meanwhile. Setup then offers to turn it on.
+          await refresh(key);
+          if (!setup) throw e;
+        }
         // Settings stays open. Its goal field must not bring back the old goal.
         if (calories) setCal(String(calories));
       },
