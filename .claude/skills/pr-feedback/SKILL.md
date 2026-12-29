@@ -19,7 +19,7 @@ description: Use when an open Today pull request has review comments, CodeRabbit
 
 ## Codex
 
-`node scripts/codex-review.mjs <number> [base branch]` has Codex read the latest commit. Run it in the background, once everything else is fixed, because every new commit needs a new run. Its findings are on the pull request, marked `<!-- codex -->`: work them like any others. When it prints NOT RUN, say so on the board, with the reason. The pull request isn't ready until Codex has read it, because a merge deploys and Codex is the one who checks the cost.
+`node scripts/codex-review.mjs <number> [base branch]` has Codex read the latest commit. Run it in the background, once everything else is fixed, because every new commit needs a new run. Post the report word for word with `gh pr comment`, then work its findings like any others. When it prints NOT RUN, say so on the board, with the reason. The pull request isn't ready until Codex has read it, because a merge deploys and Codex is the one who checks the cost.
 
 ## CodeRabbit
 

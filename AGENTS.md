@@ -95,12 +95,12 @@ Break one of these and the change is wrong even if tests pass.
 ## How work moves
 
 1. The owner picks a ticket. Claude Code builds it (`.claude/skills/ticket`), and the agents in `.claude/agents` review it, one subject each.
-2. Codex reviews the code and the cost of running it, and comments on the pull request. `node scripts/codex-review.mjs <number>` starts it.
+2. Codex reviews the code and the cost of running it. `node scripts/codex-review.mjs <number>` starts it and prints the report for the pull request.
 3. Claude Code fixes or answers every note (`.claude/skills/pr-feedback`), and Codex reads the new commit.
 4. The pull request is **ready** when `node scripts/pr-ready.mjs <number>` prints READY for its latest commit. The work ends there.
 5. The owner's separate merge thread merges. Merging to `main` deploys to production, so right before it, run the script again from an up-to-date checkout of `main`: a new comment makes an earlier answer out of date, and a branch could carry a changed script. Merge only on READY, with the command it prints, in the merge order given in the description.
 
-Everyone here shares one GitHub account. Claude Code ends its comments with `<!-- agent -->`. Codex ends its with `<!-- codex -->`, and its summary starts "Codex reviewed <full commit> with <model>" and has a line "Cost: fits" or "Cost: over", with the reason. Claude Code never writes a comment with Codex's marker. The repository is public, so comments hold no secrets, live URLs, account ids, diary data or real usage figures.
+Everyone here shares one GitHub account. Claude Code ends its comments with `<!-- agent -->`. Codex ends its with `<!-- codex -->`, and its summary starts "Codex reviewed <full commit> with <model>" and has a line "Cost: fits", "Cost: too much" or "Cost: unclear", with the reason above it. Codex's command line can't reach GitHub, so Claude Code posts its report word for word with `gh pr comment`, and never writes anything of its own under that marker. The repository is public, so comments hold no secrets, live URLs, account ids, diary data or real usage figures.
 
 Pull requests from Dependabot or anyone else are outside these steps, and the owner decides on them. Lessons that should last go in these files, not in an agent's memory. Keep them short.
 
