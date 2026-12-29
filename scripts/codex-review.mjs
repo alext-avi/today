@@ -57,10 +57,7 @@ ${issues.map((issue) => `# Ticket ${issue.number}: ${issue.title}\n\n${issue.bod
 // secrets or a way to push.
 export function checkout(number, temp) {
   const run = (command, ...args) =>
-    execFileSync(command, args, {
-      encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
-    }).trim();
+    execFileSync(command, args, { encoding: "utf8" }).trim();
   const fields = "title,body,baseRefName,headRefOid,isCrossRepository,author";
   const pr = JSON.parse(run("gh", "pr", "view", number, "--json", fields));
   const me = run("gh", "api", "user", "--jq", ".login");
@@ -83,15 +80,14 @@ export function checkout(number, temp) {
   run("git", "clone", "-q", "--shared", "--no-checkout", ".", folder);
   run("git", "-C", folder, "checkout", "-q", "--detach", pr.headRefOid);
   run("git", "-C", folder, "remote", "remove", "origin");
-  const diff = () => run("git", "-C", folder, "diff", `${base}...HEAD`);
-  return { pr, issues, base, folder, diff };
+  return { pr, issues, base, folder };
 }
 
 // Starts a reviewer without the secrets in this process's environment.
-export function start(command, args, stdio, stop) {
+export function start(command, args, where, stop) {
   const { HOME, PATH, TMPDIR, USER } = process.env;
   return spawn(command, args, {
-    stdio,
+    ...where,
     env: { HOME, PATH, TMPDIR, USER },
     signal: AbortSignal.any([stop.signal, AbortSignal.timeout(45 * 60 * 1000)]),
   });
@@ -101,7 +97,7 @@ async function review(number, temp, stop) {
   const { pr, issues, base, folder } = checkout(number, temp);
   const report = join(temp, "report.md");
   const stdio = ["pipe", "ignore", "inherit"];
-  const child = start("codex", options(folder, report), stdio, stop);
+  const child = start("codex", options(folder, report), { stdio }, stop);
   // Codex can stop before it reads this. Its exit status tells.
   child.stdin.on("error", () => {});
   child.stdin.end(brief(pr, issues, base));
