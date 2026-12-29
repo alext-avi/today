@@ -66,9 +66,11 @@ struct HourlyPlan: Codable {
   var zone: String
   // What part of each total counts at the chosen level.
   var share: [String: Double]
-  // The last totals sent, and their day.
+  // The day of the last send, noted before it. The server may keep totals even if its
+  // answer gets lost, so `sent` and its time are only set once it answers.
   var day: String?
   var sent: [String: Int]?
+  var at: Date?
 
   func today(_ now: Date = Date()) -> String {
     var calendar = Calendar(identifier: .gregorian)
@@ -78,12 +80,16 @@ struct HourlyPlan: Codable {
   }
   // The totals to send, or .some(nil) to withdraw them because Health no longer shows any,
   // for example after the only workout is deleted. .none stays quiet, because each send is
-  // a request, a database write and a widget refresh.
-  func toSend(_ reading: [String: Double]?, on day: String) -> [String: Int]?? {
-    guard let reading else { return self.day == day && sent != nil ? .some(nil) : .none }
+  // a request, a database write and a widget refresh. Within ten minutes of the last one,
+  // the app waits for 100 kcal, and so does this.
+  func toSend(_ reading: [String: Double]?, on day: String, now: Date = Date())
+    -> [String: Int]??
+  {
+    guard let reading else { return self.day == day ? .some(nil) : .none }
     let next = reading.mapValues { Int($0.rounded()) }
     guard self.day == day, let sent else { return next }
-    return abs(counted(next) - counted(sent)) >= 30 ? next : .none
+    let recent = at.map { now.timeIntervalSince($0) < 600 } ?? false
+    return abs(counted(next) - counted(sent)) >= (recent ? 100 : 30) ? next : .none
   }
   private func counted(_ totals: [String: Int]) -> Double {
     totals.reduce(0) { $0 + Double($1.value) * (share[$1.key] ?? 0) }

@@ -430,6 +430,7 @@ function Dashboard() {
         try {
           // Noted first. The server may store it even if its answer gets lost.
           await count(last!.id, d.day, last!.at);
+          hourly(d.day, null);
           d = await api(k, "activity", {
             id: last!.id,
             day: d.day,
@@ -438,7 +439,8 @@ function Dashboard() {
           });
           setData(d);
           counting.current!.at = Date.now();
-          hourly(counting.current!.day, send);
+          // After a withdrawal, nothing of this phone's is left to take back.
+          hourly(send ? d.day : "", send);
           await store();
         } catch (e) {
           if (e instanceof SignedOut) throw e;

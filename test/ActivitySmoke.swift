@@ -78,10 +78,24 @@ import Foundation
     precondition(plan.toSend(read, on: "2026-05-04") == nil, "25 kcal that count stay quiet")
     precondition(plan.toSend(nil, on: "2026-05-04") == .some(nil), "a deleted workout is withdrawn")
     precondition(plan.toSend(nil, on: "2026-05-05") == .none, "yesterday's stays")
+    plan.sent = nil
+    precondition(
+      plan.toSend(nil, on: "2026-05-04") == .some(nil), "a send without an answer is withdrawn too")
+    precondition(plan.toSend(read, on: "2026-05-04") == both, "and sent again")
+    plan.sent = ["moving": 600, "other": 150]
     plan.share = ["moving": 1, "other": 0.6]
     precondition(plan.toSend(read, on: "2026-05-04") == both, "30 that count are sent")
     (plan.share, plan.sent) = (["moving": 0.9, "other": 0.5], ["moving": 560, "other": 200])
     precondition(plan.toSend(read, on: "2026-05-04") == both, "36 from a workout are sent")
+    plan.at = midnight
+    let soon = midnight + 9 * 60
+    precondition(
+      plan.toSend(read, on: "2026-05-04", now: soon) == nil, "36 wait ten minutes after a send")
+    precondition(
+      plan.toSend(["moving": 672, "other": 200], on: "2026-05-04", now: soon) != nil,
+      "100 don't wait")
+    precondition(
+      plan.toSend(read, on: "2026-05-04", now: midnight + 600) == both, "sent after ten minutes")
     precondition(
       plan.toSend(["moving": 0, "other": 10], on: "2026-05-05") == ["moving": 0, "other": 10],
       "a new day starts over")

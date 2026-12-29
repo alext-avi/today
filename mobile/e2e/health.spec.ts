@@ -494,7 +494,9 @@ test("a reply for a newer choice made elsewhere doesn't start hourly updates", a
 }) => {
   await phone(page, { moving: 600, other: 200 });
   // Off and on again from chat just before the server answers.
+  let before: unknown;
   await page.route("**/v1/activity", async (route) => {
+    before = await page.evaluate("hourly");
     const reply = await route.fetch();
     const body = await reply.json();
     body.activity.id = crypto.randomUUID();
@@ -503,6 +505,8 @@ test("a reply for a newer choice made elsewhere doesn't start hourly updates", a
   await turnOn(page);
   await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
   await page.waitForFunction("hourly === null");
+  // They had started, and already knew about a total whose answer could get lost.
+  expect(before).toMatchObject({ day: (await today(page)).day, sent: null });
 });
 
 test("signing out ends hourly updates", async ({ page }) => {
