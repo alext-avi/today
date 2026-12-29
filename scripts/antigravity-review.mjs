@@ -162,8 +162,13 @@ async function publish(number, temp, stop) {
   const gh = (...args) =>
     execFileSync("gh", ["api", ...args], { encoding: "utf8" }).trim();
   const pr = JSON.parse(gh(`repos/{owner}/{repo}/pulls/${number}`));
-  if (pr.user.login !== gh("user", "--jq", ".login"))
-    throw new Error("Someone else opened it, so the owner decides.");
+  if (
+    pr.user.login !== gh("user", "--jq", ".login") ||
+    pr.head.repo?.full_name !== pr.base.repo.full_name
+  )
+    throw new Error(
+      "It comes from someone else or a fork, so the owner decides.",
+    );
   const [owner, repo] = pr.base.repo.full_name.split("/");
   const reviews = () =>
     gh(

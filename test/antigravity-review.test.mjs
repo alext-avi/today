@@ -133,11 +133,14 @@ test("it posts exactly the approved review, once, whatever the agent asks for", 
   const report =
     'Antigravity reviewed f00 with g.\n\nIt\'s "fine" – $HOME.\n\n<!-- antigravity -->';
   writeFileSync(file("report.md"), `${report}\n`);
-  const pr = { user: { login: "me" }, base: { repo: { full_name: "o/r" } } };
-  write(
-    "gh",
-    `case "$*" in *reviews*) cat "${bin}/reviews";; *user*) echo me;; *) echo '${JSON.stringify(pr)}';; esac`,
-  );
+  const repo = { repo: { full_name: "o/r" } };
+  const pr = { user: { login: "me" }, base: repo, head: repo };
+  const answer = (pr) =>
+    write(
+      "gh",
+      `case "$*" in *reviews*) cat "${bin}/reviews";; *user*) echo me;; *) echo '${JSON.stringify(pr)}';; esac`,
+    );
+  answer(pr);
   const review = { id: 1, state: "COMMENTED", body: "Old", user: pr.user };
   // Like Antigravity, runs the hook before each call, in its folder.
   const post = (then) => {
@@ -197,6 +200,8 @@ console.log(JSON.stringify({ status: "SUCCESS", response }));`);
   review.state = "APPROVED";
   assert.match(post("add();").out, /^CHECK THE PULL REQUEST\./);
   assert.equal(readFileSync(file("calls"), "utf8"), "");
+  answer({ ...pr, head: { repo: { full_name: "fork/r" } } });
+  assert.match(post("add();").out, /owner decides/);
   writeFileSync(file("report.md"), "Codex reviewed f00");
   assert.match(run("--post", file("report.md")).out, /isn't a finished report/);
 });
