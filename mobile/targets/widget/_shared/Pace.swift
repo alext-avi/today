@@ -117,10 +117,6 @@ struct HeaderPace {
   init(_ t: DailyTarget, label: String, fraction: Double) {
     let least = t.direction == "min"
     let over = !least && t.total > t.amount
-    if least && t.total >= t.amount {
-      self.init(label: label, gap: "goal met")
-      return
-    }
     let diff = over ? t.total - t.amount : t.gap(fraction)
     let size = abs(diff)
     // Over the limit, match the row. With unknown amounts, "up to" rounds up, the rest down.
@@ -132,6 +128,10 @@ struct HeaderPace {
     let rest = " under, \(t.unknown) unknown"
     let mayRise = !least && diff < 0 && t.unknown > 0
     guard amount > 0 else {
+      if !least && diff > 0 && !over && t.unknown > 0 {
+        self.init(label: label, gap: "over pace, \(t.unknown) unknown")
+        return
+      }
       self.init(
         label: label,
         gap: over
@@ -227,19 +227,15 @@ struct Summary: Codable {
   func marker(_ t: DailyTarget, _ date: Date) -> Double {
     t.key == "calories" ? elapsed(date) : proteinFraction
   }
-  // Pace for the widget header. Without a choice it follows protein if pinned, otherwise
-  // calories. A chosen metric whose goal is gone keeps its name instead of being swapped.
+  // Missing and unpinned choices both fall back to calories. The push
+  // digest deliberately excludes unpinned goals, including their removal.
   func pace(_ chosen: String?, _ date: Date) -> HeaderPace? {
     guard day.isEmpty || valid(date), goals != nil else { return nil }
-    let list = metrics
-    let key =
-      chosen.flatMap { NutrientKey(rawValue: $0)?.rawValue }
-      ?? (list.contains { $0.key == "protein" && $0.pinned } ? "protein" : "calories")
-    guard let label = HeaderPace.label(key) else { return nil }
-    guard let t = list.first(where: { $0.key == key }) else {
-      return chosen == nil ? nil : HeaderPace(label: label, gap: "no goal")
-    }
-    guard t.pinned else { return HeaderPace(label: label, gap: "not pinned") }
+    let list = metrics.filter { $0.pinned }
+    let selected = chosen.flatMap { NutrientKey(rawValue: $0) }
+    let key = selected ?? .protein
+    guard let t = list.first(where: { $0.nutrient == key }) ?? list.first(where: { $0.nutrient == .calories }),
+      let label = HeaderPace.label(t.key) else { return nil }
     return HeaderPace(t, label: label, fraction: marker(t, date))
   }
   // When these totals were fetched, if that was long enough ago to matter. Widgets

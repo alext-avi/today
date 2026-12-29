@@ -29,15 +29,19 @@ struct PaceMetric: AppEntity {
   static var defaultQuery = PaceMetrics()
   static let automatic = PaceMetric(id: "automatic")
   let id: String
-  var key: String? { NutrientKey(rawValue: id)?.rawValue }
+  var key: String? { WidgetChoices.current.key(id)?.rawValue }
   var displayRepresentation: DisplayRepresentation {
-    DisplayRepresentation(title: "\(NutrientKey(rawValue: id)?.label ?? "Automatic")")
+    DisplayRepresentation(title: "\(WidgetChoices.current.key(id)?.label ?? "Automatic")")
   }
 }
 struct PaceMetrics: EntityQuery {
-  func entities(for ids: [String]) async throws -> [PaceMetric] { ids.map(PaceMetric.init) }
+  func entities(for ids: [String]) async throws -> [PaceMetric] {
+    let choices = WidgetChoices.current
+    return ids.filter { $0 == "automatic" || choices.key($0) != nil }.map(PaceMetric.init)
+  }
   func suggestedEntities() async throws -> [PaceMetric] {
-    [.automatic, PaceMetric(id: "calories")]
+    let calories = WidgetChoices.current.ids["calories"].map { [PaceMetric(id: $0)] } ?? []
+    return [.automatic] + calories
       + (try await PinnedGoals().suggestedEntities()).map { PaceMetric(id: $0.id) }
   }
 }
