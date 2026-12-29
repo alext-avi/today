@@ -32,9 +32,9 @@ private func report(_ key: NutrientKey) async -> String {
   let progress =
     s.goals == nil
     ? ""
-    : " Pace is \(quantity(pace*t.amount)) \(t.unit). \(t.detail(pace).replacingOccurrences(of:"✓ ",with:""))."
+    : " Pace is \(quantity(pace*t.amount, t.unit)) \(t.unit). \(t.detail(pace).replacingOccurrences(of:"✓ ",with:""))."
   return prefix
-    + "\(t.label). \(missing)\(quantity(t.total)) \(t.unit) logged. Daily \(goal) \(quantity(t.amount)) \(t.unit)."
+    + "\(t.label). \(missing)\(quantity(t.total, t.unit)) \(t.unit) logged. Daily \(goal) \(quantity(t.amount, t.unit)) \(t.unit)."
     + progress
 }
 
@@ -143,7 +143,7 @@ struct CheckTargetIntent: AppIntent {
         return .result(dialog: "Enter a positive amount. Calories must be whole numbers.")
       }
       let question =
-        "Set your daily \(nutrient.label.lowercased()) \(kind == .min ? "minimum":"maximum") to \(quantity(amount)) \(nutrient.unit)?"
+        "Set your daily \(nutrient.label.lowercased()) \(kind == .min ? "minimum":"maximum") to \(quantity(amount, nutrient.unit)) \(nutrient.unit)?"
       let owner = targetsCredential()
       try await requestConfirmation(result: .result(dialog: "\(question)"))
       let reply = await changeGoal(nutrient, owner: owner, amount: amount, direction: kind.rawValue)

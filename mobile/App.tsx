@@ -6,7 +6,13 @@ import {
   type Draft,
   type Amounts,
 } from "./ui/Targets";
-import { catalog, keys, type Direction, type Nutrient } from "./nutrients";
+import {
+  catalog,
+  keys,
+  shown,
+  type Direction,
+  type Nutrient,
+} from "./nutrients";
 import { MealSlots, SlotPicker, SlotReminders } from "./ui/MealSlots";
 import { ResponseError } from "./outcomes";
 import { Diagnostics } from "./ui/Diagnostics";
@@ -800,9 +806,9 @@ function Dashboard() {
             <Button text="Set daily goals" press={settings} />
             {current.targets?.map((t) => (
               <Text key={t.key} style={s.body}>
-                {catalog[t.key][0]} · {t.total}
-                {t.unknown ? "+" : ""} / {t.amount} {catalog[t.key][1]} ·{" "}
-                {t.direction}
+                {catalog[t.key][0]} · {shown(t.total, catalog[t.key][1])}
+                {t.unknown ? "+" : ""} / {shown(t.amount, catalog[t.key][1])}{" "}
+                {catalog[t.key][1]} · {t.direction}
                 {!!t.unknown && " · " + t.unknown + " unknown"}
               </Text>
             ))}

@@ -55,8 +55,17 @@ extension NutrientKey: AppEnum {
   ]
 }
 #endif
-func quantity(_ value: Double) -> String {
-  value.formatted(.number.precision(.fractionLength(0...3)))
+// An amount as people read it. Grams are whole. Small mg and µg keep one decimal,
+// because 1.4 mg of iron isn't 1. `shown` in nutrients.ts matches it.
+func quantity(_ value: Double, _ unit: String) -> String {
+  let places: Double = unit != "g" && value < 10 ? 10 : 1
+  let v = (value * places).rounded() / places
+  return value > 0 && v == 0 ? places == 1 ? "<1" : "<0.1" : v.formatted()
+}
+// What's left or over, so that it adds up with the two amounts shown beside it.
+func quantityGap(_ goal: Double, _ value: Double, _ unit: String) -> String {
+  let whole = unit == "g" ? goal.rounded() - value.rounded() : 0
+  return quantity(abs(whole == 0 ? goal - value : whole), unit)
 }
 struct DailyTarget: Codable {
   let key: String
@@ -68,7 +77,7 @@ struct DailyTarget: Codable {
   var label: String { nutrient?.label ?? key }
   var unit: String { nutrient?.unit ?? "" }
   var intake: String {
-    quantity(total) + (unknown > 0 ? "+" : "") + " / " + quantity(amount) + " " + unit
+    quantity(total, unit) + (unknown > 0 ? "+" : "") + " / " + quantity(amount, unit) + " " + unit
   }
   var missing: String { unknown > 0 ? " · " + String(unknown) + " unknown" : "" }
   func state(_ fraction: Double) -> String {
@@ -85,7 +94,7 @@ struct DailyTarget: Codable {
     let diff = amount - total
     let remaining =
       unknown > 0 || (direction == "min" && diff <= 0)
-      ? "" : " · " + quantity(abs(diff)) + " " + unit + (diff < 0 ? " over" : " left")
+      ? "" : " · " + quantityGap(amount, total, unit) + " " + unit + (diff < 0 ? " over" : " left")
     return state(fraction) + missing + remaining
   }
 }

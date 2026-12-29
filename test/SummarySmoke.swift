@@ -21,6 +21,17 @@ struct SummarySmoke {
     precondition(!old.needsGoals(now))
     let ready = try summary(#"{"calories":2000,"protein":0}"#)
     precondition(!ready.needsGoals(now))
+    func detail(_ goal: Double, _ total: Double, _ key: String = "protein") -> (String, String) {
+      let t = DailyTarget(
+        key: key, direction: "max", amount: goal, total: total, unknown: 0, pinned: true)
+      return (t.intake, t.detail(1))
+    }
+    precondition(detail(30, 18.462) == ("18 / 30 g", "Within · 12 g left"))
+    precondition(detail(30, 18.5) == ("19 / 30 g", "Within · 11 g left"), "the amounts add up")
+    precondition(detail(30, 30.2) == ("30 / 30 g", "Over · <1 g over"), "never over by 0")
+    precondition(detail(18, 1.44, "iron") == ("1.4 / 18 mg", "Within · 17 mg left"))
+    precondition(quantity(0.3, "g") == "<1" && quantity(0, "g") == "0")
+    print("Grams are shown whole")
     print("New accounts are asked to set goals, not refresh")
   }
 }

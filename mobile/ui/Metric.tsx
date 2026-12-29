@@ -2,8 +2,10 @@ import React from "react";
 import { View, Text } from "react-native";
 import { useTheme } from "./Theme";
 import {
-  round,
   catalog,
+  shown,
+  shownGap,
+  round,
   status,
   type Direction,
   type Nutrient,
@@ -45,7 +47,7 @@ export function Metric({
     unit = nutrient ? catalog[nutrient][1] : "kcal",
     pace = nutrient ? round(goal * marker) : Math.round(goal * marker),
     state = status(direction, value, goal, pace, unknown),
-    diff = round(goal - value);
+    text = (v: number) => (nutrient ? shown(v, unit) : String(v));
   return (
     <View style={{ gap: 9 }}>
       <View style={s.group}>
@@ -53,8 +55,8 @@ export function Metric({
           {nutrient ? catalog[nutrient][0] : "Calories"} · {direction}
         </Text>
         <Text style={[s.small, { color: "#ffffffde" }]}>
-          {value}
-          {unknown ? "+" : ""} / {goal} {unit}
+          {text(value)}
+          {unknown ? "+" : ""} / {text(goal)} {unit}
         </Text>
       </View>
       <View style={s.track}>
@@ -80,7 +82,7 @@ export function Metric({
         />
       </View>
       <Text style={[s.small, { color: "#ffffffde" }]}>
-        {nutrient ? "At this intake" : "By now"} · {pace} {unit} ·{" "}
+        {nutrient ? "At this intake" : "By now"} · {text(pace)} {unit} ·{" "}
         {state === "met" ? "✓ Met" : state}
         {!!unknown &&
           " · " +
@@ -99,8 +101,8 @@ export function Metric({
           style={[s.h, { fontSize: nutrient ? 27 : stack ? 30 : 43, color }]}
         >
           {unknown || state === "met"
-            ? value.toLocaleString("en-US") + (unknown ? "+" : "")
-            : Math.abs(diff).toLocaleString("en-US")}
+            ? shown(value, unit) + (unknown ? "+" : "")
+            : shownGap(goal, value, unit)}
         </Text>
         <Text style={[s.bold, { color }]}>
           {unit}{" "}
@@ -108,7 +110,7 @@ export function Metric({
             ? "known"
             : state === "met"
               ? "logged"
-              : diff < 0
+              : value > goal
                 ? "over"
                 : "left"}
         </Text>

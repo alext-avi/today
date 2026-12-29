@@ -74,7 +74,8 @@ export function server(diary, write, requestId = "") {
             "save_pantry",
           ].includes(action)
             ? " Check get_today.catalog and targets. Supply nutrients using canonical units, mark estimated values, omit unknowns rather than guessing zero. When replacing, preserve known values unless correcting."
-            : ""),
+            : "") +
+          " Say grams as whole numbers in replies, but never round what you store.",
         inputSchema:
           action === "log_meal"
             ? requireSlot(inputSchema.omit({ favorite: true }))

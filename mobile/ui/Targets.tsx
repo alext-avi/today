@@ -3,6 +3,7 @@ import { Text, View, Pressable } from "react-native";
 import {
   catalog,
   keys,
+  shown,
   type Direction,
   type Nutrient,
   type Values,
@@ -26,7 +27,12 @@ export function describe(food: { nutrients?: Values; protein?: number }) {
     keys
       .filter((k) => map[k] != null)
       .map(
-        (k) => map[k] + " " + catalog[k][1] + " " + catalog[k][0].toLowerCase(),
+        (k) =>
+          shown(map[k]!, catalog[k][1]) +
+          " " +
+          catalog[k][1] +
+          " " +
+          catalog[k][0].toLowerCase(),
       )
       .join(" · ") || "Nutrients unknown"
   );

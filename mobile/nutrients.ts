@@ -29,6 +29,18 @@ export type Target = {
   pinned: boolean;
 };
 export const round = (v: number) => Math.round(v * 1000) / 1000;
+// An amount as people read it. Grams are whole. Small mg and µg keep one decimal,
+// because 1.4 mg of iron isn't 1. Never store or compare this. Pace.swift matches it.
+export function shown(value: number, unit: string) {
+  const places = unit !== "g" && value < 10 ? 10 : 1;
+  const v = Math.round(value * places) / places;
+  return value > 0 && !v ? "<" + 1 / places : v.toLocaleString("en-US");
+}
+// What's left or over, so that it adds up with the two amounts shown beside it.
+export function shownGap(goal: number, value: number, unit: string) {
+  const whole = unit === "g" ? Math.round(goal) - Math.round(value) : 0;
+  return shown(Math.abs(whole || goal - value), unit);
+}
 export function status(
   direction: Direction,
   total: number,

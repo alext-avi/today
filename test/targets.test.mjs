@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { database, person } from "./database.mjs";
+import { shown, shownGap } from "../mobile/nutrients.ts";
 const meal = {
   description: "Soup",
   serving: "1 bowl",
@@ -235,4 +236,22 @@ test("legacy availability changes preserve pantry nutrients", async () => {
   });
   assert.deepEqual(s.pantry[0].nutrients, { fiber: 3 });
   assert.equal(s.pantry[0].available, false);
+});
+
+test("grams are shown whole, and stay exact in the diary", async () => {
+  assert.equal(shown(18.462, "g"), "18");
+  assert.equal(shown(0.3, "g"), "<1");
+  assert.equal(shown(0, "g"), "0");
+  // The amount left adds up with the two amounts beside it.
+  assert.equal(shownGap(30, 18.5, "g"), "11");
+  assert.equal(shownGap(30, 30.2, "g"), "<1");
+  assert.equal(shown(1.44, "mg"), "1.4");
+  assert.equal(shown(1200.4, "mg"), "1,200");
+  const d = await setup();
+  const s = await d.apply("log_meal", {
+    ...meal,
+    id: "soup-exact",
+    nutrients: { protein: 18.462 },
+  });
+  assert.equal(s.entries[0].nutrients.protein, 18.462);
 });
