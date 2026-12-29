@@ -40,11 +40,12 @@ export function shownTotal(value: number, unit: string, unknown: number) {
   if (!unknown) return shown(value, unit);
   return shown(unit === "g" ? Math.floor(value) : value, unit) + "+";
 }
-// What's left or over, so that it adds up with the two amounts shown beside it.
+// What's left or over. From 1 g up it adds up with the two amounts shown beside it.
 export function shownGap(goal: number, value: number, unit: string) {
   if (unit !== "g") return shown(Math.abs(goal - value), unit);
-  const whole = Math.abs(Math.round(goal) - Math.round(value));
-  return !whole && goal !== value ? "<1" : shown(whole, unit);
+  const exact = round(Math.abs(goal - value));
+  if (exact < 1) return exact ? "<1" : "0";
+  return shown(Math.abs(Math.round(goal) - Math.round(value)), unit);
 }
 export function status(
   direction: Direction,

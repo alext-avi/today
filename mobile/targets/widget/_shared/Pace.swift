@@ -72,11 +72,12 @@ func quantityTotal(_ value: Double, _ unit: String, unknown: Int) -> String {
   guard unknown > 0 else { return quantity(value, unit) }
   return quantity(unit == "g" ? value.rounded(.down) : value, unit) + "+"
 }
-// What's left or over, so that it adds up with the two amounts shown beside it.
+// What's left or over. From 1 g up it adds up with the two amounts shown beside it.
 func quantityGap(_ goal: Double, _ value: Double, _ unit: String) -> String {
   guard unit == "g" else { return quantity(abs(goal - value), unit) }
-  let whole = abs(goal.rounded() - value.rounded())
-  return whole == 0 && goal != value ? "<1" : quantity(whole, unit)
+  let exact = (abs(goal - value) * 1000).rounded() / 1000
+  if exact < 1 { return exact > 0 ? "<1" : "0" }
+  return quantity(abs(goal.rounded() - value.rounded()), unit)
 }
 struct DailyTarget: Codable {
   let key: String

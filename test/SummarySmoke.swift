@@ -30,9 +30,13 @@ struct SummarySmoke {
     precondition(detail(30, 18.5) == ("19 / 30 g", "Within · 11 g left"), "the amounts add up")
     precondition(detail(30, 30.2) == ("30 / 30 g", "Over · <1 g over"), "never over by 0")
     precondition(detail(30, 29.5) == ("30 / 30 g", "Nearing · <1 g left"))
+    precondition(detail(10.49, 10.5) == ("11 / 10 g", "Over · <1 g over"), "not 1 over")
+    precondition(quantityGap(10.1, 9.1, "g") == "1", "without the noise of decimals")
     precondition(quantityTotal(0.3, "g", unknown: 1) == "0+")
     precondition(quantityTotal(29.6, "g", unknown: 1) == "29+")
-    precondition(detail(18, 1.44, "iron") == ("1.44 / 18 mg", "Within · 16.56 mg left"))
+    // With the phone's own decimal sign.
+    let (iron, left) = (1.44.formatted(), 16.56.formatted())
+    precondition(detail(18, 1.44, "iron") == ("\(iron) / 18 mg", "Within · \(left) mg left"))
     precondition(quantity(0.3, "g") == "<1" && quantity(0, "g") == "0")
     precondition(
       [18.462, 18, 0.4].map { spokenQuantity($0, "g") } == ["about 18", "18", "less than 1"])

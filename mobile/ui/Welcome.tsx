@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { endpoint, preview, type Profile, type Today } from "../diary";
 import { copy, readConnections } from "../connections";
+import { shown } from "../nutrients";
 import {
   afterSave,
   chatApps,
@@ -500,7 +501,7 @@ export function Welcome({
                     <Text style={s.small}>
                       {health.active === null
                         ? "Active energy unavailable"
-                        : `${Math.round(health.active)} kcal active today`}
+                        : `${shown(Math.round(health.active), "kcal")} kcal active today`}
                     </Text>
                   )}
                   <Toggle

@@ -235,7 +235,7 @@ test("a saved Health choice isn't reported as failed when the diary can't refres
             ? async () => []
             : name === "voiceEstimates" || name === "slotAlertsEnabled"
               ? () => false
-              : async () => null,
+              : async () => (name === "activity" ? 1234.4 : null),
       },
     );
     Object.assign(globalThis, {
@@ -248,6 +248,10 @@ test("a saved Health choice isn't reported as failed when the diary can't refres
   await button(page, "Skip for now").click();
   for (let i = 0; i < 3; i++) await button(page, "Next").click();
   const energy = page.getByLabel("Show active energy");
+  await expect(energy).not.toBeChecked();
+  await energy.click();
+  await expect(page.getByText("1,234 kcal active today")).toBeVisible();
+  await energy.click();
   await expect(energy).not.toBeChecked();
   await page.route("**/v1/today", (route) => route.abort());
   await energy.click();
