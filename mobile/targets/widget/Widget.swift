@@ -86,6 +86,8 @@ struct TodayView: View {
     }.frame(maxWidth: .infinity, maxHeight: .infinity)
       // Three rows need a little of the system margin on the medium size.
       .padding(.vertical, -8)
+      // Beyond these sizes text is cut off instead of getting easier to read.
+      .dynamicTypeSize(...(family == .systemSmall ? DynamicTypeSize.xxxLarge : .accessibility2))
       .foregroundStyle(.white).privacySensitive().containerBackground(
         palette.background, for: .widget)
   }
@@ -94,13 +96,14 @@ struct TodayView: View {
   // need a readable time more than another row.
   private func header(_ hidden: Int, tight: Bool) -> some View {
     let pace = ready?.pace(metric, entry.date)
-    let label = pace?.label ?? metric.flatMap(HeaderPace.label)
+    // Signed out, there are no totals, and the choice may be someone else's.
+    let label = pace?.label ?? (entry.summary == nil ? nil : metric.flatMap(HeaderPace.label))
     let since = ready?.staleSince(entry.date)
     let extras = HStack(spacing: 4) {
       if hidden > 0 { Text("+\(hidden)").bold() }
       if let since { Text("as of \(since, style: .time)") }
     }.font(.caption2).lineLimit(1)
-    var spoken = (redacted.contains(.privacy) ? nil : pace?.spoken) ?? label ?? "Today"
+    var spoken = pace?.spoken ?? label ?? "Today"
     if hidden > 0 { spoken += ". \(hidden) more pinned in Today" }
     if let since { spoken += ". As of " + since.formatted(date: .omitted, time: .shortened) }
     let title = HStack(spacing: 5) {
@@ -127,7 +130,7 @@ struct TodayView: View {
       // The last option is used even if it has to shrink to fit.
       if pace == nil {
         title.lineLimit(1).minimumScaleFactor(0.5)
-      } else if since == nil && tight && family != .systemSmall {
+      } else if since == nil && tight && family == .systemMedium {
         line.minimumScaleFactor(0.6)
       } else if since == nil && tight {
         two
@@ -148,7 +151,8 @@ struct TodayView: View {
           extras
         }.lineLimit(1).minimumScaleFactor(0.5)
       }
-    }.font(.caption).accessibilityElement(children: .ignore).accessibilityLabel(spoken)
+    }.font(.caption).accessibilityElement(children: .ignore)
+      .accessibilityLabel(redacted.contains(.privacy) ? "Today" : spoken)
   }
   private func content(_ count: Int, spacing: CGFloat, inner: CGFloat, tight: Bool = false)
     -> some View

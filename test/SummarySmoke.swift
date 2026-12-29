@@ -82,6 +82,9 @@ struct SummarySmoke {
     let protein = goal("protein", "min", 140, 60)
     pace(day(1000, [protein]), nil, "Protein pace · 10 g behind", "Protein pace, 10 grams behind")
     pace(day(1000, [protein]), "protein", "Protein pace · 10 g behind")
+    // Nutrients follow the calories eaten, not the clock: a quarter eaten with half the day gone.
+    pace(day(500, [protein]), nil, "Protein pace · 25 g ahead")
+    pace(day(500, [goal("protein", "min", 140, 20)]), nil, "Protein pace · 15 g behind")
     // Without a pinned protein goal, the default is calories.
     pace(day(1200, []), nil, "Calorie pace · 200 kcal over pace")
     pace(
@@ -104,11 +107,15 @@ struct SummarySmoke {
       day(1000, [goal("sodium", "max", 2300, 2400)]), "sodium", "Sodium pace · 100 mg over limit",
       "Sodium pace, 100 milligrams over limit")
     // Small amounts keep one decimal. Larger ones are whole.
-    pace(day(1000, [goal("vitaminD", "min", 20, 7.24)]), "vitaminD", "Vitamin D pace · 2.8 µg behind")
+    pace(
+      day(1000, [goal("vitaminD", "min", 20, 7.24)]), "vitaminD", "Vitamin D pace · 2.8 µg behind",
+      "Vitamin D pace, 2.8 micrograms behind")
     pace(day(1000, [goal("fat", "max", 65, 10.1)]), "fat", "Fat pace · 22 g under pace")
     pace(day(1000, [goal("iron", "min", 18, 8.98)]), "iron", "Iron pace · just behind")
     pace(day(1000, [goal("iron", "min", 18, 9.02)]), "iron", "Iron pace · on pace")
     pace(day(1000, [goal("iron", "max", 18, 9.02)]), "iron", "Iron pace · just over pace")
+    pace(day(1000, [goal("iron", "max", 18, 18.0001)]), "iron", "Iron pace · over limit")
+    pace(day(1005, []), nil, "Calorie pace · 3 kcal over pace", at: mid.addingTimeInterval(60))
     pace(day(1000, [goal("iron", "max", 18, 18.02)]), "iron", "Iron pace · 0.02 mg over limit")
     pace(day(1000, [goal("iron", "min", 18, 8.98, unknown: 1)]), "iron", "Iron pace · on pace")
     // The same excess as the row below it, and one gram is singular.
@@ -135,6 +142,9 @@ struct SummarySmoke {
     pace(
       day(1000, [goal("sodium", "max", 2300, 2400, unknown: 1)]), "sodium",
       "Sodium pace · 100+ mg over limit")
+    pace(
+      day(1000, [goal("sodium", "max", 2300, 1200, unknown: 1)]), "sodium",
+      "Sodium pace · 50+ mg over pace")
     // At the maximum's pace already, with more to come.
     pace(
       day(1000, [goal("sodium", "max", 2300, 1150, unknown: 1)]), "sodium",
