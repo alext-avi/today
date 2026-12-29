@@ -83,7 +83,8 @@ export function Metric({
         />
       </View>
       <Text style={[s.small, { color: "#ffffffde" }]}>
-        {nutrient ? "At this intake" : "By now"} · {text(pace)} {unit} ·{" "}
+        {nutrient ? "At this intake" : "By now"} ·{" "}
+        {text(nutrient ? goal * marker : pace)} {unit} ·{" "}
         {state === "met" ? "✓ Met" : state}
         {!!unknown &&
           " · " +

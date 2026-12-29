@@ -247,8 +247,11 @@ test("grams are shown whole", () => {
   for (const value of [30.2, 29.6, 29.5])
     assert.equal(shownGap(30, value, "g"), "<1");
   assert.equal(shownGap(30, 30, "g"), "0");
-  assert.equal(shownTotal(18.4, "g", 1), "18+");
+  // At least 29 is known, not 30.
+  assert.equal(shownTotal(29.6, "g", 1), "29+");
+  assert.equal(shownTotal(29.6, "g", 0), "30");
   assert.equal(shownTotal(0.3, "g", 1), "0+");
   assert.equal(shown(1.44, "mg"), "1.4");
-  assert.equal(shown(1200.4, "mg"), "1,200");
+  assert.equal(shown(1200.44, "mg"), "1,200.4");
+  assert.equal(shownGap(10.49, 10.01, "mg"), "0.5");
 });
