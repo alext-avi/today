@@ -99,7 +99,7 @@ export function ActivityChoice({
           </Text>
           <Text style={s.small}>
             {reading === "off"
-              ? "This iPhone isn’t reading Apple Health, so it can’t send your activity."
+              ? "This iPhone isn’t sending your activity."
               : activity.calories === null && reading === "failed"
                 ? "Today couldn’t read Apple Health just now. It tries again when you open the app."
                 : activity.calories === null
