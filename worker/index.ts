@@ -165,7 +165,7 @@ export default {
       // A receipt can arrive immediately after the response. Ensure its row exists.
       if (
         trace.authenticated &&
-        (trace.source === "widget" || trace.source === "app") &&
+        trace.source === "widget" &&
         request.headers.get("X-Today-Receipt") === "1"
       )
         await recorded;
@@ -384,7 +384,8 @@ const routes = {
         // Widgets may acknowledge only their own user’s widget requests.
         // Never disclose whether an ID exists or return diagnostic records.
         if (
-          path === "/v1/widget/receipt" &&
+          path === "/v1/widget" &&
+          request.headers.get("X-Today-Receipt") === "report" &&
           request.method === "POST" &&
           who?.kind === "widget"
         ) {

@@ -17,8 +17,8 @@ test("owner can filter diagnostic sources without diary content", async ({
       "Bearer " + createHash("sha256").update("widget:demo").digest("hex"),
   };
   const widget = await request.get("/v1/widget", { headers });
-  const report = await request.post("/v1/widget/receipt", {
-    headers,
+  const report = await request.post("/v1/widget", {
+    headers: { ...headers, "X-Today-Receipt": "report" },
     data: {
       requestId: widget.headers()["x-today-request-id"],
       source: "widget",

@@ -63,10 +63,10 @@ struct Provider: TimelineProvider {
   func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
     Task {
       let started = ProcessInfo.processInfo.systemUptime
-      var receipt: (UUID, URLRequest)?
+      var receipt: (UUID, URLRequest, Bool)?
       var register: Data?
       if #available(iOS 26.0, *) { register = await RefreshPush.current() }
-      let fresh = try? await SummaryStore().fetch(register: register) { receipt = ($0, $1) }
+      let fresh = try? await SummaryStore().fetch(register: register) { receipt = ($0, $1, $2) }
       let s = fresh ?? SummaryStore().cached()
       if fresh == nil && receipt == nil { noteOutcome("widget", "refresh", s?.valid(Date()) == true ? 304 : 503) }
       let now = Date()
@@ -77,8 +77,8 @@ struct Provider: TimelineProvider {
       }
       .filter { $0 < midnight }.map { Entry(date: $0, summary: s) }
       entries.append(Entry(date: midnight, summary: nil, rollover: s != nil))
-      if let (id, request) = receipt {
-        let result = fresh != nil ? "timeline" : (s?.valid(now) == true ? "cached" : "unavailable")
+      if let (id, request, replaced) = receipt {
+        let result = fresh != nil ? "timeline" : (s?.valid(now) == true ? (replaced ? "superseded" : "cached") : "unavailable")
         reportTimeline(id, request, result: result, started: started)
       }
       completion(

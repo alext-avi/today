@@ -50,3 +50,12 @@ export async function uploadOutcomes(
     }
   }
 }
+
+export function queueReport(
+  queue: Map<string, Report>,
+  id: string,
+  report: Receipt,
+) {
+  queue.set(id, report);
+  if (queue.size > 64) queue.delete(queue.keys().next().value!);
+}

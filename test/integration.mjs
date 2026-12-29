@@ -103,20 +103,24 @@ await request("/v1/push", { method: "POST", headers: widget, body: "{}" }, 401);
     ms: 320,
     at: Date.now(),
   };
-  const endpoint = "/v1/widget/receipt";
+  const endpoint = "/v1/widget";
+  const report = { ...widget, "X-Today-Receipt": "report" };
   await request(endpoint, json(receipt), 401);
-  await request(endpoint, { headers: widget }, 401);
-  await request(endpoint, json({ ...receipt, result: "decoded" }, widget), 400);
+  await request("/v1/diagnostics", { headers: widget }, 401);
+  await request(endpoint, json({ ...receipt, result: "decoded" }, report), 400);
   await request(
     endpoint,
-    json({ ...receipt, extra: "x".repeat(600) }, widget),
+    json({ ...receipt, extra: "x".repeat(600) }, report),
     413,
   );
   await request(
     endpoint,
-    json({ ...receipt, result: "cached" }, as(ann.widget)),
+    json(
+      { ...receipt, result: "cached" },
+      { ...as(ann.widget), "X-Today-Receipt": "report" },
+    ),
   );
-  assert.deepEqual(await read(endpoint, json(receipt, widget)), { ok: true });
+  assert.deepEqual(await read(endpoint, json(receipt, report)), { ok: true });
   await request(
     "/v1/diagnostics",
     json(

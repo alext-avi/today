@@ -41,7 +41,7 @@ const clientEvent = z
 export const widgetReceipt = z.strictObject({
   source: z.literal("widget"),
   requestId: z.uuidv4(),
-  result: z.enum(["timeline", "cached", "unavailable"]),
+  result: z.enum(["timeline", "superseded", "cached", "unavailable"]),
   at: z.int().nonnegative(),
   ms: z.int().min(0).max(120000),
 });
@@ -49,7 +49,7 @@ const receipt = z.union([
   widgetReceipt,
   widgetReceipt.extend({
     source: z.literal("app"),
-    result: z.enum(["decoded", "http_error", "decode_error"]),
+    result: z.enum(["decoded", "http_error", "decode_error", "timeout"]),
   }),
 ]);
 export const incoming = z
@@ -97,7 +97,7 @@ export function diagnostics(db: D1Database) {
               (user === null ? "?1 IS NULL" : "user_id=?1") +
               " ORDER BY seq DESC LIMIT " +
               (user === null ? 20000 : 2000) +
-              ") WHERE at>=? AND (?=0 OR status>=400 OR status=204 OR client_result IN ('cached','unavailable','decode_error','http_error')) AND request_id LIKE ? ORDER BY seq DESC LIMIT 100",
+              ") WHERE at>=? AND (?=0 OR status>=400 OR status=204 OR client_result IN ('cached','unavailable','decode_error','http_error','timeout')) AND request_id LIKE ? ORDER BY seq DESC LIMIT 100",
           )
           .bind(user, Date.now() - 604800000, +issues, ref + "%")
           .all()

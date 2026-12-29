@@ -16,7 +16,8 @@ export function Diagnostics({
   const [issues, setIssues] = useState(false);
   const [source, setSource] = useState("All");
   const clientIssue = (e: EventRow) =>
-    !!e.clientResult && !["decoded", "timeline"].includes(e.clientResult);
+    !!e.clientResult &&
+    !["decoded", "timeline", "superseded"].includes(e.clientResult);
   const rows = events.filter(
     (e) =>
       (source === "All" || source === e.source) &&
@@ -77,6 +78,9 @@ export function Diagnostics({
             >
               {e.source === "widget" ? "Widget" : "App"} ·{" "}
               {e.clientResult.replaceAll("_", " ")} · {e.clientMs} ms
+              {e.clientAt
+                ? " · " + new Date(e.clientAt).toLocaleTimeString()
+                : ""}
             </Text>
           )}
         </View>

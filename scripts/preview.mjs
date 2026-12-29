@@ -125,7 +125,11 @@ createServer(async (req, res) => {
   try {
     if (req.headers.host !== host) return send(403, {});
     if (path.startsWith("/v1/")) {
-      if (path === "/v1/widget/receipt" && req.method === "POST") {
+      if (
+        path === "/v1/widget" &&
+        req.headers["x-today-receipt"] === "report" &&
+        req.method === "POST"
+      ) {
         if (req.headers.authorization !== "Bearer " + tokens.widget)
           return send(401, {});
         const data = await previewBody(req, 512);

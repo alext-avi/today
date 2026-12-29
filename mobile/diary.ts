@@ -1,4 +1,9 @@
-import { ResponseError, uploadOutcomes, type Report } from "./outcomes";
+import {
+  ResponseError,
+  uploadOutcomes,
+  type Report,
+  queueReport,
+} from "./outcomes";
 import {
   catalog,
   keys,
@@ -281,7 +286,6 @@ export async function api<T = Today>(
     const response = await fetch(endpoint + "/v1/" + route, {
       headers: {
         "X-Today-Source": "app",
-        ...(measure ? { "X-Today-Receipt": "1" } : {}),
         "X-Today-Targets": "1",
         Authorization: "Bearer " + key,
         "content-type": "application/json",
@@ -307,6 +311,7 @@ export async function api<T = Today>(
       );
     return data;
   } catch (e) {
+    if (!connected && controller.signal.aborted) result = "timeout";
     if (!connected && route !== "diagnostics")
       failure("app", "network", controller.signal.aborted ? 408 : 503);
     if (!connected && controller.signal.aborted)
@@ -320,7 +325,7 @@ export async function api<T = Today>(
         ref,
       )
     ) {
-      pending.set(ref, {
+      queueReport(pending, ref, {
         source: "app",
         requestId: ref,
         result,
@@ -330,7 +335,6 @@ export async function api<T = Today>(
           Math.max(0, Math.round(performance.now() - started)),
         ),
       });
-      if (pending.size > 64) pending.delete(pending.keys().next().value!);
     }
   }
 }
