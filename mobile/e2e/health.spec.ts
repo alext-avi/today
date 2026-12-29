@@ -73,7 +73,9 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   await page.getByLabel("Settings", { exact: true }).click();
   await button(page, "Review setup").click();
   await button(page, "Skip for now").click();
-  const base = page.getByLabel("Base for a day you barely move · kcal");
+  const base = page.getByLabel(
+    "Base for a day you barely move, not maintenance · kcal",
+  );
   await expect(base).toHaveValue("1800");
   // Explanations wait for a tap, and saying no needs no scrolling on a small iPhone
   // with its status bar.
@@ -84,7 +86,7 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
     await expect(button(page, name)).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: info.outputPath("activity-small.png") });
   await page.setViewportSize(full);
-  await button(page, "How it works +").click();
+  await button(page, "How it works").click();
   for (const [level, text] of [
     ["Lower", /adds 70% of .* and 40% of/],
     ["Higher", /adds 100% of .* and 60% of/],
@@ -93,7 +95,7 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
     await page.getByRole("radio", { name: level }).click();
     await expect(page.getByText(text)).toBeVisible();
   }
-  await button(page, "How it works −").click();
+  await button(page, "How it works").click();
   // Nothing is asked or changed before the person chooses.
   expect(await page.evaluate("asked")).toBe(0);
   expect((await today(page)).activity).toBeNull();
@@ -153,7 +155,7 @@ for (const [name, reading, text] of [
     await turnOn(page);
     await expect(parts(page, text)).toBeVisible();
     if (reading === null) {
-      await button(page, "Missing a workout? +").click();
+      await button(page, "Missing a workout?").click();
       await expect(page.getByText(/iOS doesn’t tell Today/)).toBeVisible();
       await page.screenshot({
         path: info.outputPath("activity-no-data.png"),
@@ -270,7 +272,9 @@ test("saving other goals in Settings keeps a base goal set there", async ({
   await phone(page, { moving: 600, other: 200 });
   await page.goto("/");
   await page.getByLabel("Settings", { exact: true }).click();
-  await page.getByLabel("Base for a day you barely move · kcal").fill("1500");
+  await page
+    .getByLabel("Base for a day you barely move, not maintenance · kcal")
+    .fill("1500");
   await button(page, "Count my activity").click();
   await expect(parts(page, /1,500 base/)).toBeVisible();
   await page.getByLabel("Protein · g").fill("99");

@@ -26,18 +26,19 @@ export const activityText = ({ calories, goal }: Activity) =>
 // The base and the activity as parts of one bar. null draws the activity as an outline.
 function DayBar({ base, added }: { base: number; added: number | null }) {
   const { s, green, mint, dim } = useTheme();
-  const parts = [
-    { color: green, text: `${n(base)} base`, size: base },
-    {
-      color: mint,
-      text: added === null ? "+ activity" : `${n(added)} activity`,
-      size: added ?? base / 4,
-    },
-  ];
-  const look = (i: number) =>
-    i && added === null
-      ? { borderWidth: 2, borderStyle: "dashed" as const, borderColor: dim }
-      : { backgroundColor: parts[i].color };
+  const part = (color: string, text: string) => (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <View
+        style={{
+          width: 12,
+          height: 12,
+          borderRadius: 6,
+          backgroundColor: color,
+        }}
+      />
+      <Text style={s.bold}>{text}</Text>
+    </View>
+  );
   return (
     <View
       accessible
@@ -45,22 +46,23 @@ function DayBar({ base, added }: { base: number; added: number | null }) {
       style={{ gap: 10 }}
     >
       <View style={{ flexDirection: "row", gap: 4, height: 28 }}>
-        {parts.map((p, i) => (
-          <View key={i} style={[{ flex: p.size, borderRadius: 8 }, look(i)]} />
-        ))}
+        <View style={{ flex: base, borderRadius: 8, backgroundColor: green }} />
+        <View
+          style={[
+            { flex: added ?? base / 4, borderRadius: 8 },
+            added === null
+              ? { borderWidth: 2, borderStyle: "dashed", borderColor: dim }
+              : { backgroundColor: mint },
+          ]}
+        />
       </View>
       <View style={s.row}>
-        {parts.map((p, i) => (
-          <View
-            key={i}
-            style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
-          >
-            <View
-              style={[{ width: 12, height: 12, borderRadius: 6 }, look(i)]}
-            />
-            <Text style={s.bold}>{p.text}</Text>
-          </View>
-        ))}
+        {part(green, `${n(base)} base`)}
+        {added === null ? (
+          <Text style={s.bold}>+ activity</Text>
+        ) : (
+          part(mint, `${n(added)} activity`)
+        )}
       </View>
     </View>
   );
@@ -73,6 +75,7 @@ function More({ title, children }: { title: string; children: string }) {
     <View>
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={title}
         accessibilityState={{ expanded: open }}
         aria-expanded={open}
         onPress={() => setOpen(!open)}
@@ -166,7 +169,7 @@ export function ActivityChoice({
       )}
       {!activity && (
         <Field
-          label="Base for a day you barely move · kcal"
+          label="Base for a day you barely move, not maintenance · kcal"
           numeric
           value={base}
           set={setBase}
@@ -235,7 +238,7 @@ export function ActivityChoice({
         </More>
       )}
       <More title="How it works">
-        {`${names[chosen][0]} adds ${moving * 100}% of the active calories from runs, walks, rides and other distance workouts, and ${other * 100}% of everything else.\n\nThis is a starting point. How your weight changes over a few weeks is the better guide.\n\nYour base shouldn’t be a maintenance number, which already includes normal movement.\n\nToday’s server gets two totals for the day, never your workouts.`}
+        {`${names[chosen][0]} adds ${moving * 100}% of the active calories from runs, walks, rides and other distance workouts, and ${other * 100}% of everything else.\n\nThese are starting points, so let your weight over a few weeks guide you.\n\nA maintenance number already includes normal movement, so it would count twice as a base.\n\nToday’s server gets two totals for the day, never your workouts.`}
       </More>
     </>
   );
