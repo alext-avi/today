@@ -433,13 +433,22 @@ test("activity that was read but not sent isn't called missing", async ({
   page,
 }) => {
   await phone(page, { moving: 0, other: 800 });
-  await page.route("**/v1/activity", (route) =>
-    route.fulfill({ status: 503, body: "{}" }),
-  );
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  const sent = page.waitForRequest("**/v1/activity");
+  await page.route("**/v1/activity", async (route) => {
+    await held;
+    await route.fulfill({ status: 503, body: "{}" });
+  });
   await turnOn(page);
-  await expect(
-    page.getByText("Couldn’t update your activity. Today will try again."),
-  ).toBeVisible();
+  await sent;
+  const problem = page.getByText(
+    "Couldn’t update your activity. Today will try again.",
+  );
+  await expect(button(page, "Stop counting activity")).toBeVisible();
+  await expect(problem).toHaveCount(0);
+  answer();
+  await expect(problem).toBeVisible();
   await expect(page.getByText(/No activity found/)).toHaveCount(0);
 });
 

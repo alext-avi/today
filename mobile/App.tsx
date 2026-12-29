@@ -174,6 +174,7 @@ function Dashboard() {
     [active, setActive] = useState<Reading | null>();
   // Health refused the last read, for example because the phone was locked.
   const [unread, setUnread] = useState(false);
+  const [unsent, setUnsent] = useState(false);
   const [slotId, setSlotId] = useState<string | null>(null);
   const [edit, setEdit] = useState<Entry>(),
     [desc, setDesc] = useState(""),
@@ -417,6 +418,7 @@ function Dashboard() {
       const last = counting.current;
       // Around midnight, the phone may have read a different day than the server's.
       const sameDay = early === d.day && day(d.zone) === d.day;
+      setUnsent(!sameDay);
       const send =
         last && sameDay && reading !== undefined
           ? toSend(reading, d.activity, {
@@ -439,8 +441,9 @@ function Dashboard() {
           hourly(counting.current!.day, send);
           await store();
         } catch (e) {
-          // The next refresh sends it.
           if (e instanceof SignedOut) throw e;
+          // The next refresh sends it.
+          setUnsent(true);
         }
     }
     try {
@@ -665,10 +668,10 @@ function Dashboard() {
     ? "off"
     : unread
       ? "failed"
-      : active
-        ? "found"
-        : active === null
-          ? "none"
+      : active === null
+        ? "none"
+        : active && unsent
+          ? "unsent"
           : "waiting";
   function countActivity(
     level: Level | "off",

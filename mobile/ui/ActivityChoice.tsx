@@ -94,10 +94,10 @@ function More({ title, children }: { title: string; children: string }) {
 }
 
 // Whether this iPhone reads Apple Health for it. A chat app or another phone may have
-// turned activity on. "failed" is only the last try, for example while locked. "found"
-// means that Health has activity, whether or not the server got it. "waiting" is before
-// the first try.
-export type Reads = "off" | "waiting" | "failed" | "found" | "none";
+// turned activity on. "failed" is only the last try, for example while locked. "unsent"
+// means that the server didn't get what Health has. "waiting" needs no word: nothing went
+// wrong yet.
+export type Reads = "off" | "waiting" | "failed" | "unsent" | "none";
 
 // Turns activity on, off, up or down. Used in setup and in Settings.
 export function ActivityChoice({
@@ -153,7 +153,7 @@ export function ActivityChoice({
         ? ""
         : reading === "failed"
           ? "Couldn’t read Apple Health. Today will try again."
-          : reading === "found"
+          : reading === "unsent"
             ? "Couldn’t update your activity. Today will try again."
             : "No activity found in Apple Health yet.";
   const no = skip && !activity && (
