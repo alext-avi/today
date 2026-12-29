@@ -5,6 +5,15 @@ export type Outcome = {
   status: number;
 };
 
+export type Receipt = {
+  source: "app" | "widget";
+  requestId: string;
+  result: string;
+  ms: number;
+  at: number;
+};
+export type Report = Outcome | Receipt;
+
 export class ResponseError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
@@ -14,11 +23,13 @@ export class ResponseError extends Error {
 }
 
 export async function uploadOutcomes(
-  events: Outcome[],
-  send: (batch: Outcome[]) => Promise<unknown>,
+  events: Report[],
+  send: (batch: Report[]) => Promise<unknown>,
 ) {
-  const voice = (e: Outcome) =>
-    e.source === "siri" && ["meal", "favorite"].includes(e.operation);
+  const voice = (e: Report) =>
+    "operation" in e &&
+    e.source === "siri" &&
+    ["meal", "favorite"].includes(e.operation);
   for (let i = 0; i < events.length; i += 20) {
     const batch = events.slice(i, i + 20);
     try {
@@ -28,12 +39,14 @@ export async function uploadOutcomes(
       if (!(
         error instanceof ResponseError &&
         error.status === 400 &&
-        batch.some(voice)
+        batch.some((e) => "requestId" in e || voice(e))
       ))
         throw error;
-      await send(
-        batch.map((e) => (voice(e) ? { ...e, operation: "network" } : e)),
-      );
+      const legacy = batch.filter((e) => !("requestId" in e));
+      if (legacy.length)
+        await send(
+          legacy.map((e) => (voice(e) ? { ...e, operation: "network" } : e)),
+        );
     }
   }
 }

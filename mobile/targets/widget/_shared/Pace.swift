@@ -164,7 +164,9 @@ struct SummaryStore {
     return url.scheme == "https"
   }
   // `register` tells the server where to send refresh pushes for this phone's widgets.
-  func fetch(source: String = "widget", register: Data? = nil) async throws -> Summary? {
+  func fetch(source: String = "widget", register: Data? = nil,
+    receipt: ((UUID, URLRequest) -> Void)? = nil
+  ) async throws -> Summary? {
     let defaults = UserDefaults(suiteName: group)
     guard let base = defaults?.string(forKey: "endpoint"),
       let url = URL(string: base + "/v1/widget"), allowsEndpoint(url)
@@ -189,7 +191,17 @@ struct SummaryStore {
       req.httpBody = register
       req.setValue("application/json", forHTTPHeaderField: "Content-Type")
     }
+    if receipt != nil { req.setValue("1", forHTTPHeaderField: "X-Today-Receipt") }
     let (body, response) = try await URLSession.shared.data(for: req)
+    if let receipt, let http = response as? HTTPURLResponse,
+      let id = http.value(forHTTPHeaderField: "X-Today-Request-Id").flatMap(UUID.init(uuidString:)) {
+      // Do not forward the registration body or device token.
+      var ack = URLRequest(url: url.appendingPathComponent("receipt"), timeoutInterval: 3)
+      ack.httpMethod = "POST"
+      ack.setValue(req.value(forHTTPHeaderField: "Authorization"), forHTTPHeaderField: "Authorization")
+      ack.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      receipt(id, ack)
+    }
     guard (response as? HTTPURLResponse)?.statusCode == 200,
       defaults?.string(forKey: "endpoint") == base,
       defaults?.string(forKey: "today") == previous

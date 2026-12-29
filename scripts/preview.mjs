@@ -105,8 +105,10 @@ createServer(async (req, res) => {
             ? "siri"
             : "widget"
           : "app";
+      const id = crypto.randomUUID();
+      res.setHeader("X-Today-Request-Id", id);
       void diagnostics(db).record(
-        crypto.randomUUID(),
+        id,
         source,
         op,
         status,

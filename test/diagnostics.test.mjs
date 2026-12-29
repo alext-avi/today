@@ -120,3 +120,66 @@ test("an older Worker can accept mixed Siri diagnostics after rollback", async (
   );
   assert.equal(calls, 1);
 });
+
+test("client receipts annotate only the matching user, source and request once", async () => {
+  const db = database(),
+    d = diagnostics(db),
+    now = Date.now(),
+    id = crypto.randomUUID();
+  person(db, "UTC");
+  person(db, "UTC", undefined, "person-two");
+  await d.record(id, "widget", "register", 200, 70, "person-one");
+  const receipt = {
+    requestId: id,
+    source: "widget",
+    result: "cached",
+    ms: 235,
+    at: now,
+  };
+  const receive = (event, user = "person-one") =>
+    d.receive(user, { events: [event] });
+  for (const bad of [
+    { ms: -1 },
+    { ms: 120001 },
+    { result: "food" },
+    { requestId: "text" },
+    { token: "private" },
+    { result: "decoded" },
+  ])
+    await assert.rejects(receive({ ...receipt, ...bad }));
+  await receive(receipt, "person-two");
+  await receive({ ...receipt, source: "app", result: "decoded" });
+  await receive({ ...receipt, at: now - 604800001 });
+  assert.equal((await d.recent("person-one"))[0].clientResult, null);
+  await receive(receipt);
+  await receive({ ...receipt, result: "timeline" });
+  const rows = await d.recent("person-one", id.slice(0, 8), true);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].clientResult, "cached");
+  assert.equal(rows[0].clientMs, 235);
+  assert.equal(rows[0].duration, 70);
+  assert.equal(rows[0].clientAt, now);
+  assert.deepEqual(await d.recent("person-two"), []);
+});
+
+test("legacy workers can still receive offline outcomes mixed with receipts", async () => {
+  const legacy = { source: "watch", operation: "sync", status: 200, at: 1 };
+  const sent = [];
+  await uploadOutcomes(
+    [
+      legacy,
+      {
+        source: "app",
+        requestId: crypto.randomUUID(),
+        at: 1,
+        ms: 2,
+        result: "decoded",
+      },
+    ],
+    async (batch) => {
+      sent.push(batch);
+      if (sent.length === 1) throw new ResponseError(400, "unsupported");
+    },
+  );
+  assert.deepEqual(sent[1], [legacy]);
+});

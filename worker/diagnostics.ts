@@ -38,8 +38,27 @@ const clientEvent = z
     at: z.int().nonnegative(),
   })
   .strict();
+export const widgetReceipt = z.strictObject({
+  source: z.literal("widget"),
+  requestId: z.uuidv4(),
+  result: z.enum(["timeline", "cached", "unavailable"]),
+  at: z.int().nonnegative(),
+  ms: z.int().min(0).max(120000),
+});
+const receipt = z.union([
+  widgetReceipt,
+  widgetReceipt.extend({
+    source: z.literal("app"),
+    result: z.enum(["decoded", "http_error", "decode_error"]),
+  }),
+]);
 export const incoming = z
-  .object({ events: z.array(clientEvent).min(1).max(20) })
+  .object({
+    events: z
+      .array(z.union([clientEvent, receipt]))
+      .min(1)
+      .max(20),
+  })
   .strict();
 export function diagnostics(db: D1Database) {
   const insert = (
@@ -74,11 +93,11 @@ export function diagnostics(db: D1Database) {
         await db
           .prepare(
             // The inner limit keeps a search that finds nothing from reading everything.
-            "SELECT request_id AS id,at,source,operation,status,duration FROM (SELECT * FROM events WHERE " +
+            "SELECT request_id AS id,at,source,operation,status,duration,client_at AS clientAt,client_ms AS clientMs,client_result AS clientResult FROM (SELECT * FROM events WHERE " +
               (user === null ? "?1 IS NULL" : "user_id=?1") +
               " ORDER BY seq DESC LIMIT " +
               (user === null ? 20000 : 2000) +
-              ") WHERE at>=? AND (?=0 OR status>=400 OR status=204) AND request_id LIKE ? ORDER BY seq DESC LIMIT 100",
+              ") WHERE at>=? AND (?=0 OR status>=400 OR status=204 OR client_result IN ('cached','unavailable','decode_error','http_error')) AND request_id LIKE ? ORDER BY seq DESC LIMIT 100",
           )
           .bind(user, Date.now() - 604800000, +issues, ref + "%")
           .all()
@@ -93,15 +112,29 @@ export function diagnostics(db: D1Database) {
       if (valid.length)
         await db.batch(
           valid.map((e) =>
-            insert(
-              crypto.randomUUID(),
-              Math.min(e.at, now),
-              e.source,
-              e.operation,
-              e.status,
-              0,
-              user,
-            ),
+            "requestId" in e
+              ? db
+                  .prepare(
+                    "UPDATE events SET client_at=?,client_ms=?,client_result=? WHERE request_id=? AND user_id=? AND source=? AND client_at IS NULL AND at>=? AND (source='app' OR operation IN ('widget','register','unregister','unconfigured'))",
+                  )
+                  .bind(
+                    Math.min(e.at, now),
+                    e.ms,
+                    e.result,
+                    e.requestId,
+                    user,
+                    e.source,
+                    now - 604800000,
+                  )
+              : insert(
+                  crypto.randomUUID(),
+                  Math.min(e.at, now),
+                  e.source,
+                  e.operation,
+                  e.status,
+                  0,
+                  user,
+                ),
           ),
         );
     },
