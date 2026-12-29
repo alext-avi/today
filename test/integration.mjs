@@ -620,6 +620,7 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     items: wide.map((f) => ({ ...f, description: label, serving: label })),
   };
   // Bob, because Ann is close to the limit of 120 requests a minute.
+  const bobBefore = await read("/v1/today", { headers: bobAuth });
   const { logged: filled } = await read("/v1/log_items", json(large, bobAuth));
   assert.equal(filled.length, 20);
   for (const e of filled)
@@ -627,7 +628,15 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
       "/v1/remove_meal",
       json({ id: e.id, revision: e.revision }, bobAuth),
     );
-  await post("log_items", { ...large, padding: "x".repeat(64000) }, 413);
+  await request(
+    "/v1/log_items",
+    json({ ...large, padding: "x".repeat(64000) }, bobAuth),
+    413,
+  );
+  assert.equal(
+    (await read("/v1/today", { headers: bobAuth })).calories,
+    bobBefore.calories,
+  );
   assert.equal((await call("get_today")).calories, initial.calories);
   // A client with an older tool list omits slotId.
   const older = { ...food, id: randomUUID() };

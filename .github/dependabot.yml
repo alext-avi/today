@@ -15,10 +15,31 @@ updates:
         update-types: [minor, patch]
   - package-ecosystem: npm
     directory: "/mobile"
-    # Upgrade the compiler alongside Expo. Expo 55 export depends on TS 5 APIs.
+    # Expo decides these versions, so move them together with
+    # `npx expo install --fix`. Expo 55 export depends on TS 5 APIs.
+    # Keep `update-types`: with them, security updates still come through.
     ignore:
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "expo*"
+        update-types:
+          ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "@expo/*"
+        update-types:
+          ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "@types/react"
+        update-types:
+          ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "react*"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+      - dependency-name: "@react-native-async-storage/async-storage"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
     schedule:
       interval: weekly
       day: monday

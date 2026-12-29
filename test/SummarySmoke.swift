@@ -135,7 +135,7 @@ struct SummarySmoke {
     pace(
       day(1000, [goal("iron", "max", 18, 9.02, unknown: 1)]), "iron",
       "Iron pace · just over pace, 1 unknown")
-    pace(day(1000, [goal("iron", "max", 18, 18.0001)]), "iron", "Iron pace · over limit")
+    pace(day(1000, [goal("iron", "max", 18, 18.001)]), "iron", "Iron pace · 0.001 mg over limit")
     pace(day(1005, []), nil, "Calorie pace · 3 kcal over pace", at: mid.addingTimeInterval(60))
     pace(day(1000, [goal("iron", "max", 18, 18.02)]), "iron", "Iron pace · 0.02 mg over limit")
     pace(day(1000, [goal("iron", "min", 18, 8.98, unknown: 1)]), "iron",
