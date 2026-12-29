@@ -404,12 +404,28 @@ const routes = {
                     totals,
                   ).catch(() => "registration_failed")
                 : "registration_invalid";
-            trace.operation = registration;
-            console.info(
-              "Widget delivery",
-              registration,
-              registration === "registration_failed" ? 503 : 200,
-            );
+            const status =
+              registration === "registration_failed"
+                ? 503
+                : registration === "registration_invalid"
+                  ? 400
+                  : 200;
+            // The totals response still succeeds even when registration fails.
+            if (status === 200) trace.operation = registration;
+            else
+              ctx.waitUntil(
+                diagnostics(env.DB)
+                  .record(
+                    crypto.randomUUID(),
+                    "widget",
+                    registration,
+                    status,
+                    Date.now() - trace.started,
+                    who.userId,
+                  )
+                  .catch(() => console.warn("diagnostic write failed")),
+              );
+            console.info("Widget delivery", registration, status);
           }
           return json(nativeSummary(totals));
         }
