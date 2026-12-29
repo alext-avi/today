@@ -4,6 +4,13 @@ import Foundation
 @main
 struct SummarySmoke {
   static func main() throws {
+    let first = WidgetChoices(ids: WidgetChoices.fresh())
+    let second = WidgetChoices(ids: WidgetChoices.fresh())
+    for key in NutrientKey.allCases {
+      let id = first.ids[key.rawValue]!
+      precondition(first.key(id) == key && second.key(id) == nil)
+      precondition(first.key(key.rawValue) == nil && WidgetChoices(ids: [:]).key(id) == nil)
+    }
     let now = ISO8601DateFormatter().date(from: "2026-12-28T17:00:00Z")!
     func summary(_ goals: String, day: String = "2026-12-28") throws -> Summary {
       let json =
