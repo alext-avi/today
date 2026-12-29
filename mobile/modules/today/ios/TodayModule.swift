@@ -14,10 +14,15 @@ private let dietary: [NutrientKey: HKQuantityType] = [
   .calcium: HKQuantityType(.dietaryCalcium), .vitaminD: HKQuantityType(.dietaryVitaminD),
 ]
 
+// Downhill skiing is left out, because a lift and gravity do much of the distance.
 private let distances: Set<HKWorkoutActivityType> = [
   .running, .walking, .hiking, .cycling, .handCycling, .swimming, .rowing, .paddleSports,
   .crossCountrySkiing, .skatingSports, .wheelchairWalkPace, .wheelchairRunPace,
 ]
+private func hasDistance(_ workout: HKWorkout) -> Bool {
+  if #available(iOS 16.0, *), workout.workoutActivityType == .swimBikeRun { return true }
+  return distances.contains(workout.workoutActivityType)
+}
 private func activeCalories(of workout: HKWorkout) -> Double? {
   guard #available(iOS 16.0, *) else { return nil }
   return workout.statistics(for: active)?.sumQuantity()?.doubleValue(for: .kilocalorie())
@@ -45,14 +50,16 @@ public final class TodayModule: Module {
       if MealReminders.enabled { try await MealReminders.sync(json) }
     }
 
-    AsyncFunction("authorize") { (export: Bool, nutrients: [String]) async throws in
+    AsyncFunction("authorize") { 
+      (export: Bool, nutrients: [String], workouts: Bool) async throws in
       guard HKHealthStore.isHealthDataAvailable() else { throw TodayError.unavailable }
       let write: Set<HKSampleType> =
         export
         ? Set<HKSampleType>(
           nutrients.compactMap { NutrientKey(rawValue: $0).flatMap { dietary[$0] } }
         ).union([energy]) : []
-      try await self.store.requestAuthorization(toShare: write, read: export ? [] : [active, .workoutType()])
+      try await self.store.requestAuthorization(toShare: write, 
+        read: export ? [] : workouts ? [active, .workoutType()] : [active])
       if export
         && !write.allSatisfy({ self.store.authorizationStatus(for: $0) == .sharingAuthorized })
       {
@@ -66,30 +73,38 @@ public final class TodayModule: Module {
       calendar.timeZone = TimeZone(identifier: zone) ?? .current
       let now = Date()
       let day = DateInterval(start: calendar.startOfDay(for: now), end: now)
+      // iOS throws when it was never asked about a type. The other one still counts.
+      func known<T>(_ read: () async throws -> [T]) async throws -> [T] {
+        do { return try await read() } catch HKError.errorAuthorizationNotDetermined { return [] }
+      }
+      let today = HKQuery.predicateForSamples(withStart: day.start, end: day.end)
       // Health adds up the samples itself, so a phone and a Watch aren't both counted.
-      func energy(_ spans: [DateInterval]) async throws -> Double? {
-        let times = NSCompoundPredicate(
-          orPredicateWithSubpredicates: spans.map {
-            HKQuery.predicateForSamples(withStart: $0.start, end: $0.end)
-          })
-        return try await HKStatisticsQueryDescriptor(
-          predicate: .quantitySample(type: active, predicate: times), options: .cumulativeSum
-        ).result(for: self.store)?.sumQuantity()?.doubleValue(for: .kilocalorie())
+      // Short steps share out a sample that crosses midnight or the end of a workout.
+      let energy = try await known {
+        var steps = [(span: DateInterval, kcal: Double)]()
+        try await HKStatisticsCollectionQueryDescriptor(
+          predicate: .quantitySample(type: active, predicate: today), options: .cumulativeSum,
+          anchorDate: day.start, intervalComponents: DateComponents(minute: 5)
+        ).result(for: self.store).enumerateStatistics(from: day.start, to: day.end) { step, _ in
+          if let sum = step.sumQuantity() {
+            steps.append(
+              (
+                DateInterval(start: step.startDate, end: step.endDate),
+                sum.doubleValue(for: .kilocalorie())
+              ))
+          }
+        }
+        return steps
       }
-      let workouts = try await HKSampleQueryDescriptor(
-        predicates: [
-          .workout(HKQuery.predicateForSamples(withStart: day.start, end: day.end))
-        ], sortDescriptors: []
-      ).result(for: self.store).map { workout in
-        DayWorkout(
-          span: DateInterval(start: workout.startDate, end: workout.endDate),
-          kcal: activeCalories(of: workout),
-          distance: distances.contains(workout.workoutActivityType))
+      let workouts = try await known {
+        try await HKSampleQueryDescriptor(predicates: [.workout(today)], sortDescriptors: [])
+          .result(for: self.store).map { workout in
+            DayWorkout(
+              span: DateInterval(start: workout.startDate, end: workout.endDate),
+              kcal: activeCalories(of: workout), distance: hasDistance(workout))
+          }
       }
-      let moving = covered(workouts.filter(\.distance).map(\.span), in: day)
-      return dayActivity(
-        energy: try await energy([day]),
-        moving: moving.isEmpty ? 0 : try await energy(moving) ?? 0, workouts: workouts, day: day)
+      return dayActivity(energy: energy, workouts: workouts, day: day)
     }
 
     AsyncFunction("exportMeal") {

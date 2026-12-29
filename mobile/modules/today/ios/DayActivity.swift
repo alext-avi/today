@@ -21,27 +21,35 @@ func covered(_ spans: [DateInterval], in day: DateInterval) -> [DateInterval] {
   }
   return result
 }
-// `energy` is all of the day's active energy, and `moving` the part of it burned during
-// workouts with distance. Without any energy, use what the workouts say about themselves.
+private func seconds(_ spans: [DateInterval]) -> Double { spans.reduce(0) { $0 + $1.duration } }
+
+// `energy` is the day's active energy in short steps. Steps during workouts with distance
+// are moving. Without any energy, use what the workouts say about themselves.
 // nil means nothing could be read. iOS doesn't say whether that is a refusal.
-func dayActivity(energy: Double?, moving: Double, workouts: [DayWorkout], day: DateInterval)
+func dayActivity(energy: [(span: DateInterval, kcal: Double)], workouts: [DayWorkout], day: DateInterval)
   -> [String: Double]?
 {
-  if let energy {
-    let part = min(max(moving, 0), energy)
-    return ["moving": part, "other": energy - part]
-  }
   var sums = ["moving": 0.0, "other": 0.0]
-  var end = Date.distantPast
-  var found = false
-  for workout in workouts.sorted(by: { $0.span.start < $1.span.start }) {
-    guard let kcal = workout.kcal, workout.span.duration > 0, workout.span.start >= end,
-      let today = workout.span.intersection(with: day), today.duration > 0
-    else { continue }
-    sums[workout.distance ? "moving" : "other"]! +=
-      kcal * today.duration / workout.span.duration
-    end = workout.span.end
-    found = true
+  if !energy.isEmpty {
+    let runs = covered(workouts.filter(\.distance).map(\.span), in: day)
+    for step in energy {
+      let part = step.kcal * seconds(covered(runs, in: step.span)) / step.span.duration
+      sums["moving"]! += part
+      sums["other"]! += step.kcal - part
+    }
+    return sums
   }
-  return found ? sums : nil
+  var counted = [DateInterval]()
+  // Where two workouts overlap, the one with distance keeps the time they share.
+  for workout in workouts.sorted(by: {
+    $0.distance == $1.distance ? $0.span.start < $1.span.start : $0.distance
+  }) {
+    guard let kcal = workout.kcal, workout.span.duration > 0 else { continue }
+    let next = covered(counted + [workout.span], in: day)
+    guard !next.isEmpty else { continue }
+    sums[workout.distance ? "moving" : "other"]! +=
+      kcal * (seconds(next) - seconds(counted)) / workout.span.duration
+    counted = next
+  }
+  return counted.isEmpty ? nil : sums
 }

@@ -172,6 +172,8 @@ function Dashboard() {
     [activity, setActivity] = useState(false),
     [write, setWrite] = useState(false),
     [active, setActive] = useState<Reading | null>(null);
+  // Health refused the last read, for example because the phone was locked.
+  const [unread, setUnread] = useState(false);
   const [slotId, setSlotId] = useState<string | null>(null);
   const [edit, setEdit] = useState<Entry>(),
     [desc, setDesc] = useState(""),
@@ -360,7 +362,7 @@ function Dashboard() {
     let d = await api(k, action, input);
     setData(d);
     noteHealth("");
-    if (action !== "today")
+    if (action !== "today" && action !== "set_activity")
       setPanel(
         ["save_pantry", "save_meal", "remove_saved", "remove_pantry"].includes(
           action,
@@ -384,6 +386,7 @@ function Dashboard() {
         failure("health", "activity");
       }
       setActive(reading ?? null);
+      setUnread(reading === undefined);
       const last = counting.current;
       // Around midnight, the phone may have read a different day than the server's.
       const sameDay = early === d.day && day(d.zone) === d.day;
@@ -603,15 +606,16 @@ function Dashboard() {
       setProposal(undefined);
     });
   }
-  async function authorize(exporting: boolean) {
+  async function authorize(exporting: boolean, workouts = false) {
     if (!native) throw Error("Install a native iOS build to use Health.");
     try {
-      await native.authorize(exporting, tracked);
+      await native.authorize(exporting, tracked, workouts);
     } catch (e) {
       failure("health", "authorize");
       throw e;
     }
   }
+  const reads = !counting.current ? "off" : unread ? "failed" : "on";
   function countActivity(
     level: Level | "off",
     calories?: number,
@@ -621,7 +625,7 @@ function Dashboard() {
       async () => {
         // iOS asks only for what it hasn't asked before.
         if (level !== "off" && !(counting.current && data?.activity)) {
-          await authorize(false);
+          await authorize(false, true);
           await Storage.setItem("counting", "");
           counting.current = { day: "", at: 0 };
         }
@@ -763,7 +767,7 @@ function Dashboard() {
         health={
           native
             ? {
-                reading: !!counting.current,
+                reading: reads,
                 exporting: write,
                 export: (on) => toggle(on, true, true),
                 count: (level, calories) =>
@@ -1415,11 +1419,9 @@ function Dashboard() {
                     </Text>
                     <Text style={s.section}>Count activity</Text>
                     <ActivityChoice
-                      // Start again from the saved goal when it changes.
-                      key={current?.goals?.calories}
                       goal={current?.goals?.calories ?? null}
                       activity={current?.activity ?? null}
-                      connected={!!counting.current}
+                      reading={reads}
                       busy={busy}
                       save={(level, calories) =>
                         void countActivity(level, calories)

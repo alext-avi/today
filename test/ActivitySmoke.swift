@@ -23,35 +23,34 @@ import Foundation
       covered([span(-1, 1), span(19, 21), span(22, 23)], in: day) == [span(0, 1), span(19, 20)],
       "only the part inside the day")
 
+    func steps(_ parts: (Double, Double, Double)...) -> [(span: DateInterval, kcal: Double)] {
+      parts.map { (span($0.0, $0.1), $0.2) }
+    }
     let run = workout(7, 8, 600)
-    expect(
-      dayActivity(energy: 900, moving: 600, workouts: [run], day: day), 600, 300,
-      "a workout comes out of the day's total")
-    expect(
-      dayActivity(energy: 500, moving: 510, workouts: [run], day: day), 500, 0,
-      "never more than the day's total")
-    expect(
-      dayActivity(energy: 300, moving: 0, workouts: [], day: day), 0, 300, "energy alone")
-
     let lift = workout(17, 18, 200, distance: false)
-    expect(
-      dayActivity(energy: nil, moving: 0, workouts: [lift, run], day: day), 600, 200,
-      "workouts alone")
-    expect(
-      dayActivity(energy: nil, moving: 0, workouts: [run, workout(7.5, 8.5, 550)], day: day), 600,
-      0, "workouts that overlap count once")
-    expect(
-      dayActivity(energy: nil, moving: 0, workouts: [workout(-1, 1, 400)], day: day), 200, 0,
-      "a workout across midnight is shared between the days")
-    expect(
-      dayActivity(energy: nil, moving: 0, workouts: [workout(5, 6, nil), run], day: day), 600, 0,
-      "a workout without readable calories is left out")
+    func check(
+      _ energy: [(span: DateInterval, kcal: Double)], _ workouts: [DayWorkout], _ moving: Double,
+      _ other: Double, _ rule: String
+    ) { expect(dayActivity(energy: energy, workouts: workouts, day: day), moving, other, rule) }
+
+    let all = steps((6, 7, 100), (7, 8, 600), (17, 18, 200))
+    check(all, [run, lift], 600, 300, "a run comes out of the day's total")
+    check(all, [], 0, 900, "energy alone")
+    check(steps((7.5, 8.5, 100)), [run], 50, 50, "a step half inside a run is shared")
+    check(steps((7, 8, 600)), [run, workout(7, 8, 590)], 600, 0, "the same run twice counts once")
+
+    check([], [lift, run], 600, 200, "workouts alone")
+    check([], [run, workout(7.5, 8.5, 500)], 850, 0, "only the part that doesn't overlap is added")
+    check(
+      [], [workout(6.5, 7.25, 90, distance: false), run], 600, 60,
+      "a run isn't lost to a workout that overlaps it")
+    check([], [workout(-1, 1, 400)], 200, 0, "a workout across midnight is shared between days")
+    check([], [workout(5, 6, nil), run], 600, 0, "unreadable calories are left out")
 
     precondition(
-      dayActivity(energy: nil, moving: 0, workouts: [workout(5, 6, nil)], day: day) == nil,
+      dayActivity(energy: [], workouts: [workout(5, 6, nil)], day: day) == nil,
       "nothing readable is not zero")
-    precondition(
-      dayActivity(energy: nil, moving: 0, workouts: [], day: day) == nil, "no data is not zero")
+    precondition(dayActivity(energy: [], workouts: [], day: day) == nil, "no data is not zero")
     print("Activity counting passed")
   }
 }

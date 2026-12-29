@@ -33,12 +33,12 @@ import {
   widgetText,
 } from "../welcome";
 import type { Level } from "../activity";
-import { ActivityChoice } from "./ActivityChoice";
+import { ActivityChoice, type Reads } from "./ActivityChoice";
 import { Button, Field, Toggle } from "./Controls";
 import { useTheme } from "./Theme";
 
 export type Health = {
-  reading: boolean;
+  reading: Reads;
   exporting: boolean;
   export: (on: boolean) => Promise<void>;
   count: (level: Level | "off", calories?: number) => Promise<void>;
@@ -366,10 +366,17 @@ export function Welcome({
                 <ActivityChoice
                   goal={today?.goals?.calories ?? null}
                   activity={today?.activity ?? null}
-                  connected={health.reading}
+                  reading={health.reading}
                   busy={busy}
                   save={(level, calories) =>
-                    void run(() => health.count(level, calories), healthError)
+                    void run(async () => {
+                      await health.count(level, calories);
+                      if (!calories) return;
+                      // Going back to Goals must show the new base.
+                      const base = { calories: String(calories) };
+                      setStart((g) => g && { ...g, ...base });
+                      setFields((g) => g && { ...g, ...base });
+                    }, healthError)
                   }
                 />
               ) : (

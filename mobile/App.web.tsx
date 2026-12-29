@@ -42,7 +42,7 @@ function WelcomePreview() {
       }
       close={() => setOpen(false)}
       health={{
-        reading: !!today?.activity,
+        reading: today?.activity ? "on" : "off",
         exporting,
         notice: options.get("notice") ?? undefined,
         export: async (on) => {

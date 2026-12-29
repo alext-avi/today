@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Text, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, Platform, Text, View } from "react-native";
 import { levels, percent, type Activity, type Level } from "../activity";
 import { validCalories } from "../welcome";
 import { Button, Field } from "./Controls";
@@ -10,23 +10,26 @@ const names = { lower: "Lower", standard: "Standard", higher: "Higher" };
 export function activityText({ calories, goal }: Activity) {
   if (calories === null) return "Activity isn’t included yet";
   const n = (v: number) => v.toLocaleString("en-US");
-  return `${n(goal - calories)} base + about ${n(calories)} from activity`;
+  const added = calories < 10 ? "less than 10" : `about ${n(calories)}`;
+  return `${n(goal - calories)} base + ${added} from activity`;
 }
+
+// Whether this iPhone reads Apple Health for it. A chat app or another phone may have
+// turned activity on. "failed" is only the last try, for example while locked.
+export type Reads = "off" | "failed" | "on";
 
 // Turns activity on, off, up or down. Used in setup and in Settings.
 export function ActivityChoice({
   goal,
   activity,
-  connected,
+  reading,
   busy,
   save,
 }: {
   // The base goal, or null when none is set.
   goal: number | null;
   activity: Activity | null;
-  // Whether this iPhone reads Apple Health for it. A chat app or another phone may
-  // have turned activity on.
-  connected: boolean;
+  reading: Reads;
   busy: boolean;
   // Asks for Health access first when turning it on.
   save: (level: Level | "off", calories?: number) => void;
@@ -34,6 +37,22 @@ export function ActivityChoice({
   const { s } = useTheme();
   const [base, setBase] = useState(goal ? String(goal) : "");
   const [level, setLevel] = useState<Level>("standard");
+  const [from, setFrom] = useState(goal);
+  if (goal !== from) {
+    setFrom(goal);
+    setBase(goal ? String(goal) : "");
+  }
+  const result = activity ? activityText(activity) : "";
+  // iOS has no live regions. Say what changed, but not what was there already.
+  const said = useRef(result);
+  useEffect(() => {
+    if (said.current === result) return;
+    said.current = result;
+    if (Platform.OS === "ios")
+      AccessibilityInfo.announceForAccessibility(
+        result || "Activity isn’t counted",
+      );
+  }, [result]);
   if (!goal)
     return (
       <Text style={s.body}>
@@ -76,16 +95,18 @@ export function ActivityChoice({
       {activity ? (
         <>
           <Text accessibilityLiveRegion="polite" style={s.bold}>
-            {activityText(activity)}
+            {result}
           </Text>
           <Text style={s.small}>
-            {!connected
+            {reading === "off"
               ? "This iPhone isn’t reading Apple Health, so it can’t send your activity."
-              : activity.calories === null
-                ? "Today found no activity in Apple Health. iOS doesn’t say why. To check, open the Health app, tap your picture, then Apps, then Today, and allow Active Energy and Workouts."
-                : "Missing a workout? Open the Health app, tap your picture, then Apps, then Today, and allow Active Energy and Workouts."}
+              : activity.calories === null && reading === "failed"
+                ? "Today couldn’t read Apple Health just now. It tries again when you open the app."
+                : activity.calories === null
+                  ? "Today found no activity in Apple Health. iOS doesn’t say why. To check, open the Health app, tap your picture, then Apps, then Today, and allow Active Energy and Workouts."
+                  : "Missing a workout? Open the Health app, tap your picture, then Apps, then Today, and allow Active Energy and Workouts."}
           </Text>
-          {!connected && (
+          {reading === "off" && (
             <Button
               text="Read activity on this iPhone"
               disabled={busy}
@@ -102,8 +123,8 @@ export function ActivityChoice({
       ) : (
         <>
           <Text style={s.small}>
-            iOS asks for your active energy and workouts next. Today’s server
-            gets one total for the day, never your workouts.
+            iOS may ask to share your active energy and workouts next. Today’s
+            server gets one total for the day, never your workouts.
           </Text>
           <Button
             text="Count my activity"

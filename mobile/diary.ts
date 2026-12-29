@@ -131,7 +131,11 @@ export const native = requireOptionalNativeModule<{
   setTheme: (name: string) => Promise<void>;
   outcomes: () => Promise<Outcome[]>;
   acknowledge: (through: number) => Promise<void>;
-  authorize: (write: boolean, types: string[]) => Promise<void>;
+  authorize: (
+    write: boolean,
+    types: string[],
+    workouts: boolean,
+  ) => Promise<void>;
   activity: (zone: string) => Promise<Reading | null>;
   snapshot: (
     json: string,

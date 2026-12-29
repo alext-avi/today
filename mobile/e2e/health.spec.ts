@@ -23,7 +23,8 @@ async function phone(page: Page, reading: Reading | null | "locked") {
               : name === "snapshot"
                 ? async (text: string) => void (state.saved = text)
                 : name === "authorize"
-                  ? async () => void state.asked++
+                  ? async (_: boolean, __: string[], workouts: boolean) =>
+                      void (state.asked += workouts ? 1 : 0)
                   : name === "activity"
                     ? async () => {
                         if (state.reading === "locked") throw Error("Locked");
@@ -93,6 +94,8 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   ).toBeVisible();
   await page.getByRole("radio", { name: "Standard" }).click();
   await expect(parts).toBeVisible();
+  await button(page, "Back").click();
+  await expect(page.getByLabel("Calories · kcal")).toHaveValue("1700");
   await button(page, "Close setup").click();
   await expect(parts).toBeVisible();
   await expect(page.getByText("/ 2340 kcal")).toBeVisible();
@@ -103,6 +106,11 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   await expect(page.getByLabel("Calories · kcal")).toHaveValue("1700");
   await expect(button(page, "Stop counting activity")).toBeVisible();
   await shot("activity-settings");
+  // Changing the level keeps Settings and its unsaved edits open.
+  await page.getByLabel("Protein · g").fill("99");
+  await page.getByRole("radio", { name: "Lower" }).click();
+  await expect(page.getByText(/about 480 from/).first()).toBeVisible();
+  await expect(page.getByLabel("Protein · g")).toHaveValue("99");
   await button(page, "Stop counting activity").click();
   await expect(page.getByText("/ 1700 kcal")).toBeVisible();
   await expect(parts).toHaveCount(0);
@@ -112,7 +120,7 @@ for (const [name, reading, text] of [
   ["energy without workouts", { moving: 0, other: 800 }, "about 400 from"],
   ["workouts without energy", { moving: 500, other: 0 }, "about 450 from"],
   ["nothing readable", null, "Activity isn’t included yet"],
-  ["a locked phone", "locked", "Activity isn’t included yet"],
+  ["a locked phone", "locked", /couldn’t read Apple Health just now/],
 ] as const)
   test("the day is true with " + name, async ({ page }, info) => {
     await phone(page, reading);
@@ -177,10 +185,9 @@ test("a phone sends nothing until its owner chooses that here", async ({
   await expect(page.getByText("Activity isn’t included yet")).toBeVisible();
   await page.getByLabel("Settings", { exact: true }).click();
   await button(page, "Read activity on this iPhone").click();
-  await expect(page.getByText(/about 270 from/)).toBeVisible();
+  await expect(page.getByText(/about 270 from/).first()).toBeVisible();
   expect(await page.evaluate("asked")).toBe(1);
   // Showing the number is this phone's choice, and doesn't change counting.
-  await page.getByLabel("Settings", { exact: true }).click();
   await page.getByLabel("Show active energy").click();
   await expect(page.getByLabel("Show active energy")).not.toBeChecked();
   expect((await today(page)).activity.calories).toBe(270);
