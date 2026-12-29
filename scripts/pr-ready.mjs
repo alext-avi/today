@@ -189,7 +189,7 @@ export const report = (number, pr, found) => [
   ...(found.length
     ? []
     : [
-        `Merge: gh pr merge ${number} --squash --match-head-commit ${pr.headRefOid}`,
+        `Merge: gh pr merge ${number} --squash --body "" --match-head-commit ${pr.headRefOid}`,
       ]),
 ];
 

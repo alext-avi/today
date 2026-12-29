@@ -308,7 +308,7 @@ test("other people's pull requests are left to the owner", () => {
 test("only a ready pull request gets a merge command, pinned to its commit", () => {
   assert.equal(
     report(5, pr(), []).at(-1),
-    `Merge: gh pr merge 5 --squash --match-head-commit ${head}`,
+    `Merge: gh pr merge 5 --squash --body "" --match-head-commit ${head}`,
   );
   assert.doesNotMatch(report(5, pr(), ["ios is pending."]).join(), /merge/);
 });

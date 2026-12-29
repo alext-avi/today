@@ -23,6 +23,10 @@ Work only on pull requests that this GitHub account opened from this repository.
 
 `node scripts/codex-review.mjs <number>` has Codex read the latest commit. Run it in the background, once everything else is fixed, because every new commit needs a new run. Read the report. If it holds anything private, don't post it, and tell the owner. Otherwise save it to a file, post it unchanged with `gh pr comment <number> --body-file <file>` and work its findings like any others. When it prints NOT RUN, say so on the board, with the reason. The pull request isn't ready until Codex has read it, because a merge deploys and Codex is the one who checks the cost.
 
+## Antigravity
+
+`node scripts/antigravity-review.mjs <number> [screenshot.png ...]` runs once per pull request, on the commit that is otherwise ready. Pass the browser tests' screenshots of the screens that changed, from `mobile/artifacts/<date>/<build>/web`. They must hold only made-up data. Post the report like Codex's. If it prints NOT RUN, say so on the board and go on.
+
 ## CodeRabbit
 
 It reviews once, when a pull request leaves draft or opens, and not after later pushes. When the fixes are done, comment `@coderabbitai review` once for the final commit. The free plan allows about one an hour, and its comment says when the next one opens. A neutral check means that it hasn't reviewed, which is not a pass. This doesn't block, but say on the board which commit it reviewed.

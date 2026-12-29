@@ -3,7 +3,7 @@
 // It takes a few minutes, so run it in the background. Without a review it prints
 // "NOT RUN" and exits with 2, which is never a pass.
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -53,9 +53,14 @@ ${issues.map((issue) => `# Ticket ${issue.number}: ${issue.title}\n\n${issue.bod
 `;
 }
 
-async function review(number, temp, stop) {
+// The owner's pull request, its tickets, and a clone of its latest commit without
+// secrets or a way to push.
+export function checkout(number, temp) {
   const run = (command, ...args) =>
-    execFileSync(command, args, { encoding: "utf8" }).trim();
+    execFileSync(command, args, {
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    }).trim();
   const fields = "title,body,baseRefName,headRefOid,isCrossRepository,author";
   const pr = JSON.parse(run("gh", "pr", "view", number, "--json", fields));
   const me = run("gh", "api", "user", "--jq", ".login");
@@ -78,14 +83,25 @@ async function review(number, temp, stop) {
   run("git", "clone", "-q", "--shared", "--no-checkout", ".", folder);
   run("git", "-C", folder, "checkout", "-q", "--detach", pr.headRefOid);
   run("git", "-C", folder, "remote", "remove", "origin");
+  const diff = () => run("git", "-C", folder, "diff", `${base}...HEAD`);
+  return { pr, issues, base, folder, diff };
+}
 
-  const report = join(temp, "report.md");
+// Starts a reviewer without the secrets in this process's environment.
+export function start(command, args, stdio, stop) {
   const { HOME, PATH, TMPDIR, USER } = process.env;
-  const child = spawn("codex", options(folder, report), {
-    stdio: ["pipe", "ignore", "inherit"],
+  return spawn(command, args, {
+    stdio,
     env: { HOME, PATH, TMPDIR, USER },
     signal: AbortSignal.any([stop.signal, AbortSignal.timeout(45 * 60 * 1000)]),
   });
+}
+
+async function review(number, temp, stop) {
+  const { pr, issues, base, folder } = checkout(number, temp);
+  const report = join(temp, "report.md");
+  const stdio = ["pipe", "ignore", "inherit"];
+  const child = start("codex", options(folder, report), stdio, stop);
   // Codex can stop before it reads this. Its exit status tells.
   child.stdin.on("error", () => {});
   child.stdin.end(brief(pr, issues, base));
@@ -98,23 +114,27 @@ async function review(number, temp, stop) {
   return `Codex reviewed ${pr.headRefOid} with ${model}.\n\n${text}\n\n<!-- codex -->`;
 }
 
-if (import.meta.main ?? process.argv[1] === import.meta.filename) {
+// Prints the review of the pull request named on the command line, or NOT RUN.
+export async function main(name, usage, review) {
   const number = process.argv[2];
   if (!/^\d+$/.test(number ?? "")) {
-    console.error("Usage: node scripts/codex-review.mjs <number>");
+    console.error("Usage: node scripts/" + usage);
     process.exit(2);
   }
   // Without these, stopping the script would leave Codex running.
   const stop = new AbortController();
   for (const signal of ["SIGINT", "SIGTERM"])
     process.once(signal, () => stop.abort());
-  const temp = mkdtempSync(join(tmpdir(), "codex-review-"));
+  const temp = mkdtempSync(join(realpathSync(tmpdir()), "review-"));
   try {
     console.log(await review(number, temp, stop));
   } catch (error) {
-    console.log(`Codex review: NOT RUN. ${error.message}`);
+    console.log(`${name} review: NOT RUN. ${error.message}`);
     process.exitCode = 2;
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
 }
+
+if (import.meta.main ?? process.argv[1] === import.meta.filename)
+  await main("Codex", "codex-review.mjs <number>", review);
