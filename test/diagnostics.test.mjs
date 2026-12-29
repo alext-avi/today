@@ -271,3 +271,19 @@ test("app reports stay bounded when disconnected", () => {
   assert.equal(pending.size, 64);
   assert.equal(pending.keys().next().value, "16");
 });
+test("repeated successful Health pages skip receipts but HTTP failures can be paired", async () => {
+  const db = database(),
+    d = diagnostics(db);
+  person(db, "UTC");
+  for (const status of [200, 503]) {
+    const requestId = crypto.randomUUID();
+    await d.record(requestId, "app", "changes", status, 10, "person-one");
+    const result = status === 200 ? "decoded" : "http_error";
+    await d.receive("person-one", {
+      events: [{ source: "app", requestId, result, ms: 80, at: Date.now() }],
+    });
+    const latest = (await d.recent("person-one"))[0];
+    assert.equal(latest.duration, 10);
+    assert.equal(latest.clientResult, status === 200 ? null : result);
+  }
+});

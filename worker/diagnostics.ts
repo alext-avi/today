@@ -121,7 +121,7 @@ export function diagnostics(db: D1Database) {
           "requestId" in e
             ? db
                 .prepare(
-                  "UPDATE events SET client_at=?,client_ms=?,client_result=? WHERE request_id=? AND user_id=? AND source=? AND client_at IS NULL AND at>=? AND (source='app' OR operation IN ('widget','register','unregister','unconfigured'))",
+                  "UPDATE events SET client_at=?,client_ms=?,client_result=? WHERE source IN ('app','widget') AND (operation!='changes' OR status>=400) AND request_id=? AND user_id=? AND source=? AND client_at IS NULL AND at>=? AND (source='app' OR operation IN ('widget','register','unregister','unconfigured'))",
                 )
                 .bind(
                   Math.min(e.at, now),

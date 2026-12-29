@@ -294,7 +294,8 @@ export async function api<T = Today>(
       body: body ? JSON.stringify(body) : undefined,
       signal: controller.signal,
     });
-    if (measure) ref = response.headers.get("X-Today-Request-Id");
+    if (measure && !(route.split("?")[0] === "changes" && response.ok))
+      ref = response.headers.get("X-Today-Request-Id");
     result = "network_error";
     const raw = await response.text();
     result = "decode_error";
