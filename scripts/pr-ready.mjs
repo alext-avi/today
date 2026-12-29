@@ -33,7 +33,7 @@ const settled = (text = "") => {
 const section = (body, heading) =>
   (
     body
-      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
       .split(/^## /m)
       .find((part) => part.startsWith(heading)) ?? ""
   )

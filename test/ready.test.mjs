@@ -340,7 +340,9 @@ test("hidden text, look-alike statuses and later edits don't count", () => {
     /## Review[\s\S]*(?=## Not tested)/,
     "<!--\n$&-->\n",
   );
-  assert.ok(problems(pr({ body: hidden })).length);
+  const unclosed = pr().body.replace("## Review", "<!--\n$&");
+  for (const body of [hidden, unclosed])
+    assert.ok(problems(pr({ body })).length);
   only(
     {
       checks: list([
