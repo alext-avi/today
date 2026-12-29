@@ -242,11 +242,6 @@ const hasItems =
   "CASE WHEN json_valid(food) THEN json_type(food,'$.items') END IS NOT NULL";
 export const storedSlot =
   "CASE WHEN json_valid(food) THEN json_object('slotId',json_extract(food,'$.slotId')) ELSE '{}' END";
-// Change numbers in a query, such as "3,102".
-export const seqs = z
-  .string()
-  .regex(/^\d{1,15}(,\d{1,15}){0,49}$/)
-  .transform((list) => list.split(",").map(Number));
 // Every statement below is scoped by user_id. Keep it first in each WHERE clause.
 export function diary(
   db: D1Database,
@@ -261,25 +256,6 @@ export function diary(
     .slice(0, 10);
   const sql = (q: string, ...values: unknown[]) =>
     db.prepare(q).bind(...values);
-  // Changes for Apple Health, with the meal's current values. Only a meal's latest change
-  // counts, so intermediate revisions don't export the same sample repeatedly. The index
-  // finds it, so reading a page doesn't scan the ones after it.
-  const feed = async (which: string, value: number | string) =>
-    (
-      await sql(
-        "WITH latest AS (SELECT seq,entry FROM entry_changes AS c INDEXED BY change_feed WHERE user_id=?1 AND NOT EXISTS (SELECT 1 FROM entry_changes WHERE user_id=?1 AND entry=c.entry AND seq>c.seq) AND " +
-          which +
-          ") SELECT latest.seq," +
-          fields +
-          ",deleted FROM latest JOIN entries ON entries.user_id=?1 AND latest.entry=entries.id ORDER BY latest.seq",
-        user,
-        value,
-      ).all<Parameters<typeof decode>[0] & { id: string }>()
-    ).results.map((r) => ({
-      ...decode(r),
-      // Meal ids repeat across people, who may share one phone's Health store.
-      sync: user + "." + r.id,
-    }));
   // D1 runs the batch in one transaction. Only a successful diary mutation
   // can create a regular. Replays and stale revisions change zero rows.
   const favoriteGuard =
@@ -979,12 +955,22 @@ export function diary(
       }
       return today();
     },
-    changes: (after: number) => feed("seq>?2 ORDER BY seq LIMIT 100", after),
-    // The ones Apple Health refused, by number.
-    pendingChanges: (list: number[]) =>
-      feed(
-        "seq IN (SELECT value FROM json_each(?2)) ORDER BY seq",
-        JSON.stringify(list),
-      ),
+    changes: async (after: number) =>
+      (
+        await sql(
+          // Each event references current values. Paginate by the last change per meal
+          // so intermediate revisions don't export the same sample repeatedly. Looking
+          // that up in the index keeps a page from reading every change after it.
+          "WITH latest AS (SELECT entry,seq FROM entry_changes AS c INDEXED BY change_feed WHERE user_id=?1 AND seq>?2 AND NOT EXISTS (SELECT 1 FROM entry_changes WHERE user_id=?1 AND entry=c.entry AND seq>c.seq) ORDER BY seq LIMIT 100) SELECT latest.seq," +
+            fields +
+            ",deleted FROM latest JOIN entries ON entries.user_id=?1 AND latest.entry=entries.id ORDER BY latest.seq",
+          user,
+          after,
+        ).all()
+      ).results.map((r) => ({
+        ...decode(r),
+        // Meal ids repeat across people, who may share one phone's Health store.
+        sync: user + "." + r.id,
+      })),
   };
 }

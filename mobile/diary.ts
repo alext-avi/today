@@ -572,11 +572,13 @@ export async function restore(): Promise<Session | null> {
 export async function sync(key: string) {
   const bridge = native;
   if (!bridge) return 0;
-  type Change = Entry & { seq: number; deleted: number; sync: string };
   return exportChanges(
     await Storage.getItem("cursor"),
-    (after) => api<Change[]>(key, "changes?after=" + after),
-    (seqs) => api<Change[]>(key, "pending_changes?seqs=" + seqs),
+    (after) =>
+      api<(Entry & { seq: number; deleted: number; sync: string })[]>(
+        key,
+        "changes?after=" + after,
+      ),
     (m) =>
       bridge.exportMeal(
         m.sync,

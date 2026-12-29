@@ -1,4 +1,4 @@
-// Persist only sequence numbers. Refused rows are read again from the server, so newer
+// Persist only sequence numbers. Re-read failed rows from the server so newer
 // corrections or deletions replace old values before a retry.
 type Progress = { through: number; pending: number[] };
 function restore(raw: string | null): Progress {
@@ -19,18 +19,13 @@ function restore(raw: string | null): Progress {
   return { through: 0, pending: [] };
 }
 
-// The server takes up to this many numbers at once.
-const group = 50;
-
 export async function exportChanges<T extends { seq: number }>(
   raw: string | null,
   read: (after: number) => Promise<T[]>,
-  // Only the changes that are still a meal's latest. `read` brings the newer ones.
-  readAgain: (seqs: number[]) => Promise<T[]>,
   write: (change: T) => Promise<void>,
   persist: (json: string) => Promise<void>,
 ) {
-  let { through, pending: waiting } = restore(raw);
+  let { through, pending } = restore(raw);
   const failed: number[] = [];
   const attempt = async (item: T) => {
     try {
@@ -40,7 +35,7 @@ export async function exportChanges<T extends { seq: number }>(
     }
   };
   const save = () =>
-    persist(JSON.stringify({ through, pending: [...waiting, ...failed] }));
+    persist(JSON.stringify({ through, pending: [...pending, ...failed] }));
   for (;;) {
     const page = await read(through);
     for (const item of page) {
@@ -52,14 +47,18 @@ export async function exportChanges<T extends { seq: number }>(
     await save();
     if (page.length < 100) break;
   }
-  // Stop at the first group with a refusal, so that a refresh costs the same however many
-  // are waiting. Refused ones go to the back, so every meal gets its turn.
+  // Retry a page at a time, and stop at one with another refusal, so that a refresh costs
+  // the same however long the history is. Refused ones go to the back and take turns.
   const before = failed.length;
-  while (waiting.length && failed.length === before) {
-    const asked = waiting.slice(0, group);
-    for (const item of await readAgain(asked)) await attempt(item);
-    waiting = waiting.slice(group);
+  while (pending.length && failed.length === before) {
+    const first = pending[0];
+    const page = await read(first - 1);
+    const last = page.length < 100 ? through : page[page.length - 1].seq;
+    const covered = new Set(pending.filter((n) => n >= first && n <= last));
+    for (const item of page) if (covered.has(item.seq)) await attempt(item);
+    // One that the feed no longer has was replaced by a newer change.
+    pending = pending.filter((n) => !covered.has(n));
     await save();
   }
-  return waiting.length + failed.length;
+  return pending.length + failed.length;
 }

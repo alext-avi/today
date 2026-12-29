@@ -186,14 +186,6 @@ test("Health export catches up once per changed meal over multiple pages", async
   assert.equal(all.at(-1).deleted, 1);
   assert.equal(all.at(-2).protein, 50);
   assert.deepEqual(await d.changes(all.at(-1).seq), []);
-  // By number: only the latest change of a meal, and only the person's own.
-  const asked = all.slice(0, 2).map((r) => r.seq);
-  assert.deepEqual(await d.pendingChanges(asked), all.slice(0, 2));
-  assert.deepEqual(await d.pendingChanges([1, 2, asked[0]]), [all[0]]);
-  assert.deepEqual(
-    await person(db, zone, now, "someone-else").pendingChanges(asked),
-    [],
-  );
 });
 
 test("a new favorite commits with a meal, never on stale edits, duplicates or retries", async () => {

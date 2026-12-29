@@ -8,7 +8,7 @@ import { readFile } from "node:fs/promises";
 import { database } from "../test/database.mjs";
 import { diagnostics } from "../worker/diagnostics.ts";
 import { account } from "../worker/accounts.ts";
-import { Conflict, diary, schemas, seqs } from "../worker/diary.ts";
+import { Conflict, diary, schemas } from "../worker/diary.ts";
 const persistent = process.argv.includes("--simulator");
 const port = persistent ? 4189 : 4187;
 const host = "127.0.0.1:" + port;
@@ -169,13 +169,6 @@ createServer(async (req, res) => {
         );
         if (!Number.isSafeInteger(after) || after < 0) return send(400, {});
         return send(200, await service().changes(after));
-      }
-      if (path === "/v1/pending_changes") {
-        const list = seqs.safeParse(
-          new URL(req.url, "http://127.0.0.1:4187").searchParams.get("seqs"),
-        );
-        if (!list.success) return send(400, {});
-        return send(200, await service().pendingChanges(list.data));
       }
       const action = path.slice(4);
       if (

@@ -710,25 +710,7 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     assert.ok(
       !(await text("tools/call", today, bearer)).includes("Private soup"),
     );
-  // The export feed, by number: nothing without a session, and bad lists are refused.
-  const { status } = await request("/v1/pending_changes?seqs=1");
-  assert.equal(status, 401);
-  for (const [list, answer] of [
-    ["1,2", 200],
-    ["", 400],
-    ["1,x", 400],
-    [Array(51).fill(1).join(), 400],
-  ])
-    assert.equal(
-      (await request("/v1/pending_changes?seqs=" + list, { headers: bobAuth }))
-        .status,
-      answer,
-    );
-  for (const path of [
-    "/v1/today",
-    "/v1/changes?after=0",
-    "/v1/pending_changes?seqs=1,2,3,4,5",
-  ])
+  for (const path of ["/v1/today", "/v1/changes?after=0"])
     assert.ok(
       !(await (await request(path, { headers: bobAuth })).text()).includes(
         "Private soup",

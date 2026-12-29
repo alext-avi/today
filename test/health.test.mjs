@@ -13,17 +13,18 @@ function phone(count, refuses, saved = "0") {
     tried: [],
     offline: false,
   };
-  const answer = (rows) => {
-    state.requests++;
-    if (state.offline) throw Error("offline");
-    return rows;
-  };
-  state.sync = () =>
-    exportChanges(
+  // One refresh.
+  state.next = async () => {
+    state.requests = 0;
+    state.written = [];
+    state.tried = [];
+    return exportChanges(
       state.saved,
-      async (after) =>
-        answer(state.data.filter((x) => x.seq > after).slice(0, 100)),
-      async (seqs) => answer(state.data.filter((x) => seqs.includes(x.seq))),
+      async (after) => {
+        state.requests++;
+        if (state.offline) throw Error("offline");
+        return state.data.filter((x) => x.seq > after).slice(0, 100);
+      },
       async (row) => {
         state.tried.push(row.seq);
         if (state.refuses(row)) throw Error("unavailable");
@@ -33,11 +34,6 @@ function phone(count, refuses, saved = "0") {
         state.saved = raw;
       },
     );
-  state.next = async () => {
-    state.requests = 0;
-    state.written = [];
-    state.tried = [];
-    return state.sync();
   };
   return state;
 }
@@ -76,10 +72,9 @@ test("many refusals take turns, and all go through once access is back", async (
   const p = phone(180, () => true);
   assert.equal(await p.next(), 180);
   const seen = new Set();
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 2; i++) {
     assert.equal(await p.next(), 180);
     assert.equal(p.requests, 2);
-    assert.equal(p.tried.length, 50);
     p.tried.forEach((seq) => seen.add(seq));
   }
   assert.equal(seen.size, 180);
@@ -87,6 +82,7 @@ test("many refusals take turns, and all go through once access is back", async (
   assert.equal(await p.next(), 0);
   assert.equal(new Set(p.written).size, 180);
   assert.equal(p.written.length, 180);
+  assert.equal(JSON.parse(p.saved).through, 180);
 });
 
 test("a failed request loses nothing", async () => {
@@ -99,43 +95,32 @@ test("a failed request loses nothing", async () => {
   // The server fails between two groups of retries.
   p.offline = false;
   p.refuses = (row) => {
-    p.offline = row.seq === 50;
+    p.offline = row.seq === 100;
     return false;
   };
   await assert.rejects(p.next());
-  assert.equal(JSON.parse(p.saved).pending.length, 130);
-  assert.equal(JSON.parse(p.saved).pending[0], 51);
+  assert.equal(JSON.parse(p.saved).pending.length, 80);
+  assert.equal(JSON.parse(p.saved).pending[0], 101);
+  // New meals went out before a retry failed.
+  p.data.push({ seq: 181 });
+  p.offline = false;
+  p.refuses = (row) => {
+    p.offline = row.seq === 181;
+    return false;
+  };
+  await assert.rejects(p.next());
+  assert.deepEqual(p.written, [181]);
+  assert.equal(JSON.parse(p.saved).through, 181);
+  assert.equal(JSON.parse(p.saved).pending.length, 80);
 });
 
-test("a server without retries by number still gets new meals exported", async () => {
-  const written = [];
-  let saved = '{"through":5,"pending":[2]}';
-  await assert.rejects(
-    exportChanges(
-      saved,
-      async (after) => (after === 5 ? [{ seq: 6 }] : []),
-      async () => {
-        throw Error("Unknown operation");
-      },
-      async (row) => written.push(row.seq),
-      async (raw) => {
-        saved = raw;
-      },
-    ),
-  );
-  assert.deepEqual(written, [6]);
-  assert.deepEqual(JSON.parse(saved), { through: 6, pending: [2] });
-});
-
-test("newer deletion supersedes pending Health write", async () => {
-  const seen = [];
-  const count = await exportChanges(
-    '{"through":5,"pending":[2]}',
-    async () => [{ seq: 6, deleted: true }],
-    async () => [],
-    async (row) => seen.push(row),
-    async () => {},
-  );
-  assert.deepEqual(seen, [{ seq: 6, deleted: true }]);
-  assert.equal(count, 0);
+test("an edit or deletion replaces a waiting change", async () => {
+  const p = phone(180, (row) => [2, 60].includes(row.seq));
+  await p.next();
+  // Meal 2 is deleted. The feed has only its newest change.
+  p.data.splice(1, 1);
+  p.data.push({ seq: 181, deleted: true });
+  p.refuses = () => false;
+  assert.equal(await p.next(), 0);
+  assert.deepEqual(p.written, [181, 60]);
 });

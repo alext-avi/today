@@ -31,7 +31,7 @@ import {
 import { appleReady, Denied } from "./apple.ts";
 import { authenticate, bearer, matches, strong } from "./credentials.ts";
 import { server } from "./mcp.mjs";
-import { diary, Conflict, schemas, seqs, type Action } from "./diary.ts";
+import { diary, Conflict, schemas, type Action } from "./diary.ts";
 import { begin, diagnostics } from "./diagnostics.ts";
 import { chat, chatOn, type ChatEnv } from "./chat.ts";
 type Env = PushEnv &
@@ -518,12 +518,6 @@ const routes = {
                 .int()
                 .nonnegative()
                 .parse(url.searchParams.get("after")),
-            ),
-          );
-        if (request.method === "GET" && path === "/v1/pending_changes")
-          return json(
-            await store.pendingChanges(
-              seqs.parse(url.searchParams.get("seqs")),
             ),
           );
         if (request.method === "POST") {

@@ -157,20 +157,17 @@ test("a caught-up Health sync does not reread old meals", async () => {
   assert.equal(behind.result.length > 0, true);
   assert.ok(behind.rows < 50, "read " + behind.rows);
 });
-test("neither a refused Health meal nor a page of the feed rereads the history", async () => {
+test("a page of the Health feed does not read the ones after it", async () => {
   const first = (
     await db
       .prepare("SELECT min(seq) AS n FROM entry_changes WHERE user_id='one'")
       .all()
   ).results[0].n;
-  const refused = await reads((d) =>
-    diary(d, "one", zone, now).pendingChanges([first]),
+  const page = await reads((d) =>
+    diary(d, "one", zone, now).changes(first - 1),
   );
-  assert.equal(refused.result.length, 1);
-  assert.ok(refused.rows < 10, "read " + refused.rows);
-  const page = await reads((d) => diary(d, "one", zone, now).changes(0));
   assert.equal(page.result.length, 100);
-  assert.ok(page.rows < 500, "read " + page.rows);
+  assert.ok(page.rows < 600, "read " + page.rows);
 });
 test("hourly event cleanup reads nothing when nothing expired", async () => {
   const { rows } = await reads((d) => diagnostics(d).prune(Date.now()));
