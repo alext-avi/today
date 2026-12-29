@@ -251,7 +251,13 @@ test("grams are shown whole", () => {
   assert.equal(shownTotal(29.6, "g", 1), "29+");
   assert.equal(shownTotal(29.6, "g", 0), "30");
   assert.equal(shownTotal(0.3, "g", 1), "0+");
-  assert.equal(shown(1.44, "mg"), "1.4");
-  assert.equal(shown(1200.44, "mg"), "1,200.4");
-  assert.equal(shownGap(10.49, 10.01, "mg"), "0.5");
+  assert.equal(shown(1.44, "mg"), "1.44");
+  assert.equal(shown(1200.44, "mg"), "1,200.44");
+  assert.equal(shownGap(10.49, 10.01, "mg"), "0.48");
+});
+
+test("the diary keeps the exact grams", async () => {
+  const d = await setup();
+  await d.apply("log_meal", { ...log, nutrients: { protein: 18.462 } });
+  assert.equal((await d.today()).entries[0].nutrients.protein, 18.462);
 });

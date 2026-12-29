@@ -55,18 +55,22 @@ extension NutrientKey: AppEnum {
   ]
 }
 #endif
-// An amount as people read it. Grams are whole. mg and µg keep one decimal, because
-// 1.4 mg of iron isn't 1. `shown` in nutrients.ts matches it.
+// An amount as people read it. Grams are whole. mg and µg stay exact, because 1.4 mg of
+// iron isn't 1. `shown` in nutrients.ts matches it.
 func quantity(_ value: Double, _ unit: String) -> String {
-  let places: Double = unit == "g" ? 1 : 10
-  let v = (value * places).rounded() / places
-  return value > 0 && v == 0 ? places == 1 ? "<1" : "<0.1" : v.formatted()
+  let v = unit == "g" ? value.rounded() : (value * 1000).rounded() / 1000
+  return value > 0 && v == 0 ? "<1" : v.formatted()
+}
+// The same for Siri, which says so when that isn't exactly the amount.
+func spokenQuantity(_ value: Double, _ unit: String) -> String {
+  let shown = quantity(value, unit)
+  if shown.hasPrefix("<") { return "less than \(shown.dropFirst())" }
+  return (shown == value.formatted() ? "" : "about ") + shown
 }
 // A total. With unknown amounts it's at least that, such as 12+, so it rounds down.
 func quantityTotal(_ value: Double, _ unit: String, unknown: Int) -> String {
   guard unknown > 0 else { return quantity(value, unit) }
-  let places: Double = unit == "g" ? 1 : 10
-  return quantity((value * places).rounded(.down) / places, unit) + "+"
+  return quantity(unit == "g" ? value.rounded(.down) : value, unit) + "+"
 }
 // What's left or over, so that it adds up with the two amounts shown beside it.
 func quantityGap(_ goal: Double, _ value: Double, _ unit: String) -> String {

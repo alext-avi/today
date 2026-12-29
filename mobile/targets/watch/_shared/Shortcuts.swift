@@ -147,12 +147,8 @@ struct CheckTargetIntent: AppIntent {
         return .result(dialog: "Enter a positive amount. Calories must be whole numbers.")
       }
       // Say so when the goal being saved isn't exactly the amount read out.
-      let shown = quantity(amount, nutrient.unit)
-      let said =
-        shown.hasPrefix("<")
-        ? "less than \(shown.dropFirst())" : (shown == amount.formatted() ? "" : "about ") + shown
       let question =
-        "Set your daily \(nutrient.label.lowercased()) \(kind == .min ? "minimum":"maximum") to \(said) \(nutrient.unit)?"
+        "Set your daily \(nutrient.label.lowercased()) \(kind == .min ? "minimum":"maximum") to \(spokenQuantity(amount, nutrient.unit)) \(nutrient.unit)?"
       let owner = targetsCredential()
       try await requestConfirmation(result: .result(dialog: "\(question)"))
       let reply = await changeGoal(nutrient, owner: owner, amount: amount, direction: kind.rawValue)

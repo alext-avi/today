@@ -32,8 +32,10 @@ struct SummarySmoke {
     precondition(detail(30, 29.5) == ("30 / 30 g", "Nearing · <1 g left"))
     precondition(quantityTotal(0.3, "g", unknown: 1) == "0+")
     precondition(quantityTotal(29.6, "g", unknown: 1) == "29+")
-    precondition(detail(18, 1.44, "iron") == ("1.4 / 18 mg", "Within · 16.6 mg left"))
+    precondition(detail(18, 1.44, "iron") == ("1.44 / 18 mg", "Within · 16.56 mg left"))
     precondition(quantity(0.3, "g") == "<1" && quantity(0, "g") == "0")
+    precondition(
+      [18.462, 18, 0.4].map { spokenQuantity($0, "g") } == ["about 18", "18", "less than 1"])
     print("Grams are shown whole")
     print("New accounts are asked to set goals, not refresh")
   }
