@@ -103,7 +103,7 @@ The read-only suggest_pantry tool ranks single portions and pairs by the fractio
 
 With server push configured, the Worker asks iOS to refresh the Home Screen widgets when Claude, ChatGPT or another phone changes something they show. It sends one push per burst of changes and about one a minute at most. The push contains no diary data, and the widget then fetches the totals itself. iOS decides when to deliver it, so expect seconds to a few minutes, with no guarantee.
 
-This needs iOS 26 and opening the app or widget once after installing this version. It needs no notification permission. Older iOS versions, offline phones and delayed pushes fall back to the regular refresh, about every 20 minutes. The time in the widget's corner is its last sync. For the latest totals at any moment, open Today. Apple Watch complications don't receive these pushes. They update when the phone sends the Watch a new summary.
+This needs iOS 26 and opening the app or widget once after installing this version. It needs no notification permission. Older iOS versions, offline phones and delayed pushes fall back to the regular refresh, about every 20 minutes. A widget shows the time of its last sync only when that was about an hour ago or more. For the latest totals at any moment, open Today. Apple Watch complications don't receive these pushes. They update when the phone sends the Watch a new summary.
 
 To run this version on an iPhone, enable Push Notifications for the TodayWidget extension's app identifier as well as the app's. The build can't be signed otherwise. To send the pushes, set the `APNS_*` secrets described under Meal slots. Apple and Cloudflare charge nothing per push.
 
@@ -134,7 +134,9 @@ In Settings → Color palette, choose Coast (default), Forest or Midnight. The p
 In Settings choose Minimum or Maximum for calories and enter whole kcal. Calories stay required and default to a maximum. Choose Add nutrient for optional targets. Existing protein goals become minimums. Pin the nutrients you want on widgets. Two Home Screen widgets show them alongside calories:
 
 - **Today** follows the order in which you added your goals. To move one to the end, remove it and add it again. The small size shows the first pinned nutrient and the medium shows the first two.
-- **Today goals** lets you choose. Touch and hold it, choose Edit Widget and pick from your pinned nutrients: one in small, two in medium and up to five in large. Until you choose, it follows the same order as Today.
+- **Today goals** lets you choose. Touch and hold it, choose Edit Widget and pick from your pinned nutrients: one in small, two in medium and up to five in large. Until you choose, it follows the same order as Today. Pace at top sets what its top line follows.
+
+The top line compares one metric with its pace marker, such as “Protein pace · 13 g behind”. It follows protein if that is pinned, otherwise calories. In a Today goals widget you can pick calories or any pinned nutrient, whatever the bars below show. Automatic goes back to the default. Calories follow your waking hours. Nutrients follow the share of your calorie budget eaten so far: at 1,000 of 2,000 kcal, 60 g of a 140 g protein goal is 10 g behind. Maximums read as under pace, over pace or over limit. When some foods have unknown amounts, a minimum reads “up to 10 g behind” or “5+ g ahead”, and a maximum reads “250 mg under, 1 unknown”. If you remove or unpin the goal you picked, the line keeps its name and says so.
 
 A number such as +2 at the top of a widget counts the goals that don't fit. With larger text, fewer fit. Settings names the pinned nutrients that neither size of the Today widget has room for. Removing a target keeps the logged amounts.
 

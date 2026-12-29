@@ -55,6 +55,16 @@ extension NutrientKey: AppEnum {
   ]
 }
 #endif
+extension NutrientKey {
+  var spokenUnit: String {
+    switch unit {
+    case "kcal": return "calories"
+    case "mg": return "milligrams"
+    case "µg": return "micrograms"
+    default: return "grams"
+    }
+  }
+}
 func quantity(_ value: Double) -> String {
   value.formatted(.number.precision(.fractionLength(0...3)))
 }
@@ -87,6 +97,59 @@ struct DailyTarget: Codable {
       unknown > 0 || (direction == "min" && diff <= 0)
       ? "" : " · " + quantity(abs(diff)) + " " + unit + (diff < 0 ? " over" : " left")
     return state(fraction) + missing + remaining
+  }
+}
+// How far one metric is from its pace marker, such as "Protein pace · 13 g behind".
+struct HeaderPace {
+  let label, gap, spoken: String
+  static func label(_ key: String) -> String? {
+    NutrientKey(rawValue: key).map { ($0 == .calories ? "Calorie" : $0.label) + " pace" }
+  }
+  init(label: String, gap: String, spoken: String? = nil) {
+    self.label = label
+    self.gap = gap
+    self.spoken = label + ", " + (spoken ?? gap)
+  }
+  init(_ t: DailyTarget, label: String, fraction: Double) {
+    let least = t.direction == "min"
+    let over = !least && t.total > t.amount
+    if least && t.total >= t.amount {
+      self.init(label: label, gap: "goal met")
+      return
+    }
+    let diff = t.total - (over ? t.amount : t.amount * fraction)
+    let size = abs(diff)
+    // Over the limit, match the row. Tiny gaps keep up to three decimals.
+    let amount =
+      over || (size < 0.05 && t.key != "calories")
+      ? (size * 1000).rounded() / 1000
+      : t.key == "calories" || size >= 10 ? size.rounded() : (size * 10).rounded() / 10
+    guard amount > 0 else {
+      self.init(
+        label: label,
+        gap: over ? "over limit" : !least && t.unknown > 0 ? "on pace or over" : "on pace")
+      return
+    }
+    let place =
+      over
+      ? "over limit"
+      : least ? (diff < 0 ? "behind" : "ahead") : (diff < 0 ? "under pace" : "over pace")
+    var unit = t.nutrient?.spokenUnit ?? t.unit
+    if amount == 1 { unit = String(unit.dropLast()) }
+    // Foods with an unknown amount can only raise the total.
+    if !least && diff < 0 && t.unknown > 0 {
+      let rest = " under, \(t.unknown) unknown"
+      self.init(
+        label: label, gap: quantity(amount) + " " + t.unit + rest,
+        spoken: quantity(amount) + " " + unit + rest)
+      return
+    }
+    let limit = t.unknown == 0 ? "" : diff < 0 ? "up to " : "at least "
+    self.init(
+      label: label,
+      gap: (diff < 0 ? limit : "") + quantity(amount) + (diff > 0 && t.unknown > 0 ? "+ " : " ")
+        + t.unit + " " + place,
+      spoken: limit + quantity(amount) + " " + unit + " " + place)
   }
 }
 struct Goals: Codable {
@@ -135,6 +198,32 @@ struct Summary: Codable {
   }
   func marker(_ t: DailyTarget, _ date: Date) -> Double {
     t.key == "calories" ? elapsed(date) : proteinFraction
+  }
+  // Pace for the widget header. Without a choice it follows protein if pinned, otherwise
+  // calories. A chosen metric whose goal is gone keeps its name instead of being swapped.
+  func pace(_ chosen: String?, _ date: Date) -> HeaderPace? {
+    guard day.isEmpty || valid(date), goals != nil else { return nil }
+    let list = metrics
+    let key =
+      chosen.flatMap { NutrientKey(rawValue: $0)?.rawValue }
+      ?? (list.contains { $0.key == "protein" && $0.pinned } ? "protein" : "calories")
+    guard let label = HeaderPace.label(key) else { return nil }
+    guard let t = list.first(where: { $0.key == key }) else {
+      return chosen == nil ? nil : HeaderPace(label: label, gap: "no goal")
+    }
+    guard t.pinned else { return HeaderPace(label: label, gap: "not pinned") }
+    return HeaderPace(t, label: label, fraction: marker(t, date))
+  }
+  // When these totals were fetched, if that was long enough ago to matter. Widgets
+  // normally refresh about every 20 minutes. The last entry of a timeline is an hour
+  // on, so a little under that still shows it when the phone and server clocks differ.
+  func staleSince(_ date: Date) -> Date? {
+    guard
+      let time = try? Date(
+        asOf, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)),
+      date.timeIntervalSince(time) >= 55 * 60
+    else { return nil }
+    return time
   }
   var calendar: Calendar {
     var c = Calendar(identifier: .gregorian)
@@ -218,6 +307,39 @@ struct SummaryStore {
   }
 }
 
+// The app icon's sunrise, from scripts/icon.swift, cropped to the drawing.
+struct SunriseMark: View {
+  let sun, horizon: Color
+  var body: some View {
+    Canvas { ctx, size in
+      let k = size.width / 734
+      func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: (x - 145) * k, y: (818 - y) * k) }
+      func line(_ a: CGPoint, _ b: CGPoint, _ width: Double, _ color: Color) {
+        let path = Path {
+          $0.move(to: a)
+          $0.addLine(to: b)
+        }
+        ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width * k, lineCap: .round))
+      }
+      for i in 0...6 {
+        let angle = Double(i) * .pi / 6
+        line(
+          at(512 + 277 * cos(angle), 451 + 277 * sin(angle)),
+          at(512 + 341 * cos(angle), 451 + 341 * sin(angle)), 51, sun)
+      }
+      let disc = Path {
+        $0.addArc(
+          center: at(512, 451), radius: 204 * k, startAngle: .degrees(180), endAngle: .degrees(0),
+          clockwise: false)
+        $0.closeSubpath()
+      }
+      ctx.fill(disc, with: .color(sun))
+      for (y, w) in [(355.0, 322.0), (226.0, 185.0)] {
+        line(at(512 - w, y), at(512 + w, y), 67, horizon)
+      }
+    }.aspectRatio(734 / 626, contentMode: .fit).accessibilityHidden(true)
+  }
+}
 struct PaceBar: View {
   let fraction, marker: Double
   let tint: Color
