@@ -220,6 +220,8 @@ export function Welcome({
           ? "Enter two times like 07:00 and 23:00, with bedtime later the same day."
           : "";
   const last = step === steps.length - 1;
+  // The activity step has its own yes and no.
+  const asking = step === 1 && !!health && !!today?.goals && !today.activity;
   const title = [
     profile?.name ? `Welcome, ${profile.name}` : "Welcome to Today",
     "Count your activity",
@@ -357,17 +359,14 @@ export function Welcome({
 
           {step === 1 && (
             <>
-              <Text style={s.body}>
-                A day with a long run needs more food than a lazy one. Today can
-                read your activity from Apple Health and add part of it to that
-                day’s calories.
-              </Text>
+              <Text style={s.body}>Eat more on days you move more.</Text>
               {health ? (
                 <ActivityChoice
                   goal={today?.goals?.calories ?? null}
                   activity={today?.activity ?? null}
                   reading={health.reading}
                   busy={busy}
+                  skip={() => go(step + 1)}
                   save={(level, calories) =>
                     void run(async () => {
                       await health.count(level, calories);
@@ -587,17 +586,13 @@ export function Welcome({
             </>
           ) : (
             <>
-              <Button
-                text={
-                  last
-                    ? "Finish"
-                    : step === 1 && !today?.activity
-                      ? "Not now"
-                      : "Next"
-                }
-                disabled={busy}
-                press={() => go(step + 1)}
-              />
+              {!asking && (
+                <Button
+                  text={last ? "Finish" : "Next"}
+                  disabled={busy}
+                  press={() => go(step + 1)}
+                />
+              )}
               <Button
                 muted
                 text="Back"

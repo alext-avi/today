@@ -54,14 +54,14 @@ func dayActivity(energy: [(span: DateInterval, kcal: Double)], workouts: [DayWor
   return counted.isEmpty ? nil : sums
 }
 
-// What the phone needs to send a total while Today is closed, without the app's code.
+// What the phone needs to send totals while Today is closed, without the app's code.
 struct HourlyPlan: Codable {
   var zone: String
-  var moving: Double
-  var other: Double
-  // The last total sent, and its day.
+  // What part of each total counts at the chosen level.
+  var share: [String: Double]
+  // The last totals sent, and their day.
   var day: String?
-  var sent: Int?
+  var sent: [String: Int]?
 
   func today(_ now: Date = Date()) -> String {
     var calendar = Calendar(identifier: .gregorian)
@@ -69,10 +69,13 @@ struct HourlyPlan: Codable {
     let d = calendar.dateComponents([.year, .month, .day], from: now)
     return String(format: "%04d-%02d-%02d", d.year!, d.month!, d.day!)
   }
-  // nil stays quiet. Each total sent is a request, a database write and a widget refresh.
-  func toSend(_ reading: [String: Double], on day: String) -> Int? {
-    let total = Int((reading["moving", default: 0] * moving + reading["other", default: 0] * other).rounded())
-    guard self.day == day, let sent else { return total }
-    return abs(total - sent) >= 30 ? total : nil
+  // nil stays quiet. Each send is a request, a database write and a widget refresh.
+  func toSend(_ reading: [String: Double], on day: String) -> [String: Int]? {
+    let next = ["moving", "other"].reduce(into: [:]) { $0[$1] = Int((reading[$1] ?? 0).rounded()) }
+    guard self.day == day, let sent else { return next }
+    return abs(counted(next) - counted(sent)) >= 30 ? next : nil
+  }
+  private func counted(_ totals: [String: Int]) -> Double {
+    totals.reduce(0) { $0 + Double($1.value) * (share[$1.key] ?? 0) }
   }
 }

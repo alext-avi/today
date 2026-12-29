@@ -325,7 +325,7 @@ export function account(env: AccountEnv, who: Principal) {
           // Activity was counted for the old zone's day. The phone sends it again.
           db
             .prepare(
-              "UPDATE settings SET activity_day=NULL,activity_calories=NULL WHERE user_id=? AND EXISTS(SELECT 1 FROM users WHERE id=? AND zone=?)",
+              "UPDATE settings SET activity_day=NULL,activity_moving=NULL,activity_other=NULL WHERE user_id=? AND EXISTS(SELECT 1 FROM users WHERE id=? AND zone=?)",
             )
             .bind(userId, userId, zone),
         );

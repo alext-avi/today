@@ -94,7 +94,7 @@ test("every screen can be skipped and shows its connection status", async ({
   await shot("welcome-goals");
   await button(page, "Skip for now").click();
   await expect(heading(page, "Count your activity")).toBeVisible();
-  await button(page, "Not now").click();
+  await button(page, "No thanks").click();
   await expect(page.getByText("No chat app is connected yet")).toBeVisible();
   await expect(page.getByTestId("mcp-address")).toHaveText(
     "http://127.0.0.1:4187/mcp",
@@ -125,7 +125,7 @@ test("a failed check or refused Health access is never shown as connected", asyn
 }) => {
   await page.goto("/#welcome?deny");
   await button(page, "Skip for now").click();
-  await button(page, "Not now").click();
+  await button(page, "No thanks").click();
   await expect(page.getByText("Couldn’t check your chat apps")).toBeVisible();
   await button(page, "Next").click();
   await button(page, "Next").click();
@@ -145,7 +145,7 @@ test("goals can't be saved before the diary loads", async ({ page }) => {
   await expect(page.getByText(/diary hasn’t loaded/)).toBeVisible();
   await expect(button(page, "Save goals")).toBeDisabled();
   await button(page, "Skip for now").click();
-  await button(page, "Not now").click();
+  await button(page, "Next").click();
   await expect(heading(page, "Connect Claude or ChatGPT")).toBeVisible();
 });
 
@@ -197,7 +197,7 @@ test("Settings can reopen setup and close without changing goals", async ({
   await button(page, "Review setup").click();
   await expect(heading(page, "Welcome, Demo")).toBeVisible();
   await button(page, "Skip for now").click();
-  await button(page, "Not now").click();
+  await button(page, "Next").click();
   await expect(heading(page, "Connect Claude or ChatGPT")).toBeVisible();
   await expect(page.getByText(/Missing meal or nutrient tools/)).toBeVisible();
   const refreshed = page.waitForResponse(
@@ -222,7 +222,7 @@ test("the chat step copies the address and shows what is connected", async ({
   try {
     await page.goto("/#welcome");
     await button(page, "Skip for now").click();
-    await button(page, "Not now").click();
+    await button(page, "No thanks").click();
     await expect(
       page.getByText(/Secret key “Test client” · Read only, .* · Added/),
     ).toBeVisible();
@@ -265,7 +265,7 @@ test("a saved Health choice isn't reported as failed when the diary can't refres
   await page.getByLabel("Settings", { exact: true }).click();
   await button(page, "Review setup").click();
   await button(page, "Skip for now").click();
-  await button(page, "Not now").click();
+  await button(page, "No thanks").click();
   for (let i = 0; i < 3; i++) await button(page, "Next").click();
   const diary = page.getByLabel("Export food diary");
   await expect(diary).not.toBeChecked();
@@ -287,7 +287,7 @@ test("a slow old account check can't undo a newer one", async ({ page }) => {
   });
   await page.goto("/#welcome");
   await button(page, "Skip for now").click();
-  await button(page, "Not now").click();
+  await button(page, "No thanks").click();
   await expect(page.getByText("Checking…")).toBeVisible();
   await page.evaluate(() =>
     document.dispatchEvent(new Event("visibilitychange")),
@@ -311,7 +311,7 @@ test("a connection made on a computer shows up while the step is open", async ({
   );
   await page.goto("/#welcome");
   await button(page, "Skip for now").click();
-  await button(page, "Not now").click();
+  await button(page, "No thanks").click();
   const none = page.getByText("No chat app is connected yet");
   await expect(none).toBeVisible();
   await expect(none).toHaveAttribute("aria-live", "polite");
@@ -340,7 +340,7 @@ test("copying says so when the browser has no clipboard", async ({ page }) => {
   );
   await page.goto("/#welcome");
   await button(page, "Skip for now").click();
-  await button(page, "Not now").click();
+  await button(page, "No thanks").click();
   await button(page, "Copy address").click();
   await expect(page.getByRole("alert")).toHaveText(/Couldn’t copy/);
 });

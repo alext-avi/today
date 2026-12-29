@@ -7,7 +7,13 @@ import {
   type Target,
   type Values,
 } from "./nutrients";
-import { asShown, levels, type Activity, type Reading } from "./activity";
+import {
+  asShown,
+  levels,
+  share,
+  type Activity,
+  type Reading,
+} from "./activity";
 import { exportChanges } from "./health";
 import { Platform } from "react-native";
 import { requireOptionalNativeModule } from "expo-modules-core";
@@ -137,14 +143,13 @@ export const native = requireOptionalNativeModule<{
     workouts: boolean,
   ) => Promise<void>;
   activity: (zone: string) => Promise<Reading | null>;
-  // Sends the total about hourly while the app is closed. No zone stops it. Returns the
-  // day of the last total sent that way or passed in here.
+  // Sends the totals about hourly while the app is closed. No zone stops it. Returns the
+  // day of the last totals sent that way or passed in here.
   countHourly: (
     zone: string | null,
-    moving: number,
-    other: number,
+    share: Reading,
     day: string | null,
-    sent: number | null,
+    sent: Reading | null,
   ) => string;
   snapshot: (
     json: string,
@@ -572,7 +577,7 @@ export async function forgetDevice() {
     ]),
     native?.snapshot("", "", "", "", "", "", ""),
     native?.enableSlotAlerts(false),
-    native?.countHourly(null, 0, 0, null, null),
+    native?.countHourly(null, share.standard, null, null),
     // The server can't be told when signing out offline, so refuse alerts here.
     native?.unregisterPush(),
     native?.acknowledge(Date.now()),

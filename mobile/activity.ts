@@ -12,16 +12,19 @@ export type Activity = {
 // all the rest. null means nothing could be read, whatever the reason.
 export type Reading = { moving: number; other: number };
 
-// Starting points, not findings from research. Higher stays under 100%.
-export const share = { moving: 0.9, other: 0.5 };
-const scale = { lower: 0.75, standard: 1, higher: 1.1 };
-export const measured = (r: Reading) =>
-  Math.round(r.moving * share.moving + r.other * share.other);
+// What part of it counts. Lower is for losing weight, Standard for maintaining and
+// Higher for full fuel. These are judgment, except that a study of 1,754 adults found
+// about 72% of extra activity adds to the day's burn (PMC8551017).
+export const share = {
+  lower: { moving: 0.7, other: 0.4 },
+  standard: { moving: 0.9, other: 0.5 },
+  higher: { moving: 1, other: 0.6 },
+};
 // Steps of 10, because a Watch's calories are often far off.
-export const credit = (measured: number, level: Level) =>
-  Math.round((measured * scale[level]) / 10) * 10;
-export const percent = (level: Level) =>
-  [share.moving, share.other].map((s) => Math.round(s * scale[level] * 100));
+export const credit = (r: Reading, level: Level) =>
+  Math.round(
+    (r.moving * share[level].moving + r.other * share[level].other) / 10,
+  ) * 10;
 
 // What to send, or undefined to stay quiet. Every total sent is a database write
 // and perhaps a widget refresh, so small changes wait ten minutes. `last` is this
@@ -34,13 +37,15 @@ export function toSend(
   if (!now) return;
   // Withdraw only what this phone sent. Another phone may be able to read Health.
   if (!reading) return now.calories !== null && last.mine ? null : undefined;
-  const next = measured(reading);
   if (
     now.calories === null ||
-    Math.abs(credit(next, now.level) - now.calories) >=
+    Math.abs(credit(reading, now.level) - now.calories) >=
       (last.minutes < 10 ? 100 : 30)
   )
-    return next;
+    return {
+      moving: Math.round(reading.moving),
+      other: Math.round(reading.other),
+    };
 }
 
 // What places that only show the day get: one calorie goal, activity included.

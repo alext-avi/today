@@ -791,7 +791,7 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     const tool = tools.find((t) => t.name === "set_activity");
     assert.equal(tool.annotations.destructiveHint, true);
     const { day } = await read("/v1/today", { headers: bobAuth });
-    const total = { day, calories: 640 };
+    const total = { day, reading: { moving: 600, other: 200 } };
     for (const token of [bob.widget, bob.log, bob.favorite, writer.key])
       await request("/v1/activity", json(total, as(token)), 401);
     const sent = await read("/v1/activity", json(total, bobAuth));
@@ -808,17 +808,15 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     const shown = await read("/v1/widget", { headers: as(bob.widget) });
     assert.equal(shown.goals.calories, 2440);
     assert.ok(!("activity" in shown));
+    const more = { day, reading: { moving: 600, other: 320 } };
     // The hourly update has only Siri's key for goals, and gets the day's total back.
-    const hourly = await read(
-      "/v1/activity",
-      json({ day, calories: 700 }, as(bob.targets)),
-    );
+    const hourly = await read("/v1/activity", json(more, as(bob.targets)));
     assert.equal(hourly.goals.calories, 2500);
     assert.ok(!("entries" in hourly) && !("activity" in hourly));
     await read("/v1/activity", json(total, bobAuth));
     // Turned off from chat. The phone has to hear that, or it would keep sending.
     await read("/v1/set_activity", json({ level: "off" }, bobAuth));
-    const off = json({ day, calories: 700 }, as(bob.targets));
+    const off = json(more, as(bob.targets));
     assert.equal((await fetch(base + "/v1/activity", off)).status, 409);
     await read(
       "/v1/set_activity",

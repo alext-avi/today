@@ -35,7 +35,7 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
     if Self.plan != nil { Self.enable() }
   }
 
-  static func count(zone: String?, moving: Double, other: Double, day: String?, sent: Int?)
+  static func count(zone: String?, share: [String: Double], day: String?, sent: [String: Int]?)
     -> String
   {
     // A send may be saving its result on another thread.
@@ -44,8 +44,8 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
         if plan != nil { forget() }
         return ""
       }
-      var next = plan ?? HourlyPlan(zone: zone, moving: moving, other: other)
-      (next.zone, next.moving, next.other) = (zone, moving, other)
+      var next = plan ?? HourlyPlan(zone: zone, share: share)
+      (next.zone, next.share) = (zone, share)
       if let day { (next.day, next.sent) = (day, sent) }
       plan = next
       Task { @MainActor in watch() }
@@ -102,16 +102,16 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
       url.scheme == "https"
     else { return }
     let day = plan.today()
-    // Leave a withdrawn total to the app, which can say why. A failed read is never zero.
+    // Leave withdrawn totals to the app, which can say why. A failed read is never zero.
     guard let reading = try? await readActivity(store, zone: plan.zone), plan.today() == day,
-      let total = plan.toSend(reading, on: day)
+      let totals = plan.toSend(reading, on: day)
     else { return }
     var request = URLRequest(url: url, timeoutInterval: 10)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue("health", forHTTPHeaderField: "X-Today-Source")
     request.setValue("Bearer " + owner, forHTTPHeaderField: "Authorization")
-    request.httpBody = try? JSONSerialization.data(withJSONObject: ["day": day, "calories": total])
+    request.httpBody = try? JSONSerialization.data(withJSONObject: ["day": day, "reading": totals])
     guard let (body, response) = try? await URLSession.shared.data(for: request) else { return }
     let status = (response as? HTTPURLResponse)?.statusCode
     let summary = status == 200 ? try? JSONDecoder().decode(Summary.self, from: body) : nil
@@ -120,9 +120,9 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
       guard let now = credential(), now == (base, owner), var next = self.plan else { return }
       // Counting was turned off elsewhere.
       if status == 409 { return forget() }
-      // On another day, the server didn't keep the total.
+      // On another day, the server didn't keep the totals.
       guard let summary, summary.day == day else { return }
-      (next.day, next.sent) = (day, total)
+      (next.day, next.sent) = (day, totals)
       self.plan = next
       guard summary.valid(Date()), let json = try? JSONEncoder().encode(summary),
         SummaryStore().cached().map({ $0.asOf <= summary.asOf }) ?? true
