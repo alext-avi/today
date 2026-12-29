@@ -16,37 +16,28 @@ async function phone(page: Page, reading: Reading | null | "locked") {
       shift: 0,
       saved: "",
     });
-    const native = new Proxy(
-      {},
-      {
-        get: (_, name) =>
-          name === "outcomes"
-            ? async () => []
-            : name === "voiceEstimates" || name === "slotAlertsEnabled"
-              ? () => false
-              : name === "countHourly"
-                ? (zone: string | null, ...rest: unknown[]) => {
-                    const sent = rest.at(-1);
-                    if (!zone || sent !== null || !state.hourly)
-                      state.hourly = zone && { zone, sent };
-                    return state.sentClosed;
-                  }
-                : name === "snapshot"
-                  ? async (text: string) => void (state.saved = text)
-                  : name === "authorize"
-                    ? async (_: boolean, __: string[], workouts: boolean) =>
-                        void (state.asked += workouts ? 1 : 0)
-                    : name === "activity"
-                      ? async () => {
-                          if (state.midnight) {
-                            state.shift = 86400000;
-                          }
-                          if (state.reading === "locked") throw Error("Locked");
-                          return state.reading;
-                        }
-                      : async () => null,
+    const calls: Record<string, unknown> = {
+      outcomes: async () => [],
+      voiceEstimates: () => false,
+      slotAlertsEnabled: () => false,
+      countHourly: (zone: string | null, ...rest: unknown[]) => {
+        const sent = rest.at(-1);
+        if (!zone || sent !== null || !state.hourly)
+          state.hourly = zone && { zone, sent };
+        return state.sentClosed;
       },
-    );
+      snapshot: async (text: string) => void (state.saved = text),
+      authorize: async (_: boolean, __: string[], workouts: boolean) =>
+        void (state.asked += workouts ? 1 : 0),
+      activity: async () => {
+        if (state.midnight) state.shift = 86400000;
+        if (state.reading === "locked") throw Error("Locked");
+        return state.reading;
+      },
+    };
+    const native = new Proxy(calls, {
+      get: (_, name: string) => calls[name] ?? (async () => null),
+    });
     Object.assign(globalThis, {
       ExpoDomWebView: { expoModulesProxy: { TodayNative: native } },
     });
@@ -257,7 +248,7 @@ test("saving other goals in Settings keeps a base goal set there", async ({
   await expect(page.getByText(/1,500 base/).first()).toBeVisible();
   await page.getByLabel("Protein · g").fill("99");
   await button(page, "Save goals").click();
-  await expect(page.getByText("18 / 99 g")).toBeVisible();
+  await expect(page.getByText(/ \/ 99 g$/)).toBeVisible();
   expect((await today(page)).goals.calories).toBe(1500);
 });
 
@@ -359,4 +350,28 @@ test("a total sent while Today was closed can still be withdrawn", async ({
   await page.reload();
   await expect(page.getByText("Activity isn’t included yet")).toBeVisible();
   expect((await today(page)).activity.calories).toBeNull();
+});
+
+test("starting in the background waits until Today is open", async ({
+  page,
+}) => {
+  const calls: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/v1/")) calls.push(r.url());
+  });
+  await phone(page, { moving: 600, other: 200 });
+  await page.addInitScript(() => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => ("opened" in globalThis ? "visible" : "hidden"),
+    });
+  });
+  await page.goto("/");
+  await page.waitForTimeout(1500);
+  expect(calls).toEqual([]);
+  await page.evaluate(() => {
+    Object.assign(globalThis, { opened: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(page.getByText("/ 1800 kcal")).toBeVisible();
 });

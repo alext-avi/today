@@ -816,6 +816,15 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     assert.equal(hourly.goals.calories, 2500);
     assert.ok(!("entries" in hourly) && !("activity" in hourly));
     await read("/v1/activity", json(total, bobAuth));
+    // Turned off from chat. The phone has to hear that, or it would keep sending.
+    await read("/v1/set_activity", json({ level: "off" }, bobAuth));
+    const off = json({ day, calories: 700 }, as(bob.targets));
+    assert.equal((await fetch(base + "/v1/activity", off)).status, 409);
+    await read(
+      "/v1/set_activity",
+      json({ level: "standard", calories: 1800 }, bobAuth),
+    );
+    await read("/v1/activity", json(total, bobAuth));
     // Siri changes the base, and hears the day's total.
     const target = { key: "calories", amount: 1700, direction: "max" };
     const siri = await read("/v1/set_target", json(target, as(bob.targets)));

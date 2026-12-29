@@ -381,15 +381,15 @@ function Dashboard() {
         setNotice("Widget cache unavailable. Check App Groups signing.");
       });
     await store();
-    const hourly = (sent: number | null = null) =>
+    const hourly = (day: string | null, sent: number | null) =>
       native?.countHourly(
         counting.current && d.activity ? d.zone : null,
         share.moving,
         share.other,
-        sent === null ? null : d.day,
+        day,
         sent,
       );
-    const closed = hourly();
+    const closed = hourly(null, null);
     if (native && (read || (counting.current && d.activity))) {
       const early = day(d.zone);
       let reading: Reading | null | undefined;
@@ -419,7 +419,7 @@ function Dashboard() {
           d = await api(k, "activity", { day: d.day, calories });
           setData(d);
           counting.current.at = Date.now();
-          hourly(calories);
+          hourly(d.day, calories);
           await store();
         } catch (e) {
           // The next refresh sends it.
@@ -489,7 +489,17 @@ function Dashboard() {
       }
       await refresh(k, "today", undefined, r === "1", w === "1");
     }).finally(() => setReady(true));
-  useEffect(() => void start(), []);
+  // iOS also starts the app for a widget push or an hourly update, which need none
+  // of this and could be cut short halfway.
+  useEffect(() => {
+    if (AppState.currentState !== "background") return void start();
+    const sub = AppState.addEventListener("change", (v) => {
+      if (v !== "active") return;
+      sub.remove();
+      void start();
+    });
+    return () => sub.remove();
+  }, []);
   // iOS can start the app in the background while the phone is locked.
   useEffect(() => {
     if (!blocked) return;

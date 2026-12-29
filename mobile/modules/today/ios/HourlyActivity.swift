@@ -2,59 +2,6 @@ import ExpoModulesCore
 import HealthKit
 import WidgetKit
 
-// Downhill skiing is left out, because a lift and gravity do much of the distance.
-private let distances: Set<HKWorkoutActivityType> = [
-  .running, .walking, .hiking, .cycling, .handCycling, .swimming, .rowing, .paddleSports,
-  .crossCountrySkiing, .skatingSports, .wheelchairWalkPace, .wheelchairRunPace,
-]
-private func hasDistance(_ workout: HKWorkout) -> Bool {
-  if #available(iOS 16.0, *), workout.workoutActivityType == .swimBikeRun { return true }
-  return distances.contains(workout.workoutActivityType)
-}
-private func activeCalories(of workout: HKWorkout) -> Double? {
-  guard #available(iOS 16.0, *) else { return nil }
-  return workout.statistics(for: active)?.sumQuantity()?.doubleValue(for: .kilocalorie())
-}
-func readActivity(_ store: HKHealthStore, zone: String) async throws -> [String: Double]? {
-  guard #available(iOS 15.4, *) else { return nil }
-  var calendar = Calendar(identifier: .gregorian)
-  calendar.timeZone = TimeZone(identifier: zone) ?? .current
-  let now = Date()
-  let day = DateInterval(start: calendar.startOfDay(for: now), end: now)
-  // iOS throws when it was never asked about a type. The other one still counts.
-  func known<T>(_ read: () async throws -> [T]) async throws -> [T] {
-    do { return try await read() } catch HKError.errorAuthorizationNotDetermined { return [] }
-  }
-  let today = HKQuery.predicateForSamples(withStart: day.start, end: day.end)
-  // Health adds up the samples itself, so a phone and a Watch aren't both counted.
-  // Short steps share out a sample that crosses midnight or the end of a workout.
-  let energy = try await known {
-    var steps = [(span: DateInterval, kcal: Double)]()
-    try await HKStatisticsCollectionQueryDescriptor(
-      predicate: .quantitySample(type: active, predicate: today), options: .cumulativeSum,
-      anchorDate: day.start, intervalComponents: DateComponents(minute: 5)
-    ).result(for: store).enumerateStatistics(from: day.start, to: day.end) { step, _ in
-      if let sum = step.sumQuantity() {
-        steps.append(
-          (
-            DateInterval(start: step.startDate, end: step.endDate),
-            sum.doubleValue(for: .kilocalorie())
-          ))
-      }
-    }
-    return steps
-  }
-  let workouts = try await known {
-    try await HKSampleQueryDescriptor(predicates: [.workout(today)], sortDescriptors: [])
-      .result(for: store).map { workout in
-        DayWorkout(
-          span: DateInterval(start: workout.startDate, end: workout.endDate),
-          kcal: activeCalories(of: workout), distance: hasDistance(workout))
-      }
-  }
-  return dayActivity(energy: energy, workouts: workouts, day: day)
-}
-
 // Sends the day's activity while Today is closed. iOS wakes the app at most hourly, when
 // Health has something new, and stops for good if three wakes go unanswered.
 public final class HourlyActivity: ExpoAppDelegateSubscriber {
@@ -83,43 +30,63 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
     if Self.plan != nil { MainActor.assumeIsolated { Self.watch() } }
     return true
   }
+  // iOS stops the wakes after three missed ones. Opening Today starts them again.
+  public func applicationDidBecomeActive(_ application: UIApplication) {
+    if Self.plan != nil { Self.enable() }
+  }
 
   static func count(zone: String?, moving: Double, other: Double, day: String?, sent: Int?)
     -> String
   {
-    guard let zone else {
-      let was = plan != nil
-      plan = nil
-      if was { Task { @MainActor in stop() } }
-      return ""
+    // A send may be saving its result on another thread.
+    VoiceSync.withSnapshot {
+      guard let zone else {
+        if plan != nil { forget() }
+        return ""
+      }
+      var next = plan ?? HourlyPlan(zone: zone, moving: moving, other: other)
+      (next.zone, next.moving, next.other) = (zone, moving, other)
+      if let day { (next.day, next.sent) = (day, sent) }
+      plan = next
+      Task { @MainActor in watch() }
+      return next.day ?? ""
     }
-    var next = plan ?? HourlyPlan(zone: zone, moving: moving, other: other)
-    (next.zone, next.moving, next.other) = (zone, moving, other)
-    if let day { (next.day, next.sent) = (day, sent) }
-    plan = next
-    Task { @MainActor in watch() }
-    return next.day ?? ""
+  }
+  private static func forget() {
+    plan = nil
+    Task { @MainActor in stop() }
   }
 
+  private static func enable() {
+    for type in types {
+      store.enableBackgroundDelivery(for: type, frequency: .hourly) { on, _ in
+        if !on { noteOutcome("health", "authorize", 503) }
+      }
+    }
+  }
   @MainActor private static func watch() {
     guard queries.isEmpty, plan != nil, HKHealthStore.isHealthDataAvailable() else { return }
+    enable()
     for type in types {
       let query = HKObserverQuery(sampleType: type, predicate: nil) { _, done, error in
-        guard error == nil else { return done() }
         Task {
+          // iOS ended the query. The next watch() starts new ones.
+          if error != nil { await drop() }
           await send()
           done()
         }
       }
       queries.append(query)
       store.execute(query)
-      store.enableBackgroundDelivery(for: type, frequency: .hourly) { _, _ in }
     }
+  }
+  @MainActor private static func drop() {
+    queries.forEach(store.stop)
+    queries = []
   }
   @MainActor private static func stop() {
     guard plan == nil else { return }
-    queries.forEach(store.stop)
-    queries = []
+    drop()
     for type in types { store.disableBackgroundDelivery(for: type) { _, _ in } }
   }
 
@@ -146,18 +113,25 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
     var request = URLRequest(url: url, timeoutInterval: 10)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue("health", forHTTPHeaderField: "X-Today-Source")
+    request.setValue("1", forHTTPHeaderField: "X-Today-Targets")
     request.setValue("Bearer " + owner, forHTTPHeaderField: "Authorization")
     request.httpBody = try? JSONSerialization.data(withJSONObject: ["day": day, "calories": total])
-    guard let (body, response) = try? await URLSession.shared.data(for: request),
-      (response as? HTTPURLResponse)?.statusCode == 200,
-      let summary = try? JSONDecoder().decode(Summary.self, from: body),
-      let json = try? JSONEncoder().encode(summary)
-    else { return }
+    guard let (body, response) = try? await URLSession.shared.data(for: request) else { return }
+    let status = (response as? HTTPURLResponse)?.statusCode
+    let summary = status == 200 ? try? JSONDecoder().decode(Summary.self, from: body) : nil
     VoiceSync.withSnapshot {
       // Someone else may have signed in, or counting may have stopped, meanwhile.
       guard let now = credential(), now == (base, owner), var next = self.plan else { return }
+      // Counting was turned off elsewhere. Sending again takes a new choice here.
+      if status == 409 { return forget() }
+      // On another day, the server didn't keep the total.
+      guard let summary, summary.day == day else { return }
       (next.day, next.sent) = (day, total)
       self.plan = next
+      guard summary.valid(Date()), let json = try? JSONEncoder().encode(summary),
+        SummaryStore().cached().map({ $0.asOf <= summary.asOf }) ?? true
+      else { return }
       UserDefaults(suiteName: group)?.set(String(decoding: json, as: UTF8.self), forKey: "today")
       WidgetCenter.shared.reloadAllTimelines()
     }

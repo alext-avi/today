@@ -14,6 +14,59 @@ private let dietary: [NutrientKey: HKQuantityType] = [
   .calcium: HKQuantityType(.dietaryCalcium), .vitaminD: HKQuantityType(.dietaryVitaminD),
 ]
 
+// Downhill skiing is left out, because a lift and gravity do much of the distance.
+private let distances: Set<HKWorkoutActivityType> = [
+  .running, .walking, .hiking, .cycling, .handCycling, .swimming, .rowing, .paddleSports,
+  .crossCountrySkiing, .skatingSports, .wheelchairWalkPace, .wheelchairRunPace,
+]
+private func hasDistance(_ workout: HKWorkout) -> Bool {
+  if #available(iOS 16.0, *), workout.workoutActivityType == .swimBikeRun { return true }
+  return distances.contains(workout.workoutActivityType)
+}
+private func activeCalories(of workout: HKWorkout) -> Double? {
+  guard #available(iOS 16.0, *) else { return nil }
+  return workout.statistics(for: active)?.sumQuantity()?.doubleValue(for: .kilocalorie())
+}
+func readActivity(_ store: HKHealthStore, zone: String) async throws -> [String: Double]? {
+  guard #available(iOS 15.4, *) else { return nil }
+  var calendar = Calendar(identifier: .gregorian)
+  calendar.timeZone = TimeZone(identifier: zone) ?? .current
+  let now = Date()
+  let day = DateInterval(start: calendar.startOfDay(for: now), end: now)
+  // iOS throws when it was never asked about a type. The other one still counts.
+  func known<T>(_ read: () async throws -> [T]) async throws -> [T] {
+    do { return try await read() } catch HKError.errorAuthorizationNotDetermined { return [] }
+  }
+  let today = HKQuery.predicateForSamples(withStart: day.start, end: day.end)
+  // Health adds up the samples itself, so a phone and a Watch aren't both counted.
+  // Short steps share out a sample that crosses midnight or the end of a workout.
+  let energy = try await known {
+    var steps = [(span: DateInterval, kcal: Double)]()
+    try await HKStatisticsCollectionQueryDescriptor(
+      predicate: .quantitySample(type: active, predicate: today), options: .cumulativeSum,
+      anchorDate: day.start, intervalComponents: DateComponents(minute: 5)
+    ).result(for: store).enumerateStatistics(from: day.start, to: day.end) { step, _ in
+      if let sum = step.sumQuantity() {
+        steps.append(
+          (
+            DateInterval(start: step.startDate, end: step.endDate),
+            sum.doubleValue(for: .kilocalorie())
+          ))
+      }
+    }
+    return steps
+  }
+  let workouts = try await known {
+    try await HKSampleQueryDescriptor(predicates: [.workout(today)], sortDescriptors: [])
+      .result(for: store).map { workout in
+        DayWorkout(
+          span: DateInterval(start: workout.startDate, end: workout.endDate),
+          kcal: activeCalories(of: workout), distance: hasDistance(workout))
+      }
+  }
+  return dayActivity(energy: energy, workouts: workouts, day: day)
+}
+
 public final class TodayModule: Module {
   private let store = HKHealthStore()
 
@@ -56,8 +109,8 @@ public final class TodayModule: Module {
     AsyncFunction("activity") { (zone: String) async throws -> [String: Double]? in
       try await readActivity(self.store, zone: zone)
     }
-    // Starts, updates or, without a zone, stops the hourly updates. Returns the day this
-    // phone last sent while Today was closed.
+
+    // Starts, updates or, without a zone, stops the hourly updates.
     Function("countHourly") {
       (zone: String?, moving: Double, other: Double, day: String?, sent: Int?) -> String in
       HourlyActivity.count(zone: zone, moving: moving, other: other, day: day, sent: sent)

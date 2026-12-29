@@ -442,6 +442,9 @@ const routes = {
                   input,
                 );
           if (!("day" in result)) throw new Error();
+          // Tells a closed app to stop its hourly updates.
+          if (path === "/v1/activity" && !result.activity)
+            throw new Conflict("Activity isn't counted.");
           return json(asShown(result));
         }
         const me = account(env, who);
