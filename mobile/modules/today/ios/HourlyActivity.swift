@@ -103,26 +103,27 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
       url.scheme == "https"
     else { return }
     let day = plan.today()
-    // Leave withdrawn totals to the app, which can say why. A failed read is never zero.
-    guard let reading = try? await readActivity(store, zone: plan.zone), plan.today() == day,
-      let totals = plan.toSend(reading, on: day)
-    else { return }
+    // A read that fails, for example while locked, says nothing about the day.
+    let reading: [String: Double]?
+    do { reading = try await readActivity(store, zone: plan.zone) } catch { return }
+    guard plan.today() == day, let totals = plan.toSend(reading, on: day) else { return }
     var request = URLRequest(url: url, timeoutInterval: 10)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue("health", forHTTPHeaderField: "X-Today-Source")
     request.setValue("Bearer " + owner, forHTTPHeaderField: "Authorization")
     request.httpBody = try? JSONSerialization.data(withJSONObject: [
-      "id": plan.id, "day": day, "zone": plan.zone, "reading": totals,
+      "id": plan.id, "day": day, "zone": plan.zone, "reading": totals ?? NSNull(),
     ])
     guard let (body, response) = try? await URLSession.shared.data(for: request) else { return }
     let status = (response as? HTTPURLResponse)?.statusCode
     let summary = status == 200 ? try? JSONDecoder().decode(Summary.self, from: body) : nil
     VoiceSync.withSnapshot {
       // Someone else may have signed in, or counting may have stopped, meanwhile.
-      guard let now = credential(), now == (base, owner), var next = self.plan else { return }
-      // Counting was turned off elsewhere, even if it's on again.
-      if status == 409 { return forget() }
+      guard let now = credential(), now == (base, owner), var next = self.plan, next.id == plan.id
+      else { return }
+      // Counting was turned off elsewhere, even if it's on again, or this phone signed out.
+      if status == 409 || status == 401 { return forget() }
       // On another day or in another time zone, the server didn't keep the totals.
       guard let summary, summary.day == day, summary.zone == plan.zone else { return }
       (next.day, next.sent) = (day, totals)

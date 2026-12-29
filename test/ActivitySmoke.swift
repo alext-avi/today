@@ -63,8 +63,11 @@ import Foundation
     let both = ["moving": 600, "other": 200]
     precondition(plan.today(midnight) == "2026-05-03", "the diary's day, not the phone's")
     precondition(plan.toSend(read, on: "2026-05-04") == both, "nothing sent yet")
+    precondition(plan.toSend(nil, on: "2026-05-04") == .none, "nothing to withdraw")
     (plan.day, plan.sent) = ("2026-05-04", ["moving": 600, "other": 150])
     precondition(plan.toSend(read, on: "2026-05-04") == nil, "25 kcal that count stay quiet")
+    precondition(plan.toSend(nil, on: "2026-05-04") == .some(nil), "a deleted workout is withdrawn")
+    precondition(plan.toSend(nil, on: "2026-05-05") == .none, "yesterday's stays")
     plan.share = ["moving": 1, "other": 0.6]
     precondition(plan.toSend(read, on: "2026-05-04") == both, "30 that count are sent")
     (plan.share, plan.sent) = (["moving": 0.9, "other": 0.5], ["moving": 560, "other": 200])

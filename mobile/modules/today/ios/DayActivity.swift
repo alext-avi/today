@@ -71,11 +71,14 @@ struct HourlyPlan: Codable {
     let d = calendar.dateComponents([.year, .month, .day], from: now)
     return String(format: "%04d-%02d-%02d", d.year!, d.month!, d.day!)
   }
-  // nil stays quiet. Each send is a request, a database write and a widget refresh.
-  func toSend(_ reading: [String: Double], on day: String) -> [String: Int]? {
+  // The totals to send, or .some(nil) to withdraw them because Health no longer shows any,
+  // for example after the only workout is deleted. .none stays quiet, because each send is
+  // a request, a database write and a widget refresh.
+  func toSend(_ reading: [String: Double]?, on day: String) -> [String: Int]?? {
+    guard let reading else { return self.day == day && sent != nil ? .some(nil) : .none }
     let next = reading.mapValues { Int($0.rounded()) }
     guard self.day == day, let sent else { return next }
-    return abs(counted(next) - counted(sent)) >= 30 ? next : nil
+    return abs(counted(next) - counted(sent)) >= 30 ? next : .none
   }
   private func counted(_ totals: [String: Int]) -> Double {
     totals.reduce(0) { $0 + Double($1.value) * (share[$1.key] ?? 0) }
