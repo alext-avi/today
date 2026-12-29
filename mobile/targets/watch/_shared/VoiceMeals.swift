@@ -44,9 +44,7 @@ struct VoiceFood: Codable, Sendable {
   var spoken: String {
     let protein =
       nutrients["protein"].map {
-        let amount = spokenQuantity($0, "g")
-        // "1", "about 1" and "less than 1", but not "21".
-        return ", \(amount) \(" \(amount)".hasSuffix(" 1") ? "gram" : "grams") of protein"
+        ", \(spokenQuantity($0, "g")) \($0 > 0 && $0.rounded() <= 1 ? "gram" : "grams") of protein"
       } ?? ""
     return "\(description), \(serving), \(estimated ? "about " : "")\(calories) calories\(protein)"
   }
