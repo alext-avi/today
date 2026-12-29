@@ -49,8 +49,9 @@ struct Provider: TimelineProvider {
       let now = Date()
       let calendar = s?.calendar ?? .current
       let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
-      // iOS may refresh much later than asked. Until then, the pace keeps moving.
-      var entries = stride(from: 0, through: 240, by: 5).map {
+      // iOS may refresh much later than asked. Until then, the pace keeps moving, in
+      // fewer steps because each one is drawn ahead of time.
+      var entries = (Array(stride(from: 0, through: 60, by: 5)) + [90, 120, 150, 180, 210, 240]).map {
         now.addingTimeInterval(Double($0) * 60)
       }
       .filter { $0 < midnight }.map { Entry(date: $0, summary: s) }
