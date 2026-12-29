@@ -443,7 +443,10 @@ const routes = {
                 );
           if (!("day" in result)) throw new Error();
           // Tells a closed app to stop its hourly updates.
-          if (path === "/v1/activity" && !result.activity)
+          if (
+            path === "/v1/activity" &&
+            result.activity?.id !== (input as { id?: string }).id
+          )
             throw new Conflict("Activity isn't counted.");
           return json(asShown(result));
         }

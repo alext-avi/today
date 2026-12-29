@@ -397,12 +397,16 @@ test("changing time zone keeps the current day's meals in view", async () => {
   await other.apply("set_goals", { calories: 1800 });
   await other.apply("set_activity", { level: "standard", calories: 1800 });
   await other.saveActivity({
+    id: (await other.today()).activity.id,
+    zone: "Europe/London",
     day: "2026-12-28",
     reading: { moving: 0, other: 1000 },
   });
   await london.apply("set_goals", { calories: 1800 });
   await london.apply("set_activity", { level: "standard", calories: 1800 });
   await london.saveActivity({
+    id: (await london.today()).activity.id,
+    zone: "Europe/London",
     day: "2026-12-28",
     reading: { moving: 0, other: 720 },
   });
@@ -461,8 +465,11 @@ test("no action lets one person read or change another's diary", async () => {
     const calories = d === a ? 1234 : 5;
     await d.apply("set_activity", { level: "standard", calories });
   }
+  const counted = await a.today();
   const { day } = await a.saveActivity({
-    day: (await a.today()).day,
+    id: counted.activity.id,
+    zone: counted.zone,
+    day: counted.day,
     reading: { moving: 300, other: 100 },
   });
   const strip = ({ asOf, ...rest }) => JSON.stringify(rest);
@@ -506,7 +513,10 @@ test("no action lets one person read or change another's diary", async () => {
     assert.ok(!/Secret slot|1234/.test(JSON.stringify(seen)), action);
     assert.equal(strip(await a.today()), before, action);
   }
-  await b.saveActivity({ day, reading: { moving: 0, other: 1400 } });
+  for (const { id } of [counted.activity, (await b.today()).activity]) {
+    const reading = { moving: 0, other: 1400 };
+    await b.saveActivity({ id, zone: counted.zone, day, reading });
+  }
   await b.apply("set_activity", { level: "off" });
   assert.equal(strip(await a.today()), before, "activity");
   assert.deepEqual(refused, [

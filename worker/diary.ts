@@ -65,7 +65,9 @@ const welcomeGoals = z
 const kcal = z.int().nonnegative().max(20000);
 // From the phone only. Not in schemas, which would make it a chat tool.
 const activityTotal = z.strictObject({
+  id: z.uuid(),
   day: z.iso.date(),
+  zone: z.string().max(100),
   reading: z.strictObject({ moving: kcal, other: kcal }).nullable(),
 });
 const existing = z.object({ id, revision: z.int().positive() });
@@ -311,7 +313,7 @@ export function diary(
   }
   const goalsQuery = () =>
     sql(
-      "SELECT calories,direction AS calorieDirection,wake,sleep,activity,iif(activity_day=?,activity_moving,NULL) AS moving,activity_other AS other FROM settings WHERE user_id=?",
+      "SELECT calories,direction AS calorieDirection,wake,sleep,activity,activity_id AS activityId,iif(activity_day=?,activity_moving,NULL) AS moving,activity_other AS other FROM settings WHERE user_id=?",
       day,
       user,
     );
@@ -337,12 +339,14 @@ export function diary(
           wake: string;
           sleep: string;
           activity: Level | null;
+          activityId: string;
           moving: number | null;
           other: number | null;
         }
       | undefined;
     const {
       activity: level = null,
+      activityId = "",
       moving = null,
       other = null,
       ...goal
@@ -353,6 +357,7 @@ export function diary(
         : null;
     const total = row ? row.calories + (added ?? 0) : 0;
     const activity: Activity | null = level && {
+      id: activityId,
       level,
       calories: added,
       goal: total,
@@ -376,7 +381,10 @@ export function diary(
       activity,
       goals: row
         ? {
-            ...(goal as Omit<typeof row, "activity" | "moving" | "other">),
+            ...(goal as Omit<
+              typeof row,
+              "activity" | "activityId" | "moving" | "other"
+            >),
             protein: proteinTarget?.amount ?? 0,
             proteinEnabled: !!proteinTarget,
           }
@@ -646,11 +654,11 @@ export function diary(
         // it without a base goal given for this.
         const { meta } = await sql(
           level === "off"
-            ? "UPDATE settings SET calories=coalesce(?2,calories),activity=NULL,activity_day=NULL,activity_moving=NULL,activity_other=NULL WHERE user_id=?1"
-            : "UPDATE settings SET calories=coalesce(?2,calories),activity=?3 WHERE user_id=?1 AND (activity IS NOT NULL OR ?2 IS NOT NULL)",
+            ? "UPDATE settings SET calories=coalesce(?2,calories),activity=NULL,activity_id=NULL,activity_day=NULL,activity_moving=NULL,activity_other=NULL WHERE user_id=?1"
+            : "UPDATE settings SET calories=coalesce(?2,calories),activity=?3,activity_id=coalesce(activity_id,?4) WHERE user_id=?1 AND (activity IS NOT NULL OR ?2 IS NOT NULL)",
           user,
           calories ?? null,
-          ...(level === "off" ? [] : [level]),
+          ...(level === "off" ? [] : [level, crypto.randomUUID()]),
         ).run();
         if (!meta.changes && !(await today()).goals)
           throw new Conflict("Set a calorie goal first.");
@@ -975,17 +983,19 @@ export function diary(
     today,
     totals,
     apply,
-    // Replaces the day's total. null withdraws it. A total for another day, or sent
-    // after activity was turned off, changes nothing.
+    // Replaces the day's totals. null withdraws them. Totals for another day or time
+    // zone, or from before activity was last turned on, change nothing.
     async saveActivity(raw: unknown) {
       const total = activityTotal.parse(raw);
       if (total.day === day)
         await sql(
-          "UPDATE settings SET activity_day=?2,activity_moving=?3,activity_other=?4 WHERE user_id=?1 AND activity IS NOT NULL",
+          "UPDATE settings SET activity_day=?2,activity_moving=?3,activity_other=?4 WHERE user_id=?1 AND activity_id=?5 AND EXISTS(SELECT 1 FROM users WHERE id=?1 AND zone=?6)",
           user,
           day,
           total.reading?.moving ?? null,
           total.reading?.other ?? null,
+          total.id,
+          total.zone,
         ).run();
       return today();
     },

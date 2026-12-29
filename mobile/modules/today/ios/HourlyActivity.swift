@@ -35,16 +35,17 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
     if Self.plan != nil { Self.enable() }
   }
 
-  static func count(zone: String?, share: [String: Double], day: String?, sent: [String: Int]?)
-    -> String
-  {
+  static func count(
+    zone: String?, id: String, share: [String: Double], day: String?, sent: [String: Int]?
+  ) -> String {
     // A send may be saving its result on another thread.
     VoiceSync.withSnapshot {
       guard let zone else {
         if plan != nil { forget() }
         return ""
       }
-      var next = plan ?? HourlyPlan(zone: zone, share: share)
+      var next =
+        plan.flatMap { $0.id == id ? $0 : nil } ?? HourlyPlan(id: id, zone: zone, share: share)
       (next.zone, next.share) = (zone, share)
       if let day { (next.day, next.sent) = (day, sent) }
       plan = next
@@ -111,17 +112,19 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue("health", forHTTPHeaderField: "X-Today-Source")
     request.setValue("Bearer " + owner, forHTTPHeaderField: "Authorization")
-    request.httpBody = try? JSONSerialization.data(withJSONObject: ["day": day, "reading": totals])
+    request.httpBody = try? JSONSerialization.data(withJSONObject: [
+      "id": plan.id, "day": day, "zone": plan.zone, "reading": totals,
+    ])
     guard let (body, response) = try? await URLSession.shared.data(for: request) else { return }
     let status = (response as? HTTPURLResponse)?.statusCode
     let summary = status == 200 ? try? JSONDecoder().decode(Summary.self, from: body) : nil
     VoiceSync.withSnapshot {
       // Someone else may have signed in, or counting may have stopped, meanwhile.
       guard let now = credential(), now == (base, owner), var next = self.plan else { return }
-      // Counting was turned off elsewhere.
+      // Counting was turned off elsewhere, even if it's on again.
       if status == 409 { return forget() }
-      // On another day, the server didn't keep the totals.
-      guard let summary, summary.day == day else { return }
+      // On another day or in another time zone, the server didn't keep the totals.
+      guard let summary, summary.day == day, summary.zone == plan.zone else { return }
       (next.day, next.sent) = (day, totals)
       self.plan = next
       guard summary.valid(Date()), let json = try? JSONEncoder().encode(summary),

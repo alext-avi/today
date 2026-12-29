@@ -147,6 +147,7 @@ export const native = requireOptionalNativeModule<{
   // day of the last totals sent that way or passed in here.
   countHourly: (
     zone: string | null,
+    id: string,
     share: Reading,
     day: string | null,
     sent: Reading | null,
@@ -396,6 +397,7 @@ export function cachedToday(raw: string | null): Today | null {
           !clock(d.goals.sleep))) ||
       (d.activity != null &&
         (!d.goals ||
+          typeof d.activity.id !== "string" ||
           !levels.includes(d.activity.level) ||
           (d.activity.calories !== null &&
             !(
@@ -577,7 +579,7 @@ export async function forgetDevice() {
     ]),
     native?.snapshot("", "", "", "", "", "", ""),
     native?.enableSlotAlerts(false),
-    native?.countHourly(null, share.standard, null, null),
+    native?.countHourly(null, "", share.standard, null, null),
     // The server can't be told when signing out offline, so refuse alerts here.
     native?.unregisterPush(),
     native?.acknowledge(Date.now()),

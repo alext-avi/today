@@ -112,8 +112,9 @@ public final class TodayModule: Module {
 
     // Starts, updates or, without a zone, stops the hourly updates.
     Function("countHourly") {
-      (zone: String?, share: [String: Double], day: String?, sent: [String: Int]?) -> String in
-      HourlyActivity.count(zone: zone, share: share, day: day, sent: sent)
+      (zone: String?, id: String, share: [String: Double], day: String?, sent: [String: Int]?)
+        -> String in
+      HourlyActivity.count(zone: zone, id: id, share: share, day: day, sent: sent)
     }
 
     AsyncFunction("exportMeal") {

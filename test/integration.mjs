@@ -790,12 +790,15 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     assert.ok(!tools.some((t) => t.name === "activity"));
     const tool = tools.find((t) => t.name === "set_activity");
     assert.equal(tool.annotations.destructiveHint, true);
-    const { day } = await read("/v1/today", { headers: bobAuth });
-    const total = { day, reading: { moving: 600, other: 200 } };
+    const now = await read("/v1/today", { headers: bobAuth });
+    const { id } = now.activity;
+    const reading = { moving: 600, other: 200 };
+    const total = { id, day: now.day, zone: now.zone, reading };
     for (const token of [bob.widget, bob.log, bob.favorite, writer.key])
       await request("/v1/activity", json(total, as(token)), 401);
     const sent = await read("/v1/activity", json(total, bobAuth));
     assert.deepEqual(sent.activity, {
+      id,
       level: "standard",
       calories: 640,
       goal: 2440,
@@ -808,7 +811,7 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     const shown = await read("/v1/widget", { headers: as(bob.widget) });
     assert.equal(shown.goals.calories, 2440);
     assert.ok(!("activity" in shown));
-    const more = { day, reading: { moving: 600, other: 320 } };
+    const more = { ...total, reading: { moving: 600, other: 320 } };
     // The hourly update has only Siri's key for goals, and gets the day's total back.
     const hourly = await read("/v1/activity", json(more, as(bob.targets)));
     assert.equal(hourly.goals.calories, 2500);
@@ -816,13 +819,15 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     await read("/v1/activity", json(total, bobAuth));
     // Turned off from chat. The phone has to hear that, or it would keep sending.
     await read("/v1/set_activity", json({ level: "off" }, bobAuth));
-    const off = json(more, as(bob.targets));
-    assert.equal((await fetch(base + "/v1/activity", off)).status, 409);
-    await read(
+    await request("/v1/activity", json(more, as(bob.targets)), 409);
+    // On again is a new choice, which a phone that slept through it hasn't made.
+    const again = await read(
       "/v1/set_activity",
       json({ level: "standard", calories: 1800 }, bobAuth),
     );
-    await read("/v1/activity", json(total, bobAuth));
+    await request("/v1/activity", json(more, as(bob.targets)), 409);
+    const fresh = { ...total, id: again.activity.id };
+    await read("/v1/activity", json(fresh, bobAuth));
     // Siri changes the base, and hears the day's total.
     const target = { key: "calories", amount: 1700, direction: "max" };
     const siri = await read("/v1/set_target", json(target, as(bob.targets)));

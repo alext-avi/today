@@ -350,8 +350,13 @@ function Dashboard() {
       await refresh(session.token);
     });
   }
-  // Set once this phone may send the day's activity: the day it last sent, and when.
-  const counting = useRef<{ day: string; at: number } | null>(null);
+  // Set once this phone may send the day's activity: which time it was turned on, the
+  // day it last sent, and when.
+  const counting = useRef<{ id: string; day: string; at: number } | null>(null);
+  const count = (id: string, day: string, at: number) => {
+    counting.current = { id, day, at };
+    return Storage.setItem("counting", JSON.stringify({ id, day }));
+  };
   async function refresh(
     k: string,
     action = "today",
@@ -362,8 +367,12 @@ function Dashboard() {
     let d = await api(k, action, input);
     setData(d);
     noteHealth("");
-    // Turned off, here or elsewhere. Sending again takes a new choice on this phone.
-    if (counting.current && !d.activity) {
+    // Just chosen on this phone.
+    if (counting.current?.id === "" && action === "set_activity" && d.activity)
+      await count(d.activity.id, "", 0);
+    // Turned off, here or elsewhere, even if it's on again. Sending takes a new choice
+    // on this phone.
+    if (counting.current && counting.current.id !== d.activity?.id) {
       counting.current = null;
       await Storage.removeItem("counting");
     }
@@ -380,10 +389,10 @@ function Dashboard() {
         failure("widget", "snapshot");
         setNotice("Widget cache unavailable. Check App Groups signing.");
       });
-    await store();
     const hourly = (day: string | null, sent: Reading | null) =>
       native?.countHourly(
         counting.current && d.activity ? d.zone : null,
+        d.activity?.id ?? "",
         share[d.activity?.level ?? "standard"],
         day,
         sent,
@@ -413,18 +422,23 @@ function Dashboard() {
       if (send !== undefined)
         try {
           // Noted first. The server may store it even if its answer gets lost.
-          counting.current = { day: d.day, at: last!.at };
-          await Storage.setItem("counting", d.day);
-          d = await api(k, "activity", { day: d.day, reading: send });
+          await count(last!.id, d.day, last!.at);
+          d = await api(k, "activity", {
+            id: last!.id,
+            day: d.day,
+            zone: d.zone,
+            reading: send,
+          });
           setData(d);
-          counting.current.at = Date.now();
-          hourly(counting.current.day, send);
-          await store();
+          counting.current!.at = Date.now();
+          hourly(counting.current!.day, send);
         } catch (e) {
           // The next refresh sends it.
           if (e instanceof SignedOut) throw e;
         }
     }
+    // Once, with activity in it, because every change reloads the widgets.
+    await store();
     try {
       await scheduleSlots(d, k);
     } catch {
@@ -475,7 +489,7 @@ function Dashboard() {
         setKey(k);
         setActivity(r === "1");
         setWrite(w === "1");
-        counting.current = counted === null ? null : { day: counted, at: 0 };
+        counting.current = counted && { ...JSON.parse(counted), at: 0 };
         setData(cachedToday(c));
       }
       setReady(true);
@@ -658,8 +672,7 @@ function Dashboard() {
         // iOS asks only for what it hasn't asked before.
         if (level !== "off" && !(counting.current && data?.activity)) {
           await authorize(false, true);
-          await Storage.setItem("counting", "");
-          counting.current = { day: "", at: 0 };
+          await count("", "", 0);
         }
         await refresh(key, "set_activity", { level, calories });
         // Settings stays open. Its goal field must not bring back the old goal.

@@ -24,22 +24,22 @@ func covered(_ spans: [DateInterval], in day: DateInterval) -> [DateInterval] {
 private func seconds(_ spans: [DateInterval]) -> Double { spans.reduce(0) { $0 + $1.duration } }
 
 // `energy` is the day's active energy in short steps. Steps during workouts with distance
-// are moving. Without any energy, use what the workouts say about themselves.
+// are moving. A workout without any energy counts what it says about itself.
 // nil means nothing could be read. iOS doesn't say whether that is a refusal.
 func dayActivity(energy: [(span: DateInterval, kcal: Double)], workouts: [DayWorkout], day: DateInterval)
   -> [String: Double]?
 {
   var sums = ["moving": 0.0, "other": 0.0]
-  if !energy.isEmpty {
-    let runs = covered(workouts.filter(\.distance).map(\.span), in: day)
-    for step in energy {
-      let part = step.kcal * seconds(covered(runs, in: step.span)) / step.span.duration
-      sums["moving"]! += part
-      sums["other"]! += step.kcal - part
-    }
-    return sums
+  let runs = covered(workouts.filter(\.distance).map(\.span), in: day)
+  for step in energy {
+    let part = step.kcal * seconds(covered(runs, in: step.span)) / step.span.duration
+    sums["moving"]! += part
+    sums["other"]! += step.kcal - part
   }
-  var counted = [DateInterval]()
+  let measured = workouts.filter { workout in
+    energy.contains { !covered([$0.span], in: workout.span).isEmpty }
+  }
+  var counted = covered(measured.map(\.span), in: day)
   // Where two workouts overlap, the one with distance keeps the time they share.
   for workout in workouts.sorted(by: {
     $0.distance == $1.distance ? $0.span.start < $1.span.start : $0.distance
@@ -51,11 +51,13 @@ func dayActivity(energy: [(span: DateInterval, kcal: Double)], workouts: [DayWor
       kcal * (seconds(next) - seconds(counted)) / workout.span.duration
     counted = next
   }
-  return counted.isEmpty ? nil : sums
+  return energy.isEmpty && counted.isEmpty ? nil : sums
 }
 
 // What the phone needs to send totals while Today is closed, without the app's code.
 struct HourlyPlan: Codable {
+  // Which time counting was turned on. The server refuses totals for an earlier one.
+  let id: String
   var zone: String
   // What part of each total counts at the chosen level.
   var share: [String: Double]

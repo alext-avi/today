@@ -22,11 +22,12 @@ async function phone(page: Page, reading: Reading | null | "locked") {
       slotAlertsEnabled: () => false,
       countHourly: (
         zone: string | null,
+        id: string,
         share: Reading,
         day: string | null,
         sent: Reading | null,
       ) => {
-        const now = { ...(state.hourly ?? {}), zone, share };
+        const now = { ...(state.hourly ?? {}), zone, id, share };
         state.hourly = !zone ? null : day ? { ...now, day, sent } : now;
         return state.sentClosed;
       },
@@ -106,6 +107,9 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   for (const name of ["Count my activity", "No thanks"])
     await expect(button(page, name)).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: info.outputPath("activity-small.png") });
+  // Display Zoom on the smallest iPhone.
+  await page.setViewportSize({ width: 320, height: 548 });
+  await expect(button(page, "No thanks")).toBeInViewport({ ratio: 1 });
   await page.setViewportSize(full);
   await button(page, "How it works").click();
   for (const [level, text] of [
@@ -260,13 +264,17 @@ test("another phone's total stays when this one can't read Health", async ({
     headers,
     data: { level: "standard", calories: 1800 },
   });
-  const { day } = await today(page);
+  const { day, zone, activity } = await today(page);
+  const { id } = activity;
   await request.post("/v1/activity", {
     headers,
-    data: { day, reading: { moving: 0, other: 1000 } },
+    data: { id, day, zone, reading: { moving: 0, other: 1000 } },
   });
   await phone(page, null);
-  await page.addInitScript(() => localStorage.setItem("counting", ""));
+  await page.addInitScript(
+    (saved) => localStorage.setItem("counting", saved),
+    JSON.stringify({ id, day: "" }),
+  );
   await page.goto("/");
   await expect(parts(page, /base \+ 500 activity/)).toBeVisible();
   await readAgain(page, null);
@@ -372,6 +380,44 @@ for (const how of ["stopping", "a chat app stopping it"])
     },
   );
 
+test("off and on again while Today is closed takes a new choice here", async ({
+  page,
+  request,
+}) => {
+  await phone(page, { moving: 600, other: 200 });
+  await turnOn(page);
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
+  await page.goto("about:blank");
+  for (const data of [{ level: "off" }, { level: "standard", calories: 1800 }])
+    await request.post("/v1/set_activity", { headers, data });
+  await page.goto("/");
+  await expect(page.getByText("Activity isn’t included yet")).toBeVisible();
+  expect((await today(page)).activity.calories).toBeNull();
+  await page.getByLabel("Settings", { exact: true }).click();
+  await button(page, "Read activity on this iPhone").click();
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
+});
+
+test("activity that was read but not sent isn't called missing", async ({
+  page,
+}) => {
+  await phone(page, { moving: 0, other: 800 });
+  await page.route("**/v1/activity", (route) =>
+    route.fulfill({ status: 503, body: "{}" }),
+  );
+  await turnOn(page);
+  await expect(
+    page.getByText("Couldn’t update your activity. Today will try again."),
+  ).toBeVisible();
+  await expect(page.getByText(/No activity found/)).toHaveCount(0);
+});
+
+test("a little activity is never called zero", async ({ page }) => {
+  await phone(page, { moving: 0, other: 6 });
+  await turnOn(page);
+  await expect(parts(page, "1,800 base + less than 10 activity")).toBeVisible();
+});
+
 test("hourly updates run only while this phone counts activity", async ({
   page,
   request,
@@ -382,9 +428,14 @@ test("hourly updates run only while this phone counts activity", async ({
   expect(await page.evaluate("hourly")).toBeNull();
   await turnOn(page);
   await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
-  const { zone, day } = await today(page);
+  const { zone, day, activity } = await today(page);
   await page.waitForFunction("hourly?.sent");
-  const plan = { zone, day, sent: { moving: 600, other: 200 } };
+  const plan = {
+    zone,
+    day,
+    id: activity.id,
+    sent: { moving: 600, other: 200 },
+  };
   const standard = { moving: 0.9, other: 0.5 };
   expect(await page.evaluate("hourly")).toEqual({ ...plan, share: standard });
   // The next choice changes what is worth sending.
@@ -404,6 +455,7 @@ test("signing out ends hourly updates", async ({ page }) => {
   await page.waitForFunction("hourly?.sent");
   await button(page, "Close setup").click();
   await page.getByLabel("Settings", { exact: true }).click();
+  await page.getByText("Account and connections").click();
   await page.getByText("Sign out", { exact: true }).click();
   await page.waitForFunction("hourly === null");
 });
@@ -415,9 +467,12 @@ test("a total sent while Today was closed can still be withdrawn", async ({
   await phone(page, { moving: 600, other: 200 });
   await turnOn(page);
   await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
-  const { day } = await today(page);
+  const { day, activity } = await today(page);
   // As if this phone last sent yesterday from the app, and today by itself.
-  await page.evaluate(() => localStorage.setItem("counting", "2026-01-01"));
+  await page.evaluate(
+    (saved) => localStorage.setItem("counting", saved),
+    JSON.stringify({ id: activity.id, day: "2026-01-01" }),
+  );
   await page.addInitScript((day) => {
     Object.assign(globalThis, { reading: null, sentClosed: day });
   }, day);
@@ -450,24 +505,4 @@ test("starting in the background waits until Today is open", async ({
     document.dispatchEvent(new Event("visibilitychange"));
   });
   await expect(page.getByText("/ 1800 kcal")).toBeVisible();
-});
-
-test("activity that was read but not sent isn't called missing", async ({
-  page,
-}) => {
-  await phone(page, { moving: 0, other: 800 });
-  await page.route("**/v1/activity", (route) =>
-    route.fulfill({ status: 503, body: "{}" }),
-  );
-  await turnOn(page);
-  await expect(
-    page.getByText("Couldn’t update your activity. Today will try again."),
-  ).toBeVisible();
-  await expect(page.getByText(/No activity found/)).toHaveCount(0);
-});
-
-test("a little activity is never called zero", async ({ page }) => {
-  await phone(page, { moving: 0, other: 6 });
-  await turnOn(page);
-  await expect(parts(page, "1,800 base + less than 10 activity")).toBeVisible();
 });

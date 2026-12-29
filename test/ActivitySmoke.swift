@@ -39,6 +39,11 @@ import Foundation
     check(steps((7.5, 8.5, 100)), [run], 50, 50, "a step half inside a run is shared")
     check(steps((7, 8, 600)), [run, workout(7, 8, 590)], 600, 0, "the same run twice counts once")
 
+    check(
+      steps((6, 7, 100)), [run, lift], 600, 300, "a workout can arrive before its energy does")
+    check(
+      steps((7, 8, 600)), [run, workout(7.5, 8, 250)], 600, 0,
+      "a second recording adds nothing to measured energy")
     check([], [lift, run], 600, 200, "workouts alone")
     check([], [run, workout(7.5, 8.5, 500)], 850, 0, "only the part that doesn't overlap is added")
     check(
@@ -52,7 +57,8 @@ import Foundation
       "nothing readable is not zero")
     precondition(dayActivity(energy: [], workouts: [], day: day) == nil, "no data is not zero")
 
-    var plan = HourlyPlan(zone: "America/New_York", share: ["moving": 0.9, "other": 0.5])
+    var plan = HourlyPlan(
+      id: "", zone: "America/New_York", share: ["moving": 0.9, "other": 0.5])
     let read = ["moving": 600.4, "other": 200.0]
     let both = ["moving": 600, "other": 200]
     precondition(plan.today(midnight) == "2026-05-03", "the diary's day, not the phone's")
