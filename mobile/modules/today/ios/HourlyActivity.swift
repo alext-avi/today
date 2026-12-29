@@ -113,7 +113,7 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
     request.setValue("health", forHTTPHeaderField: "X-Today-Source")
     request.setValue("Bearer " + owner, forHTTPHeaderField: "Authorization")
     request.httpBody = try? JSONSerialization.data(withJSONObject: [
-      "id": plan.id, "day": day, "zone": plan.zone, "reading": totals ?? NSNull(),
+      "id": plan.id, "day": day, "zone": plan.zone, "reading": totals.map { $0 as Any } ?? NSNull(),
     ])
     guard let (body, response) = try? await URLSession.shared.data(for: request) else { return }
     let status = (response as? HTTPURLResponse)?.statusCode
