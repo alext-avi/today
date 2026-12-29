@@ -199,7 +199,11 @@ test("an edit or deletion replaces a waiting change", async () => {
   // Meal 2 is deleted. The feed has only its newest change.
   p.data.splice(1, 1);
   p.data.push({ seq: 181, deleted: true });
+  // A refused deletion waits like any other change.
+  p.refuses = (row) => row.deleted;
+  assert.equal(await p.next(), 1);
+  assert.deepEqual(JSON.parse(p.saved), { through: 181, pending: [181] });
   p.refuses = () => false;
   assert.equal(await p.next(), 0);
-  assert.deepEqual(p.written, [181, 60]);
+  assert.deepEqual(p.written, [181]);
 });
