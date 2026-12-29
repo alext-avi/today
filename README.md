@@ -76,6 +76,8 @@ For Claude Code use `claude mcp add --transport http today https://YOUR-HOST/mcp
 
 A connection lasts 30 days from sign-in, however often it is used. Then connect the client again.
 
+A read-only connection omits all write tools. Reconnect with write access if you want to edit goals or log meals.
+
 After a server update, a client can keep using the tool list it saved earlier. If it lacks `set_target`, `log_items`, `save_items` or a `slotId` field, refresh it:
 
 - **ChatGPT:** open the Today connection under Plugins, choose Refresh and check that the tools changed. Then start a new conversation. Signing in again does not refresh the list. If your workspace manages the plugin, an admin may need to refresh it. OpenAI describes this under [Refresh metadata](https://developers.openai.com/apps-sdk/deploy/testing/).

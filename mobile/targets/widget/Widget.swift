@@ -101,7 +101,9 @@ struct TodayView: View {
     // Signed out, the choice may be someone else's.
     let signedOut = entry.summary == nil && !entry.rollover
     let label = pace?.label ?? (signedOut ? nil : metric.flatMap(HeaderPace.label))
-    let since = ready?.staleSince(entry.date)
+    // Without goals, the widget asks for them. If that is old news, say so.
+    let since = (ready ?? entry.summary.flatMap { $0.valid(entry.date) ? $0 : nil })?.staleSince(
+      entry.date)
     let extras = HStack(spacing: 4) {
       if hidden > 0 { Text("+\(hidden)").bold() }
       if let since { Text("as of \(since, style: .time)") }

@@ -136,7 +136,7 @@ struct HeaderPace {
             ? "just" + rest
             // Too small to show, but the row says which side it is on.
             : !least && diff > 0
-              ? "just over pace"
+              ? "just over pace" + (t.unknown > 0 ? ", \(t.unknown) unknown" : "")
               : t.unknown > 0
                 ? (least ? "on pace or ahead" : "on pace or over")
                 : least && diff < 0 ? "just behind" : "on pace")
