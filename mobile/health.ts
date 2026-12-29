@@ -47,10 +47,10 @@ export async function exportChanges<T extends { seq: number }>(
     await save();
     if (page.length < 100) break;
   }
-  // Retry a page at a time, and stop at one with another refusal, so that a refresh costs
-  // the same however long the history is. Refused ones go to the back and take turns.
-  const before = failed.length;
-  while (pending.length && failed.length === before) {
+  // Retry a page at a time, and stop at one where all are refused again, so that a refresh
+  // costs the same however long the history is. Refused ones go to the back and take turns.
+  while (pending.length) {
+    const before = failed.length;
     const first = pending[0];
     const page = await read(first - 1);
     const last = page.length < 100 ? through : page[page.length - 1].seq;
@@ -59,6 +59,7 @@ export async function exportChanges<T extends { seq: number }>(
     // One that the feed no longer has was replaced by a newer change.
     pending = pending.filter((n) => !covered.has(n));
     await save();
+    if (failed.length - before === covered.size) break;
   }
   return pending.length + failed.length;
 }

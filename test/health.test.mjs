@@ -85,6 +85,16 @@ test("many refusals take turns, and all go through once access is back", async (
   assert.equal(JSON.parse(p.saved).through, 180);
 });
 
+test("a few lasting refusals don't hold up the rest", async () => {
+  const p = phone(1000, () => true);
+  await p.next();
+  p.refuses = (row) => row.seq % 50 === 0;
+  assert.equal(await p.next(), 20);
+  // Only the refused ones are left, so a refresh stops after one page again.
+  assert.equal(await p.next(), 20);
+  assert.equal(p.requests, 2);
+});
+
 test("a failed request loses nothing", async () => {
   const p = phone(180, () => true);
   await p.next();
