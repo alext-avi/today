@@ -95,6 +95,16 @@ test("a few lasting refusals don't hold up the rest", async () => {
   assert.equal(p.requests, 2);
 });
 
+test("a replaced change doesn't add a request when the rest are still refused", async () => {
+  const p = phone(300, (row) => [5, 6, 250].includes(row.seq));
+  await p.next();
+  // The meal behind change 5 was edited, and its new version went through.
+  p.data = p.data.filter((row) => row.seq !== 5);
+  assert.equal(await p.next(), 2);
+  assert.deepEqual(p.tried, [6]);
+  assert.equal(p.requests, 2);
+});
+
 test("a failed request loses nothing", async () => {
   const p = phone(180, () => true);
   await p.next();

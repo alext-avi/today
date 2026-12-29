@@ -55,11 +55,12 @@ export async function exportChanges<T extends { seq: number }>(
     const page = await read(first - 1);
     const last = page.length < 100 ? through : page[page.length - 1].seq;
     const covered = new Set(pending.filter((n) => n >= first && n <= last));
-    for (const item of page) if (covered.has(item.seq)) await attempt(item);
+    const due = page.filter((item) => covered.has(item.seq));
+    for (const item of due) await attempt(item);
     // One that the feed no longer has was replaced by a newer change.
     pending = pending.filter((n) => !covered.has(n));
     await save();
-    if (failed.length - before === covered.size) break;
+    if (due.length && failed.length - before === due.length) break;
   }
   return pending.length + failed.length;
 }
