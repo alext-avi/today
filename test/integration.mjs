@@ -600,9 +600,14 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     slotId: null,
     items: wide.map((f) => ({ ...f, description: label, serving: label })),
   };
-  const { logged: filled } = await (await post("log_items", large)).json();
+  // Bob, because Ann is close to the limit of 120 requests a minute.
+  const { logged: filled } = await read("/v1/log_items", json(large, bobAuth));
   assert.equal(filled.length, 20);
-  await undo(filled);
+  for (const e of filled)
+    await read(
+      "/v1/remove_meal",
+      json({ id: e.id, revision: e.revision }, bobAuth),
+    );
   await post("log_items", { ...large, padding: "x".repeat(64000) }, 413);
   assert.equal((await call("get_today")).calories, initial.calories);
   // A client with an older tool list omits slotId.
@@ -710,8 +715,6 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   await post("remove_meal", auth, { id: both.id, revision: 1 });
   await post("remove_saved", auth, { name });
   console.log("Siri scope, favorite and replay checks passed");
-  // The Worker allows each person 120 requests a minute, and this run makes more.
-  await new Promise((r) => setTimeout(r, 61000));
 }
 {
   // A second person sees none of it, through REST, OAuth or a key.
