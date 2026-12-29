@@ -100,8 +100,10 @@ struct Goals: Codable {
 // the current sign-in may resolve to nutrients.
 struct WidgetChoices {
   static let storageKey = "widgetChoiceIDs"
-  static func fresh() -> [String: String] {
-    Dictionary(uniqueKeysWithValues: NutrientKey.allCases.map { ($0.rawValue, UUID().uuidString) })
+  // A refresh keeps the choices and adds any new nutrient. Signing out ends them.
+  static func next(_ ids: [String: String], signedIn: Bool) -> [String: String] {
+    guard signedIn else { return [:] }
+    return NutrientKey.allCases.reduce(into: ids) { $0[$1.rawValue] = $0[$1.rawValue] ?? UUID().uuidString }
   }
   static var current: WidgetChoices {
     WidgetChoices(ids: UserDefaults(suiteName: group)?.dictionary(forKey: storageKey) as? [String: String] ?? [:])

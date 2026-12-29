@@ -4,8 +4,15 @@ import Foundation
 @main
 struct SummarySmoke {
   static func main() throws {
-    let first = WidgetChoices(ids: WidgetChoices.fresh())
-    let second = WidgetChoices(ids: WidgetChoices.fresh())
+    let signedOut = WidgetChoices.next(["iron": "a"], signedIn: false)
+    precondition(signedOut.isEmpty)
+    let first = WidgetChoices(ids: WidgetChoices.next(signedOut, signedIn: true))
+    let second = WidgetChoices(ids: WidgetChoices.next(signedOut, signedIn: true))
+    precondition(WidgetChoices.next(first.ids, signedIn: true) == first.ids, "a refresh keeps them")
+    var older = first.ids
+    older["iron"] = nil
+    let updated = WidgetChoices.next(older, signedIn: true)
+    precondition(updated["iron"] != nil && updated["fiber"] == first.ids["fiber"], "a new nutrient")
     for key in NutrientKey.allCases {
       let id = first.ids[key.rawValue]!
       precondition(first.key(id) == key && second.key(id) == nil)

@@ -169,13 +169,10 @@ public final class TodayModule: Module {
         credentials.map { service, _ in
           [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
         } + [query]
-      var existing: CFTypeRef?
-      var lookup = query
-      lookup[kSecReturnData as String] = true
-      let sameSession = !json.isEmpty && defaults.string(forKey: "endpoint") == endpoint
-        && SecItemCopyMatching(lookup as CFDictionary, &existing) == errSecSuccess
-        && (existing as? Data) == Data(token.utf8)
-      if !sameSession { defaults.removeObject(forKey: WidgetChoices.storageKey) }
+      // Signing in or out always sends an empty snapshot first.
+      defaults.set(
+        WidgetChoices.next(WidgetChoices.current.ids, signedIn: !json.isEmpty),
+        forKey: WidgetChoices.storageKey)
       defaults.removeObject(forKey: "today")
       defaults.removeObject(forKey: "endpoint")
       defer {
@@ -200,9 +197,6 @@ public final class TodayModule: Module {
             for q in queries { SecItemDelete(q as CFDictionary) }
             throw TodayError.unavailable
           }
-        }
-        if defaults.dictionary(forKey: WidgetChoices.storageKey) == nil {
-          defaults.set(WidgetChoices.fresh(), forKey: WidgetChoices.storageKey)
         }
         defaults.set(json, forKey: "today")
         defaults.set(endpoint, forKey: "endpoint")

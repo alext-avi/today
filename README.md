@@ -83,7 +83,7 @@ After a server update, a client can keep using the tool list it saved earlier. I
 - **ChatGPT:** open the Today connection under Plugins, choose Refresh and check that the tools changed. Then start a new conversation. Signing in again does not refresh the list. If your workspace manages the plugin, an admin may need to refresh it. OpenAI describes this under [Refresh metadata](https://developers.openai.com/apps-sdk/deploy/testing/).
 - **Claude Code:** reconnect through /mcp or start a new session.
 
-A read-only connection only ever lists `get_today` and `suggest_pantry`, and refreshing won't add more. Older tool lists keep working. A meal they log without `slotId` stays unassigned.
+Older tool lists keep working. A meal they log without `slotId` stays unassigned.
 
 For a client that can't use OAuth, open Settings → Account and connections on iPhone and create a secret key. It can be read-only and can expire. For Claude Code, use `claude mcp add --transport http today https://YOUR-HOST/mcp --header "Authorization: Bearer YOUR-KEY"`. Each key is shown once unless you save it in the iPhone's Keychain. Keep keys out of conversations. The same screen lists every signed-in phone, connected app and key. Revoking one takes effect on its next request.
 
@@ -100,8 +100,6 @@ In the app, choose Regulars → Review foods to pick a slot and log them. Change
 Pantry tracks portions you keep on hand. Use save_pantry to add or replace an item and set its available flag, or remove_pantry to forget it. Each list supports 100 items. Logging a meal does not change stock. Try “I have yogurt and blueberries. Save a serving of each in my pantry” then “I’m hungry. What fits under 300 calories with at least 15 g of protein?”
 
 The read-only suggest_pantry tool ranks single portions and pairs by the fraction of remaining minimums covered per calorie. It excludes known excesses and flags unknown maximums in `risks`. Optional filters include `minimums`, `maximums`, `maxCalories` and legacy `minProtein`. It returns up to five ideas. Once all minimums are met it favors single portions. Without goals it uses only explicit limits. In the app, choose I’m hungry and review a portion before logging. The widget and HealthKit export exclude unlogged ideas.
-
-After signing out, sign in and choose your widget goals again. Previous choices are ignored.
 
 ### Widgets after a change elsewhere
 
@@ -138,7 +136,7 @@ In Settings → Color palette, choose Coast (default), Forest or Midnight. The p
 In Settings choose Minimum or Maximum for calories and enter whole kcal. Calories stay required and default to a maximum. Choose Add nutrient for optional targets. Existing protein goals become minimums. Pin the nutrients you want on widgets. Two Home Screen widgets show them alongside calories:
 
 - **Today** follows the order in which you added your goals. To move one to the end, remove it and add it again. The small size shows the first pinned nutrient and the medium up to two. Larger text can leave room for fewer.
-- **Today goals** lets you choose. Touch and hold it, choose Edit Widget and pick from your pinned nutrients: one in small, two in medium and up to five in large. Until you choose, it follows the same order as Today.
+- **Today goals** lets you choose. Touch and hold it, choose Edit Widget and pick from your pinned nutrients: one in small, two in medium and up to five in large. Until you choose, it follows the same order as Today. Signing out clears your choices.
 
 A number such as +2 at the top of a widget counts the goals that don't fit. With larger text, fewer fit. Settings names the pinned nutrients that neither size of the Today widget has room for. Removing a target keeps the logged amounts.
 
