@@ -4,7 +4,7 @@
 //   node scripts/antigravity-review.mjs <number> [screenshot.png ...]
 // The free plan has a small weekly quota, so run it once per pull request.
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, readdirSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { checkout, main, start } from "./codex-review.mjs";
@@ -83,25 +83,28 @@ async function review(number, temp, stop) {
   // change can't bring its own agents, hooks or settings.
   const agents = new URL("../.agents", import.meta.url);
   cpSync(agents, join(temp, ".agents"), { recursive: true });
-  const diff = join(temp, "change.diff");
   execFileSync("git", [
-    ...["-C", folder, "diff", `--output=${diff}`, `${base}...HEAD`],
+    ...["-C", folder, "diff"],
+    ...[`--output=${join(temp, "change.diff")}`, `${base}...HEAD`],
   ]);
   const images = process.argv.slice(3).map((path, i) => {
     if (!existsSync(path)) throw new Error(`No screenshot ${basename(path)}.`);
-    const copy = join(temp, "screens", `${i + 1}-${basename(path)}`);
-    cpSync(path, copy);
-    return copy;
+    const name = `${i + 1}-${basename(path)}`;
+    cpSync(path, join(temp, "screens", name));
+    return name;
   });
 
-  const request = `The repository is in ${folder}. The change is in ${diff}. Read files by their full path.
-
-# Pull request: ${pr.title}
+  writeFileSync(
+    join(temp, "request.md"),
+    `# Pull request: ${pr.title}
 
 ${pr.body.split(/^## Review/m)[0].trim()}
 
 ${issues.map((issue) => `# Ticket ${issue.number}: ${issue.title}\n\n${issue.body}`).join("\n\n")}
-`;
+`,
+  );
+  // What to do is in the agents' files.
+  const prompt = `Review PR ${number} in ${temp}.`;
   const ask = async (agent, prompt, deny) => {
     const where = { cwd: temp, stdio: ["ignore", "pipe", "inherit"] };
     const child = start("agy", options(agent, prompt, deny), where, stop);
@@ -112,11 +115,13 @@ ${issues.map((issue) => `# Ticket ${issue.number}: ${issue.title}\n\n${issue.bod
     );
     return answer(output, code, temp);
   };
-  const parts = [`## Documents\n\n${await ask("review-docs", request)}`];
+  const parts = [`## Documents\n\n${await ask("review-docs", prompt)}`];
   if (images.length) {
-    const prompt = `${request}\nThe screenshots:\n${images.join("\n")}`;
     // The first report has used quota already, so it's kept if this one fails.
-    const screens = await ask("review-screens", prompt).catch((error) => {
+    const screens = await ask(
+      "review-screens",
+      `${prompt} Screenshots: ${images.join(", ")}`,
+    ).catch((error) => {
       if (stop.signal.aborted) throw error;
       return `NOT RUN. ${error.message}`;
     });
@@ -132,14 +137,10 @@ ${issues.map((issue) => `# Ticket ${issue.number}: ${issue.title}\n\n${issue.bod
     const repository = gh("repos/{owner}/{repo}", "--jq", ".full_name");
     const [owner, repo] = repository.split("/");
     const call = {
-      ...{ method: "create", event: "COMMENT", owner, repo },
-      ...{ pullNumber: Number(number), commitID: pr.headRefOid, body },
+      ...{ owner, repo, pullNumber: Number(number) },
+      ...{ commitID: pr.headRefOid, body },
     };
-    await ask(
-      "post",
-      `Server github, tool ${post}, arguments:\n${JSON.stringify(call)}`,
-      poster(),
-    );
+    await ask("post", JSON.stringify(call), poster());
     // What GitHub has, not what the agent says it did.
     const last = JSON.parse(
       gh(

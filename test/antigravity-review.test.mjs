@@ -105,10 +105,10 @@ test("both reviews run beside the clone, and the report is posted", () => {
     writeFileSync(
       join(bin, "agy.cjs"),
       `const fs = require("fs"), [, , , prompt, , agent] = process.argv;
-let response = agent + ": " + fs.readdirSync(".").sort().join(" ") + " | " + fs.readdirSync("screens").join(" ") + " | " + !!process.env.SECRET;
+let response = agent + ": " + prompt.replace(process.cwd(), "HERE") + " | " + fs.readdirSync(".").sort().join(" ") + " | " + fs.readdirSync("screens").join(" ") + " | " + !!process.env.SECRET;
 if (agent === "post") {
-  const { body, event, ...rest } = JSON.parse(prompt.slice(prompt.indexOf("{")));
-  fs.writeFileSync("${bin}/posted", JSON.stringify({ state: "COMMENTED", user: { login: "me" }, html_url: event + " " + rest.owner + "/" + rest.repo + "#" + rest.pullNumber, body: ${posted} }));
+  const { body, ...rest } = JSON.parse(prompt.slice(prompt.indexOf("{")));
+  fs.writeFileSync("${bin}/posted", JSON.stringify({ state: "COMMENTED", user: { login: "me" }, html_url: rest.owner + "/" + rest.repo + "#" + rest.pullNumber, body: ${posted} }));
 }
 console.log(JSON.stringify(agent === "${fail}" ? { status: "ERROR", error: "Quota" } : { status: "SUCCESS", response }));`,
     );
@@ -132,11 +132,11 @@ console.log(JSON.stringify(agent === "${fail}" ? { status: "ERROR", error: "Quot
   const posted = () => JSON.parse(readFileSync(join(bin, "posted"))).body;
 
   agy("", "body");
-  assert.equal(run(), "Posted as me: COMMENT o/r#5\n");
-  const seen = ".agents screens | 1-a.png 2-a.png | false";
+  assert.equal(run(), "Posted as me: o/r#5\n");
+  const seen = ".agents request.md screens | 1-a.png 2-a.png | false";
   assert.equal(
     posted(),
-    `Antigravity reviewed f00 with gemini-helium-medium.\n\n## Documents\n\nreview-docs: ${seen}\n\n## Screens\n\nreview-screens: ${seen}\n\n<!-- antigravity -->`,
+    `Antigravity reviewed f00 with gemini-helium-medium.\n\n## Documents\n\nreview-docs: Review PR 5 in HERE. | ${seen}\n\n## Screens\n\nreview-screens: Review PR 5 in HERE. Screenshots: 1-a.png, 2-a.png | ${seen}\n\n<!-- antigravity -->`,
   );
   agy("review-screens", "body");
   run();
