@@ -236,3 +236,39 @@ test("legacy availability changes preserve pantry nutrients", async () => {
   assert.deepEqual(s.pantry[0].nutrients, { fiber: 3 });
   assert.equal(s.pantry[0].available, false);
 });
+test("a vitamin D goal is added, corrected and removed without touching the others", async () => {
+  const d = person(database(), "UTC");
+  await d.apply("set_goals", { calories: 2000, protein: 120 });
+  const others = (s) => [
+    s.goals.calories,
+    s.targets.find((t) => t.key === "protein").amount,
+  ];
+  const vitamin = (s) => s.targets.find((t) => t.key === "vitaminD");
+  // Some clients turn the micro sign into the Greek letter that looks the same.
+  for (const unit of ["µg", "μg", "ug"]) {
+    const s = await d.apply("set_target", {
+      key: "vitaminD",
+      direction: "min",
+      amount: 20,
+      unit,
+    });
+    assert.equal(vitamin(s).amount, 20);
+    assert.deepEqual(others(s), [2000, 120]);
+  }
+  await d.apply("log_meal", { ...log, nutrients: { vitaminD: 21 } });
+  const s = await d.apply("log_meal", { ...log, id: "second-meal" });
+  assert.equal(vitamin(s).total, 21);
+  assert.equal(vitamin(s).unknown, 1);
+  const changed = await d.apply("set_target", {
+    key: "vitaminD",
+    direction: "min",
+    amount: 0.025,
+    unit: "mg",
+  });
+  assert.equal(vitamin(changed).amount, 25);
+  assert.equal(vitamin(changed).status, "incomplete");
+  const removed = await d.apply("remove_target", { key: "vitaminD" });
+  assert.equal(vitamin(removed), undefined);
+  assert.deepEqual(others(removed), [2000, 120]);
+  assert.equal(removed.entries.length, 2);
+});
