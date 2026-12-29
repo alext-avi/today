@@ -6,18 +6,22 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   Text,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import type { Today } from "../diary";
-import { readConnections } from "../connections";
+import { endpoint, preview, type Profile, type Today } from "../diary";
+import { copy, readConnections } from "../connections";
 import {
   afterSave,
+  chatApps,
+  chatText,
   complications,
   exportText,
   goalPatch,
   phrases,
+  sampleMeal,
   startingGoals,
   unknown,
   validCalories,
@@ -37,11 +41,22 @@ export type Health = {
   // Today's active energy, or null when Health returned nothing.
   active: number | null;
   change: (on: boolean, exporting: boolean) => Promise<void>;
+  // What is still waiting to sync, after a change that was saved.
+  notice?: string;
 };
 // The native error has no readable text.
 const healthError =
   "Couldn’t change this. Check your connection and Today’s access in the Health app, then try again.";
-const steps = ["Goals", "Siri", "Apple Watch", "Widgets"] as const;
+const steps = [
+  "Goals",
+  "Claude and ChatGPT",
+  "Siri",
+  "Apple Watch",
+  "Widgets",
+] as const;
+const address = endpoint + "/mcp";
+const copyError = "Couldn’t copy. Touch and hold the address instead.";
+const shareError = "Couldn’t share the address. Try Copy address instead.";
 
 function Step({ n, children }: { n: number; children: React.ReactNode }) {
   const { s, soft } = useTheme();
@@ -60,7 +75,7 @@ function Step({ n, children }: { n: number; children: React.ReactNode }) {
       >
         <Text style={s.bold}>{n}</Text>
       </View>
-      <Text style={[s.body, { flex: 1 }]}>{children}</Text>
+      <Text style={[s.body, { flex: 1, minWidth: 0 }]}>{children}</Text>
     </View>
   );
 }
@@ -68,6 +83,7 @@ function Status({ text }: { text: string }) {
   const { s, soft } = useTheme();
   return (
     <Text
+      accessibilityLiveRegion="polite"
       style={[s.bold, { backgroundColor: soft, padding: 14, borderRadius: 14 }]}
     >
       {text}
@@ -79,14 +95,15 @@ function Status({ text }: { text: string }) {
 // including when the app is busy, so the flow stays put instead of moving on.
 export function Welcome({
   today,
-  name,
+  account,
   write,
   close,
   health,
   check = readConnections,
 }: {
   today: Today | null;
-  name?: string;
+  // Keep this stable between renders. It runs again whenever it changes.
+  account: () => Promise<Profile>;
   write: (goal: GoalPatch) => Promise<unknown>;
   close: () => void;
   health?: Health;
@@ -103,16 +120,59 @@ export function Welcome({
   }
   const [links, setLinks] = useState(unknown);
   const [checked, setChecked] = useState(false);
+  // null until it loads, and access stays null if it can't.
+  const [profile, setProfile] = useState<{
+    name?: string | null;
+    access: Profile["access"] | null;
+  } | null>(null);
+  const [copied, setCopied] = useState<"" | "yes" | "failed" | "shareFailed">(
+    "",
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const lock = useRef(false);
   const scroll = useRef<ScrollView>(null);
 
+  // Only the latest check of each kind counts, or a slow old one could undo it.
+  const latest = useRef({ account: 0, phone: 0 });
+  const lookOnline = useCallback(async () => {
+    const turn = ++latest.current.account;
+    const next = await account().catch(() => null);
+    if (turn !== latest.current.account) return;
+    setProfile((p) =>
+      next
+        ? { name: next.firstName, access: next.access }
+        : { name: p?.name, access: null },
+    );
+  }, [account]);
   const look = useCallback(async () => {
-    setLinks(await check().catch(() => unknown));
+    // Apart, so a slow connection doesn't hold up what the phone knows.
+    void lookOnline();
+    const turn = ++latest.current.phone;
+    const next = await check().catch(() => unknown);
+    if (turn !== latest.current.phone) return;
+    setLinks(next);
     setChecked(true);
-  }, [check]);
-  // People leave to add a widget or install the Watch app. Check again on return.
+  }, [lookOnline, check]);
+  // People connect a chat app on a computer with this step open beside them.
+  useEffect(() => {
+    if (step !== 1) return;
+    let timer: ReturnType<typeof setTimeout>;
+    let stopped = false;
+    const wait = () => {
+      timer = setTimeout(async () => {
+        if (AppState.currentState === "active") await lookOnline();
+        if (!stopped) wait();
+      }, 10000);
+    };
+    wait();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [step, lookOnline]);
+  // People leave to connect a chat app, add a widget or install the Watch app.
+  // Check again on return.
   useEffect(() => {
     void look();
     const sub = AppState.addEventListener("change", (state) => {
@@ -123,6 +183,7 @@ export function Welcome({
 
   function go(next: number) {
     setError("");
+    setCopied("");
     if (next >= steps.length) return close();
     setStep(next);
     scroll.current?.scrollTo({ y: 0, animated: false });
@@ -158,24 +219,45 @@ export function Welcome({
           : "";
   const last = step === steps.length - 1;
   const title = [
-    name ? `Welcome, ${name}` : "Welcome to Today",
+    profile?.name ? `Welcome, ${profile.name}` : "Welcome to Today",
+    "Connect Claude or ChatGPT",
     "Ask Siri",
     "See today on your wrist",
     "Keep it on your Home Screen",
   ][step];
   const status =
-    step < 2
+    step === 0 || step === 2
       ? ""
-      : !checked
-        ? "Checking…"
-        : step === 2
-          ? watchText(links.watch)
-          : widgetText(links.widgets);
+      : step === 1
+        ? profile
+          ? chatText(profile.access)
+          : "Checking…"
+        : !checked
+          ? "Checking…"
+          : step === 3
+            ? watchText(links.watch)
+            : widgetText(links.widgets);
   // iOS has no live regions. Say the new screen, and its status when it changes.
+  // The greeting gains a name late, which isn't a new screen.
+  const spoken = step === 0 ? "Welcome to Today" : title;
   useEffect(() => {
     if (Platform.OS === "ios")
-      AccessibilityInfo.announceForAccessibility(`${title}. ${status}`);
-  }, [title, status]);
+      AccessibilityInfo.announceForAccessibility(`${spoken}. ${status}`);
+  }, [spoken, status]);
+  useEffect(() => {
+    if (!copied) return;
+    if (Platform.OS === "ios")
+      AccessibilityInfo.announceForAccessibility(
+        copied === "yes"
+          ? "Copied"
+          : copied === "shareFailed"
+            ? shareError
+            : copyError,
+      );
+    if (copied !== "yes") return;
+    const timer = setTimeout(() => setCopied(""), 4000);
+    return () => clearTimeout(timer);
+  }, [copied]);
 
   return (
     <SafeAreaView style={s.screen}>
@@ -272,6 +354,71 @@ export function Welcome({
 
           {step === 1 && (
             <>
+              <Status text={status} />
+              <Text style={s.body}>
+                Choose one service below. Add Today on its website to log meals
+                by chat. Reconnect with Apple after 30 days.
+              </Text>
+              <Button muted text="Skip chat setup" press={() => go(2)} />
+              <View style={s.box}>
+                <Text style={s.bold}>Your Today address</Text>
+                <Text style={s.body} selectable testID="mcp-address">
+                  {address}
+                </Text>
+                <Button
+                  text={copied === "yes" ? "Copied" : "Copy address"}
+                  press={() =>
+                    void copy(address).then(
+                      () => setCopied("yes"),
+                      () => setCopied("failed"),
+                    )
+                  }
+                />
+                {(copied === "failed" || copied === "shareFailed") && (
+                  <Text accessibilityRole="alert" style={s.warn}>
+                    {copied === "shareFailed" ? shareError : copyError}
+                  </Text>
+                )}
+                {!preview && (
+                  <Button
+                    muted
+                    text="Send to my computer"
+                    press={() =>
+                      void Share.share({ message: address }).then(
+                        () => setCopied(""),
+                        () => setCopied("shareFailed"),
+                      )
+                    }
+                  />
+                )}
+              </View>
+              {chatApps.map((app) => (
+                <View key={app.name} style={s.box}>
+                  <Text style={s.bold}>{app.name}</Text>
+                  {app.steps.map((text, i) => (
+                    <Step key={text} n={i + 1}>
+                      {text}
+                    </Step>
+                  ))}
+                  <Text style={s.small}>{app.note}</Text>
+                </View>
+              ))}
+              <View style={s.box}>
+                <Text style={s.bold}>Try your first meal</Text>
+                <Text style={s.body} selectable>
+                  “{sampleMeal}”
+                </Text>
+                <Text style={s.small}>
+                  Replace the example with what you actually ate. Allow the chat
+                  app to use Today if it asks, then close setup to see your
+                  diary.
+                </Text>
+              </View>
+            </>
+          )}
+
+          {step === 2 && (
+            <>
               <Text style={s.body}>
                 On your iPhone, say “Siri,” then one of these. Siri reads back a
                 meal or change and waits for you to confirm before saving it.
@@ -294,7 +441,7 @@ export function Welcome({
             </>
           )}
 
-          {step === 2 && (
+          {step === 3 && (
             <>
               <Status text={status} />
               <Text style={s.body}>
@@ -323,7 +470,7 @@ export function Welcome({
             </>
           )}
 
-          {step === 3 && (
+          {step === 4 && (
             <>
               <Status text={status} />
               <View style={s.box}>
@@ -372,6 +519,11 @@ export function Welcome({
                         {exportText(links.healthExport)}
                       </Text>
                     )}
+                  {!!health.notice && (
+                    <Text accessibilityRole="alert" style={s.warn}>
+                      {health.notice}
+                    </Text>
+                  )}
                   <Text style={s.small}>
                     Activity never changes your goals. Export includes past
                     meals. Turning it off leaves existing samples in Health.

@@ -74,17 +74,38 @@ Copy the current `HASH_KEY` to `HASH_KEY_PREVIOUS` and set a new `HASH_KEY`. Eac
 
 For Claude Code use `claude mcp add --transport http today https://YOUR-HOST/mcp` then authenticate through /mcp. For ChatGPT, add the same remote MCP URL as a custom plugin with OAuth in a workspace that supports it. Check the client and return address, then choose Continue with Apple and use the same Apple Account as in the app. Create your account on iPhone first.
 
+A connection lasts 30 days from sign-in, however often it is used. Then connect the client again.
+
+After a server update, a client can keep using the tool list it saved earlier. If it lacks `log_items`, `save_items` or a `slotId` field, refresh it:
+
+- **ChatGPT:** open the Today connection under Plugins, choose Refresh and check that the tools changed. Then start a new conversation. Signing in again does not refresh the list. If your workspace manages the plugin, an admin may need to refresh it. OpenAI describes this under [Refresh metadata](https://developers.openai.com/apps-sdk/deploy/testing/).
+- **Claude Code:** reconnect through /mcp or start a new session.
+
+Older tool lists keep working. A meal they log without `slotId` stays unassigned.
+
 For a client that can't use OAuth, open Settings → Account and connections on iPhone and create a secret key. It can be read-only and can expire. For Claude Code, use `claude mcp add --transport http today https://YOUR-HOST/mcp --header "Authorization: Bearer YOUR-KEY"`. Each key is shown once unless you save it in the iPhone's Keychain. Keep keys out of conversations. The same screen lists every signed-in phone, connected app and key. Revoking one takes effect on its next request.
 
-Try “I had two eggs and sourdough. Log it as an estimate.” Then “Actually it was three eggs.” Use “How would a burrito fit?” for planning. Use get_today, log_meal, update_meal, remove_meal and set_goals for the diary. HealthKit activity is unavailable to remote tools.
+Try “I had two eggs and sourdough. Log it as an estimate.” Then “Actually it was three eggs.” Use “How would a burrito fit?” for planning. Use get_today, log_meal, log_items, update_meal, remove_meal and set_goals for the diary. HealthKit activity is unavailable to remote tools.
 
 ### Regular meals and pantry
 
 Regulars are named portions, including existing favorites. Quick Add saves a new favorite and the diary entry in one transaction. Use a new name or edit an existing portion in Regulars. Use save_meal to create or replace one, log_saved after eating it and remove_saved to forget it. Editing the list preserves previous diary entries. Try “Remember my usual breakfast as two eggs and toast” then “I had my usual breakfast.”
 
+A regular can hold up to 20 foods and a usual slot. Try “Log cereal, a banana and almond milk for breakfast,” then “Save this as my usual breakfast” and, another day, “Log my usual breakfast.” Each food becomes its own diary entry, so you can correct the milk without touching the cereal. save_items creates or replaces the whole list and logs nothing. Omitting slotId keeps the usual slot and null clears it. log_items and log_saved save every food or none, and retrying with the same id adds nothing. Both return the saved entries in `logged`. A slot you name wins over the regular's usual slot, and null means no slot. If the usual slot has been deleted, the foods stay unassigned.
+
+In the app, choose Regulars → Review foods to pick a slot and log them. Change the foods from a conversation. The app and Siri can't, so save_meal refuses to replace several foods with one. Siri can rename or remove such a regular, and reads the total and usual slot before logging. An app from before this feature shows the regular as one combined portion, and logs it that way from the form.
+
 Pantry tracks portions you keep on hand. Use save_pantry to add or replace an item and set its available flag, or remove_pantry to forget it. Each list supports 100 items. Logging a meal does not change stock. Try “I have yogurt and blueberries. Save a serving of each in my pantry” then “I’m hungry. What fits under 300 calories with at least 15 g of protein?”
 
 The read-only suggest_pantry tool ranks single portions and pairs by the fraction of remaining minimums covered per calorie. It excludes known excesses and flags unknown maximums in `risks`. Optional filters include `minimums`, `maximums`, `maxCalories` and legacy `minProtein`. It returns up to five ideas. Once all minimums are met it favors single portions. Without goals it uses only explicit limits. In the app, choose I’m hungry and review a portion before logging. The widget and HealthKit export exclude unlogged ideas.
+
+### Widgets after a change elsewhere
+
+With server push configured, the Worker asks iOS to refresh the Home Screen widgets when Claude, ChatGPT or another phone changes something they show. It sends one push per burst of changes and about one a minute at most. The push contains no diary data, and the widget then fetches the totals itself. iOS decides when to deliver it, so expect seconds to a few minutes, with no guarantee.
+
+This needs iOS 26 and opening the app or widget once after installing this version. It needs no notification permission. Older iOS versions, offline phones and delayed pushes fall back to the regular refresh, about every 20 minutes. The time in the widget's corner is its last sync. For the latest totals at any moment, open Today. Apple Watch complications don't receive these pushes. They update when the phone sends the Watch a new summary.
+
+To run this version on an iPhone, enable Push Notifications for the TodayWidget extension's app identifier as well as the app's. The build can't be signed otherwise. To send the pushes, set the `APNS_*` secrets described under Meal slots. Apple and Cloudflare charge nothing per push.
 
 ### Meal slots
 
@@ -98,7 +119,9 @@ Notifications are opt-in under Settings → Meal slots → Notify on this iPhone
 
 For remote delivery, enable Push Notifications for the app identifier and signing profile. Configure Worker secrets `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY` (the multiline Apple signing key) and `APNS_ENVIRONMENT` (`sandbox` for development or `production` for distribution). Use a separate deployment for each environment. Keep the key outside Git. The Worker runs every minute and only sends during a five-minute window. Devices register through the signed-in app, and signing out stops their alerts. Each person's reminders follow their own time zone. There is no MCP tool for registering devices. The Worker keeps device tokens in D1 until opt-out or expiration. A simulated notification does not validate Apple signing or network delivery.
 
-From a conversation, use save_slot to create or edit a slot, remove_slot to delete one and attribute_meal to assign or clear a meal's slot. log_meal, log_saved and update_meal accept an optional slotId from get_today. Omitting slotId on update_meal keeps the current slot and null clears it. Try “Make a 10:30 brunch slot and remind me if it's empty” then “Put my yogurt in brunch.” Meal chat does not see slots.
+Name the meal or slot when you log from a conversation. Clients are told to match it by name, ask if it's unclear and never guess from the time alone.
+
+From a conversation, use save_slot to create or edit a slot, remove_slot to delete one and attribute_meal to assign or clear a meal's slot. log_items takes a slotId from get_today, or null for none. log_meal asks for the same choice, and log_saved and update_meal accept one. Omitting slotId on update_meal keeps the current slot and null clears it. Try “Make a 10:30 brunch slot and remind me if it's empty” then “Put my yogurt in brunch.” Meal chat does not see slots.
 
 See the [project structure review](docs/structure-review.md) for failure cases, deployment sequencing and test coverage.
 
@@ -141,9 +164,9 @@ For simulator testing, install the iOS and watchOS runtimes in Xcode. Pair an Ap
 
 On a Mac with a configured Xcode, CocoaPods and Node, run `cd mobile && npm ci`. Set EXPO_PUBLIC_SERVER in mobile/.env.local to your Worker origin. This public URL is bundled into the app. Change the bundle and App Group identifiers consistently when using your own team: the Worker's `APPLE_BUNDLE_ID`, app.json, the three expo-target.config.js files under mobile/targets, the `group` constant in mobile/targets/widget/_shared/Pace.swift, mobile/.maestro/diary.yaml, scripts/test-ios.sh and the generated.entitlements file in each target folder.
 
-Run `npx expo prebuild --clean -p ios` from mobile. This regenerates the ignored ios directory. Keep custom native code in modules and targets. Open ios/Today.xcworkspace, select your signing team for Today, TodayWidget, TodayWatch and TodayComplications and run on your iPhone. Use a Release build for standalone use away from Metro. Expo Go lacks these native extensions.
+Deploy the Worker before you install a newer app build. The app can depend on routes that an older Worker lacks. Run `npx expo prebuild --clean -p ios` from mobile. This regenerates the ignored ios directory. Keep custom native code in modules and targets. Open ios/Today.xcworkspace, select your signing team for Today, TodayWidget, TodayWatch and TodayComplications and run on your iPhone. Use a Release build for standalone use away from Metro. Expo Go lacks these native extensions.
 
-Enter an invite code, choose Continue with Apple and set goals. Signing in again later needs no code. New accounts open a four-step guide for goals, Siri, Apple Watch and widgets, with optional Apple Health setup. Skip any step or close it and return through Settings → Review setup. Saving in the guide updates only the fields you changed in a single transaction. Clearing an existing protein amount removes that target. Apple shares your name only if you allow it, and you can change it under Settings → Account and connections. Enable Health access in Settings if desired. Add the Today widget from the iOS widget gallery. WidgetKit schedules refreshes. Open the app for the latest totals. Pull to refresh after remote edits. The app shows a cached diary offline and requires connectivity for writes.
+Enter an invite code, choose Continue with Apple and set goals. Signing in again later needs no code. New accounts open a five-step guide for goals, Claude or ChatGPT, Siri, Apple Watch and widgets, with optional Apple Health setup. The chat step shows the address to copy, the steps for each app and whether one is connected. Skip any step or close it and return through Settings → Review setup. Saving in the guide updates only the fields you changed in a single transaction. Clearing an existing protein amount removes that target. Apple shares your name only if you allow it, and you can change it under Settings → Account and connections. Enable Health access in Settings if desired. Add the Today widget from the iOS widget gallery. WidgetKit schedules refreshes. Open the app for the latest totals. Pull to refresh after remote edits. The app shows a cached diary offline and requires connectivity for writes.
 
 In-app chat is off. It uses a separate, billable OpenAI API key, and the operator pays for everyone's use. Configuring `OPENAI_API_KEY` does not turn it on. That also needs `CHAT_ENABLED` set to `"true"` in vars. CHAT_MODEL can select a compatible multimodal Chat Completions model. Only sending a message shares the current diary, regulars, pantry, recent chat and an optional photo with OpenAI. Use iOS keyboard dictation for voice. Review meal drafts before logging. Remote MCP logging works without this key.
 

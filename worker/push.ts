@@ -12,14 +12,9 @@ export type PushEnv = Pick<AppleEnv, "APPLE_BUNDLE_ID"> & {
   APNS_PRIVATE_KEY?: string;
   APNS_ENVIRONMENT?: string;
 };
+export const pushToken = z.string().regex(/^(?:[0-9a-f]{2}){16,128}$/);
 const device = z
-  .object({
-    installation: z.uuid(),
-    token: z
-      .string()
-      .regex(/^(?:[0-9a-f]{2}){16,128}$/)
-      .nullable(),
-  })
+  .object({ installation: z.uuid(), token: pushToken.nullable() })
   .strict();
 export function configured(env: PushEnv) {
   return !!(
@@ -97,8 +92,17 @@ export function reminderPayload(day: string, slot: string) {
     },
   };
 }
-async function send(env: PushEnv, { token, slot, day }: Delivery) {
-  const payload = reminderPayload(day, slot);
+export async function post(
+  env: PushEnv,
+  token: string,
+  options: {
+    type: string;
+    topic?: string;
+    expiration: number;
+    collapse?: string;
+  },
+  payload: object,
+) {
   const host =
     env.APNS_ENVIRONMENT === "sandbox"
       ? "api.sandbox.push.apple.com"
@@ -109,16 +113,42 @@ async function send(env: PushEnv, { token, slot, day }: Delivery) {
     signal: AbortSignal.timeout(8000),
     headers: {
       authorization: "bearer " + (await bearer(env)),
-      "apns-topic": bundle(env),
-      "apns-push-type": "alert",
-      "apns-expiration": "0",
-      "apns-collapse-id": payload.todayReminder,
+      "apns-topic": bundle(env) + (options.topic ?? ""),
+      "apns-push-type": options.type,
+      "apns-expiration": String(options.expiration),
+      ...(options.collapse ? { "apns-collapse-id": options.collapse } : {}),
       "content-type": "application/json",
     },
     body: JSON.stringify(payload),
   });
-  await response.body?.cancel();
+  if (options.type === "widgets" && !response.ok) {
+    // Only fixed labels leave this function, never Apple's body or the token.
+    const known = [
+      "BadDeviceToken",
+      "DeviceTokenNotForTopic",
+      "BadTopic",
+      "TopicDisallowed",
+      "InvalidProviderToken",
+      "ExpiredProviderToken",
+      "BadPriority",
+      "InvalidPushType",
+      "Unregistered",
+      "TooManyRequests",
+    ];
+    const body = await response.json<{ reason?: string }>().catch(() => null);
+    const label = known.find((reason) => reason === body?.reason);
+    console.warn("Widget APNs rejection", label ?? "other", response.status);
+  } else await response.body?.cancel();
   return response.status;
+}
+function send(env: PushEnv, { token, slot, day }: Delivery) {
+  const payload = reminderPayload(day, slot);
+  return post(
+    env,
+    token,
+    { type: "alert", expiration: 0, collapse: payload.todayReminder },
+    payload,
+  );
 }
 export async function dispatch(env: PushEnv, now: Date, deliver = send) {
   if (!configured(env)) return;

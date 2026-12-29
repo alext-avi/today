@@ -1,6 +1,13 @@
 import { voice, voiceRoute, voiceRoutes } from "./voice.ts";
 import { type PushEnv, configured, dispatch, register } from "./push.ts";
 import {
+  refreshWidgets,
+  registerWidget,
+  watched,
+  widgetInput,
+  widgetsChanged,
+} from "./widgets.ts";
+import {
   insufficientScope,
   OAuthAuthorizationServer,
   OAuthError,
@@ -13,6 +20,7 @@ import {
   account,
   allowed as within,
   cleanUp,
+  CONNECTION_LIFE,
   flushRevocations,
   invites,
   signIn,
@@ -119,6 +127,11 @@ export default {
           .catch(() => console.warn("diagnostic cleanup failed")),
       );
     }
+    ctx.waitUntil(
+      refreshWidgets(env, Date.now()).catch(() =>
+        console.warn("widget refresh failed"),
+      ),
+    );
     await dispatch(env, new Date());
   },
   async fetch(
@@ -165,7 +178,7 @@ function authorizationServer(env: Env) {
     defaultResource: resource,
     scopesSupported: ["diary:read", "diary:write", "offline_access"],
     accessTokenTTL: 600,
-    refreshTokenTTL: 2592000,
+    refreshTokenTTL: CONNECTION_LIFE / 1000,
     clientRegistrationEndpoint: "/oauth/register",
     clientRegistrationTTL: 86400,
     clientIdMetadataDocumentEnabled: true,
@@ -173,13 +186,28 @@ function authorizationServer(env: Env) {
     clientIdMetadataDocumentFallback: false,
     // Ends the grant itself once its approval is gone, including grants from the
     // single-owner version, so clients reconnect instead of refreshing forever.
-    tokenExchangeCallback: async ({ props }) => {
-      if (!(await connected(env, props)))
+    tokenExchangeCallback: async ({ props, grantType }) => {
+      const active =
+        grantType === "authorization_code"
+          ? await finished(env, props)
+          : await connected(env, props);
+      if (!active)
         throw new OAuthError("invalid_grant", {
           description: "Access was revoked. Reconnect.",
         });
     },
   });
+}
+// The client now holds its tokens, and their fixed lifetime starts here.
+async function finished(env: Env, props: Connection) {
+  if (!props?.connection || !props.userId) return false;
+  const now = Date.now();
+  const { meta } = await env.DB.prepare(
+    "UPDATE connections SET created_at=?,used_at=? WHERE id=? AND user_id=?",
+  )
+    .bind(now, now, props.connection, props.userId)
+    .run();
+  return meta.changes > 0;
 }
 // Returns the person's time zone when the approval still stands.
 async function connected(env: Env, props: Connection) {
@@ -238,13 +266,25 @@ const routes = {
     )
       return json({ error: "Invalid origin" }, 403);
     // Everything a principal can reach is bound to their user id here.
-    const enter = async (who: { userId: string; zone: string }) => {
+    const enter = async (who: {
+      userId: string;
+      zone: string;
+      id?: string;
+      parent?: string;
+    }) => {
       // Refused requests stay unidentified, so they are sampled, not stored one by one.
       await limit(env.USER_LIMIT, who.userId);
       trace.authenticated = true;
       trace.user = who.userId;
-      return diary(env.DB, who.userId, who.zone);
+      // Every change passes through here, whoever makes it.
+      return watched(diary(env.DB, who.userId, who.zone), () => changed(who));
     };
+    const changed = (who: { userId: string; id?: string; parent?: string }) =>
+      ctx.waitUntil(
+        widgetsChanged(env, who.userId, who.parent ?? who.id).catch(() =>
+          console.warn("widget refresh failed"),
+        ),
+      );
     try {
       const operator = path.startsWith("/operator/");
       const from = network(request.headers.get("cf-connecting-ip"));
@@ -345,8 +385,50 @@ const routes = {
         if (!who || !allowed)
           return json({ error: "Sign in again.", code: "signed_out" }, 401);
         const store = await enter(who);
-        if (path === "/v1/widget")
-          return json(nativeSummary(await store.totals()));
+        if (path === "/v1/widget") {
+          // A widget that can receive pushes posts its token. An older Worker
+          // ignores the body, so a newer app still gets its totals there. A token
+          // this one can't read must not cost the widget its totals either.
+          const device =
+            who.kind === "widget" && request.method === "POST"
+              ? widgetInput.safeParse(await readJson(request, 1024)).data
+              : null;
+          const totals = await store.totals();
+          if (who.kind === "widget" && request.method === "POST") {
+            const registration =
+              device && who.parent
+                ? await registerWidget(
+                    env,
+                    { userId: who.userId, session: who.parent },
+                    device,
+                    totals,
+                  ).catch(() => "registration_failed")
+                : "registration_invalid";
+            const status =
+              registration === "registration_failed"
+                ? 503
+                : registration === "registration_invalid"
+                  ? 400
+                  : 200;
+            // The totals response still succeeds even when registration fails.
+            if (status === 200) trace.operation = registration;
+            else
+              ctx.waitUntil(
+                diagnostics(env.DB)
+                  .record(
+                    crypto.randomUUID(),
+                    "widget",
+                    registration,
+                    status,
+                    Date.now() - trace.started,
+                    who.userId,
+                  )
+                  .catch(() => console.warn("diagnostic write failed")),
+              );
+            console.info("Widget delivery", registration, status);
+          }
+          return json(nativeSummary(totals));
+        }
         if (who.kind === "targets") {
           const result = await store.apply(
             path === "/v1/set_target" ? "set_target" : "remove_target",
@@ -369,8 +451,12 @@ const routes = {
                 chatEnabled: chatOn(env),
                 pushAvailable: configured(env),
               });
-            case "/v1/profile":
-              return json(await me.update(await readJson(request, 1024)));
+            case "/v1/profile": {
+              const profile = await me.update(await readJson(request, 1024));
+              // Another time zone can mean another day, with other meals.
+              changed(who);
+              return json(profile);
+            }
             case "/v1/create_key":
               return json(await me.createKey(await readJson(request, 1024)));
             case "/v1/revoke_access": {
@@ -441,7 +527,12 @@ const routes = {
             throw new Conflict("Chat is turned off.");
           const input = await readJson(
             request,
-            action === "chat" ? 4500000 : 16000,
+            action === "chat"
+              ? 4500000
+              : // Twenty foods with long labels in any script.
+                action === "log_items" || action === "save_items"
+                ? 64000
+                : 16000,
           );
           if (action === "chat")
             return json(await chat(env, input, await store.today()));

@@ -9,7 +9,7 @@ import {
   Manrope_700Bold,
   Manrope_800ExtraBold,
 } from "@expo-google-fonts/manrope";
-import { api, type Today } from "./diary";
+import { api, type Profile, type Today } from "./diary";
 import { ThemeProvider } from "./ui/Theme";
 import { Welcome } from "./ui/Welcome";
 import { unknown, type Connections } from "./welcome";
@@ -36,7 +36,7 @@ function WelcomePreview() {
   return (
     <Welcome
       today={today ?? null}
-      name={options.get("name") ?? undefined}
+      account={account}
       write={async (input) =>
         setToday(await api("demo", "welcome_goals", input))
       }
@@ -44,6 +44,7 @@ function WelcomePreview() {
       health={{
         ...health,
         active: null,
+        notice: options.get("notice") ?? undefined,
         change: async (on, exporting) => {
           if (options.has("deny")) throw Error("Health access is off.");
           setHealth({ ...health, [exporting ? "exporting" : "activity"]: on });
@@ -53,6 +54,11 @@ function WelcomePreview() {
     />
   );
 }
+const account = async (): Promise<Profile> => {
+  if (options.has("deny")) throw Error("Offline");
+  const profile = await api<Profile>("demo", "account");
+  return { ...profile, firstName: options.get("name") };
+};
 const check = async (): Promise<Connections> => ({
   ...unknown,
   healthExport: options.has("deny") ? "denied" : null,

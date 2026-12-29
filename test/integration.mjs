@@ -120,6 +120,7 @@ async function connect(
   person,
   scope = "diary:read diary:write offline_access",
   client,
+  approved = async () => {},
 ) {
   move();
   const { client_id } =
@@ -180,6 +181,7 @@ async function connect(
   await request(path, { headers: { cookie: cookies(toApple) } }, 400);
   const callback = new URL(response.headers.get("location"));
   assert.equal(callback.searchParams.get("state"), qs.get("state"));
+  await approved();
   const token = await read("/oauth/token", {
     method: "POST",
     body: new URLSearchParams({
@@ -231,7 +233,8 @@ await rpc("initialize", {
   capabilities: {},
   clientInfo: { name: "today-test", version: "1" },
 });
-const tools = (await rpc("tools/list", {})).tools.map((t) => t.name);
+const listing = (await rpc("tools/list", {})).tools;
+const tools = listing.map((t) => t.name);
 const narrowed = await read("/oauth/token", {
   method: "POST",
   body: new URLSearchParams({
@@ -252,6 +255,22 @@ for (const name of [
   "get_today",
 ])
   assert.ok(tools.includes(name));
+{
+  // What a client sees over the wire: slots, separate foods and every nutrient.
+  const schema = (name) => listing.find((t) => t.name === name).inputSchema;
+  for (const name of ["log_meal", "log_items", "attribute_meal"])
+    assert.ok(schema(name).required.includes("slotId"), name);
+  for (const name of ["update_meal", "log_saved", "save_items"])
+    assert.ok(schema(name).properties.slotId, name);
+  for (const food of [
+    schema("log_meal"),
+    schema("save_meal"),
+    schema("update_meal"),
+    schema("log_items").properties.items.items,
+    schema("save_items").properties.items.items,
+  ])
+    assert.ok(food.properties.nutrients.properties.saturatedFat);
+}
 const call = async (name, args = {}) =>
   (await rpc("tools/call", { name, arguments: args })).structuredContent;
 assert.equal((await call("get_today")).calories, initial.calories);
@@ -373,6 +392,28 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   ).json();
   assert.deepEqual(totals.targets, check.targets);
   assert.ok(!("entries" in totals));
+  // A widget that takes pushes posts its token and gets the same totals back.
+  const posted = await read(
+    "/v1/widget",
+    json({ token: "ab".repeat(32) }, widget),
+  );
+  assert.deepEqual({ ...posted, asOf: "" }, { ...totals, asOf: "" });
+  await read("/v1/widget", json({ token: null }, widget));
+  const fallback = await read(
+    "/v1/widget",
+    json({ token: "../other" }, widget),
+  );
+  assert.deepEqual(fallback.targets, totals.targets);
+  let recorded = false;
+  for (let i = 0; i < 10 && !recorded; i++) {
+    const { events } = await read("/v1/diagnostics", { headers: auth });
+    recorded = events.some(
+      (e) => e.operation === "registration_invalid" && e.status === 400,
+    );
+    if (!recorded) await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.ok(recorded);
+  await request("/v1/widget", json({ token: "ab".repeat(600) }, widget), 413);
   await call("remove_meal", { id: checkId, revision: 1 });
   await call("remove_target", { key: "fiber" });
   await call("remove_target", { key: "saturatedFat" });
@@ -470,6 +511,78 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   await call("remove_meal", { id: meal.id, revision: 2 });
   await call("remove_saved", { name });
   await call("remove_saved", { name: "new-" + id });
+  // Three foods, one request, a lost reply, then the same three as a regular.
+  const food3 = ["Cereal", "Banana", "Almond milk"].map((description, i) => ({
+    description,
+    serving: "1 portion",
+    calories: 100 + i,
+    nutrients: { fiber: i, protein: 1.5 },
+    estimated: true,
+  }));
+  const breakfast = { id: randomUUID(), slotId: "breakfast", items: food3 };
+  const undo = async (list) => {
+    for (const e of list)
+      await call("remove_meal", { id: e.id, revision: e.revision });
+  };
+  await call("log_items", breakfast);
+  const three = await call("log_items", breakfast);
+  assert.equal(three.calories, initial.calories + 303);
+  assert.deepEqual(
+    three.logged.map((e) => [e.description, e.slotId, e.nutrients.fiber]),
+    food3.map((f) => [f.description, "breakfast", f.nutrients.fiber]),
+  );
+  await undo(three.logged);
+  const usual = { name: "Usual " + id, slotId: "breakfast", items: food3 };
+  assert.equal((await call("save_items", usual)).calories, initial.calories);
+  // MCP clients may copy the returned item list unchanged into either tool.
+  const copy = (await call("get_today")).saved.find(
+    (r) => r.name === usual.name,
+  ).items;
+  assert.ok(copy.every((item) => !("protein" in item)));
+  assert.equal(
+    (await call("save_items", { ...usual, items: copy })).calories,
+    initial.calories,
+  );
+  const replayed = await call("log_items", {
+    id: randomUUID(),
+    slotId: null,
+    items: copy,
+  });
+  assert.equal(replayed.logged.length, 3);
+  await undo(replayed.logged);
+  const again = { name: usual.name, id: randomUUID() };
+  await call("log_saved", again);
+  const expanded = await call("log_saved", again);
+  assert.equal(expanded.calories, initial.calories + 303);
+  assert.equal(expanded.logged.length, 3);
+  assert.ok(expanded.logged.every((e) => e.slotId === "breakfast"));
+  await post("save_meal", { ...portion, name: usual.name }, 409);
+  const clash = await rpc("tools/call", {
+    name: "log_items",
+    arguments: { ...breakfast, id: expanded.logged[0].id },
+  });
+  assert.ok(clash.isError);
+  await undo(expanded.logged);
+  await call("remove_saved", { name: usual.name });
+  // Long labels in any script fit. Oversized bodies are still refused.
+  const wide = food3
+    .concat(food3, food3, food3, food3, food3, food3)
+    .slice(0, 20);
+  const label = "界".repeat(160);
+  const large = {
+    id: randomUUID(),
+    slotId: null,
+    items: wide.map((f) => ({ ...f, description: label, serving: label })),
+  };
+  const { logged: filled } = await (await post("log_items", large)).json();
+  assert.equal(filled.length, 20);
+  await undo(filled);
+  await post("log_items", { ...large, padding: "x".repeat(64000) }, 413);
+  assert.equal((await call("get_today")).calories, initial.calories);
+  // A client with an older tool list omits slotId.
+  const older = { ...food, id: randomUUID() };
+  assert.equal((await call("log_meal", older)).logged[0].slotId, null);
+  await call("remove_meal", { id: older.id, revision: 1 });
   console.log("Local MCP goal, write, retry, edit and undo passed");
 }
 {
@@ -525,6 +638,30 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     assert.ok(
       !("entries" in result || "saved" in result || "pantry" in result),
     );
+  }
+  {
+    // Edited after Siri read it out: the person confirmed something else.
+    // Bob, because Ann is close to the request limit here.
+    const siri = as(bob.log);
+    const edited = "Voice edited";
+    const save = (calories) =>
+      post("save_meal", bobAuth, {
+        ...food,
+        name: edited,
+        protein: 10,
+        calories,
+      });
+    await save(100);
+    const read = await (await post("voice_menu", siri)).json();
+    const { version } = read.favorites.find((f) => f.name === edited);
+    await save(900);
+    await post(
+      "voice_log",
+      siri,
+      { day: read.day, id: randomUUID(), saved: { name: edited, version } },
+      409,
+    );
+    await post("remove_saved", bobAuth, { name: edited });
   }
   await post("voice_favorite", favorites, { day, action: "remove", saved });
   await post("voice_log", logging, { day, id, saved });
@@ -598,7 +735,30 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   // Read-only access lists and runs only the tools that read.
   const names = async (bearer) =>
     (await rpc("tools/list", {}, bearer)).tools.map((t) => t.name).sort();
-  const readonly = await connect(other, "diary:read offline_access");
+  // An approval isn't a connection until the client finishes, and its 30 days
+  // start then.
+  let finishing;
+  const connections = async () =>
+    (await read("/v1/account", { headers: bobAuth })).access.filter(
+      (a) => a.kind === "connection",
+    );
+  const before = (await connections()).map((a) => a.id);
+  const readonly = await connect(
+    other,
+    "diary:read offline_access",
+    undefined,
+    async () => {
+      assert.deepEqual(
+        (await connections()).map((a) => a.id),
+        before,
+        "an unfinished approval isn't listed",
+      );
+      finishing = Date.now();
+    },
+  );
+  const made = (await connections()).find((a) => !before.includes(a.id));
+  assert.ok(made.createdAt >= finishing, "dates start at the exchange");
+  assert.equal(made.usedAt, made.createdAt);
   for (const bearer of [reader.key, readonly.access_token]) {
     assert.deepEqual(await names(bearer), ["get_today", "suggest_pantry"]);
     const attempt = await fetch(base + "/mcp", {
@@ -639,6 +799,7 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   const revoke = (id, headers = bobAuth) =>
     read("/v1/revoke_access", json({ id }, headers));
   const mine = (await access(auth)).find((a) => a.kind === "connection");
+  assert.equal(mine.expiresAt, mine.createdAt + 30 * 86400000);
   await revoke(mine.id);
   await rpc("tools/list", {});
   await revoke(writer.id);

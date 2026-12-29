@@ -20,7 +20,7 @@ struct VoiceReceipt: Decodable {
 }
 
 enum MealVoiceError: LocalizedError {
-  case connect, changed, uncertain, offline, amount, slot, missing
+  case connect, changed, uncertain, offline, amount, slot, missing, several
   var errorDescription: String? {
     switch self {
     case .connect: return "Unlock your iPhone and open Today to connect."
@@ -29,6 +29,8 @@ enum MealVoiceError: LocalizedError {
     case .offline: return "I couldn't reach Today. Check your connection."
     case .amount: return "Check the portion, calories and protein, then try again."
     case .slot: return "I couldn't match that meal slot. Check your slot names in Today."
+    case .several:
+      return "That favorite has several foods. Change them from Claude or ChatGPT."
     case .missing: return "I couldn't find that favorite. Ask to list your favorites in Today."
     }
   }
@@ -57,6 +59,10 @@ struct VoiceFood: Codable, Sendable {
 struct FavoriteRef: Codable, Sendable { let name, version: String }
 struct VoiceFavorite: Decodable, Sendable {
   let name, version: String
+  // The slot it is usually logged to. Read it back before using it.
+  var slotId: String? = nil
+  // Holds separate foods. The portion below is their total, so it can't be edited.
+  var several: Bool? = nil
   let food: VoiceFood
   var ref: FavoriteRef { FavoriteRef(name: name, version: version) }
 }
@@ -80,6 +86,9 @@ struct VoiceMenu: Decodable, Sendable {
       }
     }
     return (description, nil)
+  }
+  func slot(_ text: String?, for favorite: VoiceFavorite) throws -> Slot? {
+    try slot(text) ?? slots.first { $0.id == favorite.slotId }
   }
   func slot(_ text: String?) throws -> Slot? {
     guard let text, !text.isEmpty else { return nil }

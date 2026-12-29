@@ -6,6 +6,24 @@ struct Entry: TimelineEntry {
   let date: Date
   let summary: Summary?
 }
+// Lets the server ask iOS to refresh the widget after a change made elsewhere. The
+// push carries nothing. The timeline below still refreshes without it.
+@available(iOS 26.0, *)
+struct RefreshPush: WidgetPushHandler {
+  func pushTokenDidChange(_ info: WidgetPushInfo, widgets: [WidgetInfo]) {
+    let body = widgets.isEmpty ? Self.none : Self.registration(info)
+    Task { _ = try? await SummaryStore().fetch(register: body) }
+  }
+  // Sent with every timeline refresh, which covers a failed call above and a new sign-in.
+  static func current() async -> Data? {
+    await WidgetCenter.shared.currentPushInfo.map(registration)
+  }
+  private static let none = Data(#"{"token":null}"#.utf8)
+  private static func registration(_ info: WidgetPushInfo) -> Data {
+    let token = info.token.map { String(format: "%02x", $0) }.joined()
+    return Data(#"{"token":"\#(token)"}"#.utf8)
+  }
+}
 struct Provider: TimelineProvider {
   func placeholder(in context: Context) -> Entry {
     Entry(
@@ -21,7 +39,9 @@ struct Provider: TimelineProvider {
   }
   func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
     Task {
-      let fresh = try? await SummaryStore().fetch()
+      var register: Data?
+      if #available(iOS 26.0, *) { register = await RefreshPush.current() }
+      let fresh = try? await SummaryStore().fetch(register: register)
       let s = fresh ?? SummaryStore().cached()
       if fresh == nil { noteOutcome("widget", "refresh", s?.valid(Date()) == true ? 304 : 503) }
       let now = Date()
@@ -91,6 +111,13 @@ struct TodayView: View {
 }
 @main struct TodayWidget: Widget {
   var body: some WidgetConfiguration {
+    if #available(iOS 26.0, *) {
+      return configuration.pushHandler(RefreshPush.self)
+    } else {
+      return configuration
+    }
+  }
+  private var configuration: some WidgetConfiguration {
     StaticConfiguration(kind: "TodayWidget", provider: Provider()) { TodayView(entry: $0) }
       .configurationDisplayName("Today").description("Calories and pinned daily targets.")
       .supportedFamilies([.systemSmall, .systemMedium])

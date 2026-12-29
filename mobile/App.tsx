@@ -8,12 +8,13 @@ import {
 } from "./ui/Targets";
 import { catalog, keys, type Direction, type Nutrient } from "./nutrients";
 import { MealSlots, SlotPicker, SlotReminders } from "./ui/MealSlots";
+import { ResponseError } from "./outcomes";
 import { Diagnostics } from "./ui/Diagnostics";
 import * as Apple from "expo-apple-authentication";
 import { Account } from "./ui/Account";
 import { Welcome } from "./ui/Welcome";
 import { SignIn } from "./ui/SignIn";
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   View,
   Text,
@@ -38,6 +39,7 @@ import * as Crypto from "expo-crypto";
 import * as Picker from "expo-image-picker";
 import Storage from "@react-native-async-storage/async-storage";
 import {
+  type Regular,
   Today,
   EventRow,
   failure,
@@ -53,6 +55,7 @@ import {
   day,
   forgetDevice,
   restore,
+  Profile,
   Session,
   SignedOut,
   native,
@@ -102,6 +105,7 @@ type Panel =
   | "chat"
   | "library"
   | "template"
+  | "regular"
   | null;
 export default function App() {
   return (
@@ -124,10 +128,30 @@ function Dashboard() {
     [key, setKey] = useState(""),
     [data, setData] = useState<Today | null>(null);
   const [welcome, setWelcome] = useState(false);
+  const session = useRef(key);
+  session.current = key;
+  const readAccount = useCallback(async () => {
+    try {
+      return await api<Profile>(key, "account");
+    } catch (e) {
+      // Revoked: `run` clears this person's data, unless someone else is in by now.
+      if (e instanceof SignedOut)
+        void run(async () => {
+          if (session.current === key) throw e;
+        }, true);
+      throw e;
+    }
+  }, [key]);
   const [busy, setBusy] = useState(false),
     lock = useRef(false),
     [error, setError] = useState(""),
-    [notice, setNotice] = useState("");
+    [notice, setNotice] = useState(""),
+    // The part of `notice` that is about Apple Health, for the welcome flow.
+    [healthNotice, setHealthNotice] = useState("");
+  function noteHealth(text: string) {
+    setNotice(text);
+    setHealthNotice(text);
+  }
   const [voiceEstimates, setVoiceEstimates] = useState(
     () => native?.voiceEstimates?.() ?? false,
   );
@@ -158,6 +182,14 @@ function Dashboard() {
   const [tab, setTab] = useState<"Ideas" | "Regulars" | "Pantry">("Ideas");
   const [originalName, setOriginalName] = useState("");
   const [available, setAvailable] = useState(true);
+  // The slot someone chose, as opposed to one a regular suggested. Null is a
+  // choice of no slot, undefined is no choice yet.
+  const [picked, setPicked] = useState<string | null>();
+  function pickSlot(id: string | null) {
+    setSlotId(id);
+    setPicked(id);
+  }
+  const [regular, setRegular] = useState<Regular>();
   const isPantry = tab === "Pantry";
   const library = isPantry ? data?.pantry : data?.saved;
   function template(f?: Food & { name: string; available?: boolean }) {
@@ -166,6 +198,47 @@ function Dashboard() {
     setOriginalName(f?.name ?? "");
     setAvailable(f?.available ?? true);
     setPanel("template");
+  }
+  // Several foods are reviewed and logged as separate entries. The form holds one.
+  function review(f: Food | Regular, selected?: string | null) {
+    const saved = "name" in f ? f : undefined;
+    open(
+      f,
+      undefined,
+      selected === undefined ? (saved?.slotId ?? null) : selected,
+    );
+    // A usual slot must not carry over to the next food tapped.
+    setPicked(selected);
+    if (!saved?.items) return;
+    setRegular(saved);
+    setOriginalName(saved.name);
+    setTab("Regulars");
+    setPanel("regular");
+  }
+  // Sent without a clear answer, so a retry must repeat the same request.
+  const [unsure, setUnsure] = useState(false);
+  function logRegular() {
+    void run(() =>
+      refresh(key, "log_items", {
+        id: requestId.current,
+        slotId,
+        // Send what is on screen, in case the regular has changed since.
+        items: regular!.items!.map(
+          ({ description, serving, calories, estimated, ...f }) => ({
+            description,
+            serving,
+            calories,
+            estimated,
+            nutrients: f.nutrients ?? {},
+          }),
+        ),
+      }).catch((e) => {
+        const rejected = e instanceof ResponseError && e.status < 500;
+        // Rejecting a retry doesn't tell whether the first request was saved.
+        setUnsure((before) => before || !rejected);
+        throw e;
+      }),
+    );
   }
   function removeTemplate() {
     const remove = () =>
@@ -248,7 +321,7 @@ function Dashboard() {
     setPhoto(undefined);
     setMessage("");
     setProposal(undefined);
-    setNotice("");
+    noteHealth("");
     setEvents([]);
     setPanel(null);
     if (!(await forgetDevice()))
@@ -280,7 +353,7 @@ function Dashboard() {
   ) {
     const d = await api(k, action, input);
     setData(d);
-    setNotice("");
+    noteHealth("");
     if (action !== "today")
       setPanel(
         ["save_pantry", "save_meal", "remove_saved", "remove_pantry"].includes(
@@ -315,13 +388,13 @@ function Dashboard() {
         const pending = await sync(k);
         if (pending) {
           failure("health", "export");
-          setNotice(
+          noteHealth(
             `Diary saved. Apple Health has ${pending} pending ${pending === 1 ? "change" : "changes"}. Retrying on refresh.`,
           );
         }
       } catch {
         failure("health", "export");
-        setNotice("Diary saved. Apple Health sync will retry on refresh.");
+        noteHealth("Diary saved. Apple Health sync will retry on refresh.");
       }
     }
     void flush(k);
@@ -399,8 +472,10 @@ function Dashboard() {
       clearInterval(interval);
     };
   }, [key, data, activity, write]);
-  function open(food?: Food, entry?: Entry, selected: string | null = null) {
-    setSlotId(entry?.slotId ?? selected);
+  function open(food?: Food, entry?: Entry, selected?: string | null) {
+    setUnsure(false);
+    setSlotId(entry?.slotId ?? selected ?? null);
+    setPicked(selected);
     setEdit(entry);
     requestId.current = Crypto.randomUUID();
     setDesc(food?.description || "");
@@ -500,6 +575,7 @@ function Dashboard() {
   function toggle(v: boolean, exporting: boolean, setup = false) {
     return run(
       async () => {
+        noteHealth("");
         if (v) {
           if (!native) throw Error("Install a native iOS build to use Health.");
           try {
@@ -512,13 +588,21 @@ function Dashboard() {
         await Storage.setItem(exporting ? "export" : "activity", v ? "1" : "0");
         if (exporting) setWrite(v);
         else setActivity(v);
-        await refresh(
-          key,
-          "today",
-          undefined,
-          exporting ? activity : v,
-          exporting ? v : write,
-        );
+        try {
+          await refresh(
+            key,
+            "today",
+            undefined,
+            exporting ? activity : v,
+            exporting ? v : write,
+          );
+        } catch (e) {
+          // The choice is saved already. Don't report it as a failed change.
+          if (!setup || e instanceof SignedOut) throw e;
+          noteHealth(
+            "Your choice is saved, but your diary couldn’t refresh. Today will try again.",
+          );
+        }
       },
       false,
       setup,
@@ -610,7 +694,14 @@ function Dashboard() {
     return (
       <Welcome
         today={current}
-        close={() => setWelcome(false)}
+        account={readAccount}
+        close={() => {
+          setWelcome(false);
+          // The person may have logged a meal by chat while setup was open.
+          void run(async () => {
+            if (session.current === key) await refresh(key);
+          }, true);
+        }}
         write={(patch) =>
           run(() => refresh(key, "welcome_goals", patch), false, true)
         }
@@ -621,6 +712,7 @@ function Dashboard() {
                 exporting: write,
                 active,
                 change: (on, exporting) => toggle(on, exporting, true),
+                notice: healthNotice,
               }
             : undefined
         }
@@ -850,10 +942,12 @@ function Dashboard() {
                                 : tab === "Regulars"
                                   ? "Regular meals"
                                   : "Pantry"
-                              : panel === "template"
-                                ? (originalName ? "Edit " : "New ") +
-                                  (isPantry ? "pantry item" : "regular meal")
-                                : ""}
+                              : panel === "regular"
+                                ? "Regular meal"
+                                : panel === "template"
+                                  ? (originalName ? "Edit " : "New ") +
+                                    (isPantry ? "pantry item" : "regular meal")
+                                  : ""}
               </Text>
               <Pressable
                 accessibilityLabel="Close"
@@ -967,17 +1061,77 @@ function Dashboard() {
                           : ""}
                       </Text>
                       <View style={s.row}>
-                        <Button muted text="Edit" press={() => template(f)} />
-                        <Button
-                          muted
-                          text="Review portion"
-                          press={() => open(f)}
-                        />
+                        {"items" in f && f.items ? (
+                          <Button
+                            muted
+                            text="Review foods"
+                            press={() => review(f)}
+                          />
+                        ) : (
+                          <>
+                            <Button
+                              muted
+                              text="Edit"
+                              press={() => template(f)}
+                            />
+                            <Button
+                              muted
+                              text="Review portion"
+                              press={() => review(f)}
+                            />
+                          </>
+                        )}
                       </View>
                     </View>
                   ))}
                 </>
               ))}
+            {panel === "regular" && regular?.items && (
+              <>
+                <Text style={s.bold}>{regular.name}</Text>
+                <Text style={s.body}>
+                  Each food is logged as its own entry, so you can correct one
+                  without changing the rest.
+                </Text>
+                {regular.items.map((f, i) => (
+                  <View style={s.box} key={i}>
+                    <Text style={s.bold}>{f.description}</Text>
+                    <Text style={s.body}>{f.serving}</Text>
+                    <Text style={s.small}>
+                      {f.estimated ? "≈ " : ""}
+                      {f.calories} kcal · {describe(f)}
+                    </Text>
+                  </View>
+                ))}
+                <SlotPicker
+                  slots={current?.slots ?? []}
+                  value={slotId}
+                  change={pickSlot}
+                  locked={busy || unsure}
+                />
+                {unsure && (
+                  <Text style={s.small}>
+                    This may already be logged. Log it again to finish, then
+                    change the slot in your diary.
+                  </Text>
+                )}
+                <Button
+                  text={"Log " + regular.items.length + " foods"}
+                  disabled={busy}
+                  press={logRegular}
+                />
+                <Text style={s.small}>
+                  To change these foods, ask Claude or ChatGPT to update this
+                  regular.
+                </Text>
+                <Button
+                  muted
+                  text="Remove from list"
+                  press={removeTemplate}
+                  disabled={busy}
+                />
+              </>
+            )}
             {panel === "template" && (
               <>
                 {originalName ? (
@@ -1037,7 +1191,7 @@ function Dashboard() {
                           key={i}
                           muted
                           text={"name" in f ? String(f.name) : f.description}
-                          press={() => open(f, undefined, slotId)}
+                          press={() => review(f, picked)}
                         />
                       ),
                     )}
@@ -1046,7 +1200,7 @@ function Dashboard() {
                 <SlotPicker
                   slots={current?.slots ?? []}
                   value={slotId}
-                  change={setSlotId}
+                  change={pickSlot}
                 />
                 <Field label="Food" value={desc} set={setDesc} />
                 <Field label="Portion" value={portion} set={setPortion} />
