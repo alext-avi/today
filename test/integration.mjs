@@ -392,6 +392,15 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   ).json();
   assert.deepEqual(totals.targets, check.targets);
   assert.ok(!("entries" in totals));
+  // A widget that takes pushes posts its token and gets the same totals back.
+  const posted = await read(
+    "/v1/widget",
+    json({ token: "ab".repeat(32) }, widget),
+  );
+  assert.deepEqual({ ...posted, asOf: "" }, { ...totals, asOf: "" });
+  await read("/v1/widget", json({ token: null }, widget));
+  await read("/v1/widget", json({ token: "../other" }, widget));
+  await request("/v1/widget", json({ token: "ab".repeat(600) }, widget), 413);
   await call("remove_meal", { id: checkId, revision: 1 });
   await call("remove_target", { key: "fiber" });
   await call("remove_target", { key: "saturatedFat" });
@@ -616,6 +625,30 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     assert.ok(
       !("entries" in result || "saved" in result || "pantry" in result),
     );
+  }
+  {
+    // Edited after Siri read it out: the person confirmed something else.
+    // Bob, because Ann is close to the request limit here.
+    const siri = as(bob.log);
+    const edited = "Voice edited";
+    const save = (calories) =>
+      post("save_meal", bobAuth, {
+        ...food,
+        name: edited,
+        protein: 10,
+        calories,
+      });
+    await save(100);
+    const read = await (await post("voice_menu", siri)).json();
+    const { version } = read.favorites.find((f) => f.name === edited);
+    await save(900);
+    await post(
+      "voice_log",
+      siri,
+      { day: read.day, id: randomUUID(), saved: { name: edited, version } },
+      409,
+    );
+    await post("remove_saved", bobAuth, { name: edited });
   }
   await post("voice_favorite", favorites, { day, action: "remove", saved });
   await post("voice_log", logging, { day, id, saved });

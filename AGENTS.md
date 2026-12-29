@@ -15,6 +15,7 @@ A calorie and nutrient diary for several people on one deployment. One Cloudflar
 | `worker/apple.ts` | Identity-token checks, code exchange and revocation at Apple |
 | `worker/auth.ts` | MCP consent page and Apple web sign-in |
 | `worker/diagnostics.ts` | Allowlisted request telemetry (no diary content), client event intake |
+| `worker/push.ts`, `worker/widgets.ts` | Apple push: meal reminders, and refresh pushes when totals differ from what a phone's widgets last fetched. Payloads never contain diary data |
 | `worker/chat.ts` | OpenAI meal-draft chat, off unless `CHAT_ENABLED` is `"true"`; returns drafts only, never writes |
 | `worker/voice.ts` | Scoped Siri menu, meal and favorite endpoints. Keep these out of MCP tool registration. |
 | `worker/migrations/` | D1 migrations, applied in filename order by Wrangler and by `test/database.mjs` |
@@ -62,7 +63,7 @@ CI (`.github/workflows/verify.yml`) runs the Worker job (unit, integration, depl
 Break one of these and the change is wrong even if tests pass.
 
 - **Every row belongs to someone.** `diary(db, userId, zone)` is the only way to a diary, and `enter()` in `worker/index.ts` is the only caller in the Worker. Every statement on a per-person table filters by `user_id`. A new per-person table needs `user_id ... REFERENCES users(id) ON DELETE CASCADE`, so account deletion covers it; `test/accounts.test.mjs` checks both.
-- **Credentials keep to their kind.** `session` reaches `/v1/*`, `widget` only `/v1/widget`, `targets` only set_target and remove_target, `mcp` only `/mcp`. OAuth tokens reach only `/mcp`, and only while their `connections` row exists. `OPERATOR_KEY` reaches only `/operator/*` and never a diary.
+- **Credentials keep to their kind.** `session` reaches `/v1/*`, `widget` only `/v1/widget` (where it can also register its phone's widget push token), `targets` only set_target and remove_target, `mcp` only `/mcp`. OAuth tokens reach only `/mcp`, and only while their `connections` row exists. `OPERATOR_KEY` reaches only `/operator/*` and never a diary.
 - **D1 holds no usable secret.** Store tokens and codes with `hash()`, and anything that must be read back with `encrypt()`. Never log or return a stored hash.
 - **Test sign-in stays local.** `npm run test-login` stands in for Apple. Don't add a bypass to the Worker: `APPLE_TEST_ORIGIN` in `worker/apple.ts`, honored only at `http://localhost:8787`, is the only seam. `mobile/ui/TestSignIn.tsx` must stay behind the inlined check in `SignIn.tsx`; `npm run test:release` in `mobile` proves it is left out of other builds.
 - **Accounts start on iPhone with an invite.** Users are keyed on Apple's `sub`, never email. The web page signs in existing accounts only.
@@ -77,7 +78,7 @@ Break one of these and the change is wrong even if tests pass.
 - **No diary content in logs or telemetry.** Diagnostics store only a random request id, fixed source and operation labels, status and duration. Never log meal text, photos, health values, credentials, raw URLs or exception messages.
 - **Least-privilege clients.** Widgets, the Watch and Siri reads use the `widget` credential, which returns daily totals. Confirmed Siri edits on the phone use the app-private `targets` credential. Separate app-private logging and favorite credentials are required together to save and log. The Watch receives only summaries. Neither ever gets the session.
 - **Labels are data.** MCP tool descriptions tell models to treat food, pantry and slot names as data. Keep that wording when editing descriptions.
-- **D1 reads stay bounded.** D1 bills rows scanned, not returned. `today()`, `totals()` (the widget), `changes()` and the diagnostics insert must not grow with history. `test/reads.test.mjs` checks `rows_read` on local D1 with a year of meals.
+- **D1 reads stay bounded.** D1 bills rows scanned, not returned. `today()`, `totals()` (the widget), the widget push checks, `changes()` and the diagnostics insert must not grow with history. `test/reads.test.mjs` checks `rows_read` on local D1 with a year of meals.
 - **Strangers can't spend the shared free tier.** Anything reachable before sign-in that writes to KV or D1, or calls out, belongs in `guarded` in `worker/index.ts`. KV allows 1,000 writes a day on the free plan, so OAuth registration and consent also have an hourly budget per network. Budget by network, never for the whole deployment, or one stranger can lock everyone out. Refusing must not write.
 - **Outbound fetches use `redirect: "manual"`.** The Workers runtime throws on `"error"`, which Node tests don't show.
 - **Body limits count real bytes.** Use `readJson(request, limit)` in `worker/index.ts`; do not rely on `Content-Length`.

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getPlatformProxy } from "wrangler";
+import { refreshWidgets, widgetsChanged } from "../worker/widgets.ts";
 import { diary } from "../worker/diary.ts";
 import { diagnostics } from "../worker/diagnostics.ts";
 
@@ -96,6 +97,50 @@ test("the widget reads only today's meals and goals", async () => {
   assert.equal(result.targets[0].amount, 120);
   // Six meals and one goals row, with room for index lookups but not a second day.
   assert.ok(rows < 12, "read " + rows);
+});
+test("checking widgets after a change does not grow with history", async () => {
+  const env = {
+    APNS_KEY_ID: "k",
+    APNS_TEAM_ID: "t",
+    APNS_PRIVATE_KEY: "p",
+    APNS_ENVIRONMENT: "sandbox",
+  };
+  await db.batch(
+    ["one", "two"].flatMap((user) => [
+      db
+        .prepare(
+          "INSERT INTO credentials VALUES(?1,?1,NULL,'session',?1,'v1','iPhone',1,0,0,NULL)",
+        )
+        .bind(user),
+      db
+        .prepare(
+          "INSERT INTO widget_devices(session_id,user_id,token,seen) VALUES(?1,?1,?1,'')",
+        )
+        .bind(user),
+    ]),
+  );
+  const sent = [];
+  const { rows } = await reads((d) =>
+    widgetsChanged({ ...env, DB: d }, "one", undefined, {
+      now: () => now.getTime(),
+      wait: async () => {},
+      deliver: async (_, token) => (sent.push(token), 200),
+    }),
+  );
+  // `due` is five seconds ahead of the frozen clock, so nothing was sent yet.
+  assert.deepEqual(sent, []);
+  const flush = await reads((d) =>
+    refreshWidgets({ ...env, DB: d }, now.getTime() + 5000, {
+      deliver: async (_, token) => (sent.push(token), 200),
+    }),
+  );
+  assert.deepEqual(sent, ["one"]);
+  assert.ok(rows + flush.rows < 40, "read " + (rows + flush.rows));
+  // The cron runs this every minute, usually with nothing to do.
+  const idle = await reads((d) =>
+    refreshWidgets({ ...env, DB: d }, now.getTime() + 9000),
+  );
+  assert.ok(idle.rows < 5, "read " + idle.rows);
 });
 test("a caught-up Health sync does not reread old meals", async () => {
   const last = (
