@@ -33,6 +33,14 @@ test("labels are bounded and request details never enter diagnostics", async () 
     begin(new Request("https://test.invalid/v1/activity")).operation,
     "activity",
   );
+  assert.equal(
+    begin(
+      new Request("https://test.invalid/v1/activity", {
+        headers: { "X-Today-Source": "health" },
+      }),
+    ).source,
+    "health",
+  );
   await d.receive("person-one", { events: [sample] });
   assert.equal((await d.recent("person-one"))[0].operation, "sync");
 });

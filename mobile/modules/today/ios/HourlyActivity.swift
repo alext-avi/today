@@ -69,9 +69,8 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
     enable()
     for type in types {
       let query = HKObserverQuery(sampleType: type, predicate: nil) { _, done, error in
+        guard error == nil else { return done() }
         Task {
-          // iOS ended the query. The next watch() starts new ones.
-          if error != nil { await drop() }
           await send()
           done()
         }
@@ -80,13 +79,10 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
       store.execute(query)
     }
   }
-  @MainActor private static func drop() {
-    queries.forEach(store.stop)
-    queries = []
-  }
   @MainActor private static func stop() {
     guard plan == nil else { return }
-    drop()
+    queries.forEach(store.stop)
+    queries = []
     for type in types { store.disableBackgroundDelivery(for: type) { _, _ in } }
   }
 
@@ -114,7 +110,6 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue("health", forHTTPHeaderField: "X-Today-Source")
-    request.setValue("1", forHTTPHeaderField: "X-Today-Targets")
     request.setValue("Bearer " + owner, forHTTPHeaderField: "Authorization")
     request.httpBody = try? JSONSerialization.data(withJSONObject: ["day": day, "calories": total])
     guard let (body, response) = try? await URLSession.shared.data(for: request) else { return }
@@ -123,7 +118,7 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
     VoiceSync.withSnapshot {
       // Someone else may have signed in, or counting may have stopped, meanwhile.
       guard let now = credential(), now == (base, owner), var next = self.plan else { return }
-      // Counting was turned off elsewhere. Sending again takes a new choice here.
+      // Counting was turned off elsewhere.
       if status == 409 { return forget() }
       // On another day, the server didn't keep the total.
       guard let summary, summary.day == day else { return }

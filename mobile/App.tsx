@@ -419,7 +419,7 @@ function Dashboard() {
           d = await api(k, "activity", { day: d.day, calories });
           setData(d);
           counting.current.at = Date.now();
-          hourly(d.day, calories);
+          hourly(counting.current.day, calories);
           await store();
         } catch (e) {
           // The next refresh sends it.
