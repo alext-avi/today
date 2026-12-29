@@ -36,11 +36,13 @@ import Foundation
     let all = steps((6, 7, 100), (7, 8, 600), (17, 18, 200))
     check(all, [run, lift], 600, 300, "a run comes out of the day's total")
     check(all, [], 0, 900, "energy alone")
-    check(steps((7.5, 8.5, 100)), [run], 50, 50, "a step half inside a run is shared")
+    check(steps((7, 7.5, 300), (7.5, 8.5, 100)), [run], 350, 50, "a step half inside a run is shared")
     check(steps((7, 8, 600)), [run, workout(7, 8, 590)], 600, 0, "the same run twice counts once")
 
     check(
       steps((6, 7, 100)), [run, lift], 600, 300, "a workout can arrive before its energy does")
+    check(
+      steps((7, 7.25, 50)), [run], 500, 0, "a run whose energy is still arriving keeps the rest")
     check(
       steps((7, 8, 600)), [run, workout(7.5, 8, 250)], 600, 0,
       "a second recording adds nothing to measured energy")
