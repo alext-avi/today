@@ -13,7 +13,7 @@ const reviewers = {
   ],
   "review-diary": [
     /^worker\/(index|diary|slots|voice|nutrients|mcp|auth)\.|^worker\/migrations\//,
-    /^mobile\/(diary\.ts|health\.ts|modules\/today\/ios\/TodayModule)/,
+    /^mobile\/((diary|health|nutrients)\.ts|modules\/today\/ios\/TodayModule)/,
   ],
   "review-iphone": [/^mobile\//],
 };
@@ -49,6 +49,10 @@ const liked = (item) =>
       // An edit after the thumbs up can hold something new.
       !(item.lastEditedAt > g.createdAt),
   );
+// Our own answer, or a request for CodeRabbit.
+const ours = (item) =>
+  item.viewerDidAuthor &&
+  /^@coderabbitai review\s*$|<!-- agent -->\s*$/.test(item.body);
 const isBot = (item) => item.author?.__typename === "Bot";
 const name = (item) => item.author?.login ?? "a deleted account";
 
@@ -120,17 +124,20 @@ export function problems(pr) {
     )
   )
     found.push("A reviewer still requests changes.");
-  for (const thread of pr.reviewThreads.nodes)
+  for (const thread of pr.reviewThreads.nodes) {
+    const last = thread.comments?.nodes[0];
     if (!thread.isResolved)
       found.push(`A review thread on ${thread.path} is open.`);
+    else if (last && !ours(last) && !liked(last))
+      found.push(
+        `The last answer in a resolved thread on ${thread.path} has no thumbs up (${last.id}).`,
+      );
+  }
   for (const [kind, items] of [
     ["comment", pr.comments.nodes],
     ["review", pr.reviews.nodes],
   ])
     for (const item of items) {
-      const ours =
-        item.viewerDidAuthor &&
-        /^@coderabbitai review\s*$|<!-- agent -->\s*$/.test(item.body);
       const summary =
         kind === "comment" &&
         isBot(item) &&
@@ -138,7 +145,7 @@ export function problems(pr) {
         /^<!-- This is an auto-generated comment: (summarize|rate limited) /m.test(
           item.body,
         );
-      if (item.body && !ours && !summary && !liked(item))
+      if (item.body && !ours(item) && !summary && !liked(item))
         found.push(
           `A ${kind} from ${name(item)} has no thumbs up since its last edit (${item.id}): ${item.body
             .replace(/<[^>]*>/g, "")
@@ -194,7 +201,7 @@ const query = `query($owner:String!,$repo:String!,$number:Int!){repository(owner
   files(first:100){${page} nodes{path}}
   commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){${page} nodes{__typename ... on CheckRun{name conclusion} ... on StatusContext{context state}}}}}}}
   latestOpinionatedReviews(first:100){${page} nodes{state}}
-  reviewThreads(first:100){${page} nodes{isResolved path}}
+  reviewThreads(first:100){${page} nodes{isResolved path comments(last:1){nodes{${note}}}}}
   comments(first:100){${page} nodes{${note}}}
   reviews(first:100){${page} nodes{state ${note}}}}}}`;
 

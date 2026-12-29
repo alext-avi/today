@@ -77,6 +77,19 @@ test("each unfinished step holds it back", () => {
     [],
   );
   only({ reviewThreads: list([{ isResolved: false, path: "a.ts" }]) }, /a\.ts/);
+  // A reviewer can still answer after the thread was resolved.
+  const thread = (last) => ({
+    reviewThreads: list([
+      { isResolved: true, path: "a.ts", comments: { nodes: [last] } },
+    ]),
+  });
+  const reply = { author: bot, viewerDidAuthor: false, body: "Not fixed" };
+  only(thread({ ...reply, reactionGroups: reactions(false) }), /answer.*a\.ts/);
+  for (const last of [
+    { ...reply, reactionGroups: reactions(true) },
+    { ...reply, viewerDidAuthor: true, body: "Fixed\n\n<!-- agent -->" },
+  ])
+    assert.deepEqual(problems(pr(thread(last))), []);
   for (const long of [
     "files",
     "checks",

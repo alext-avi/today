@@ -1,6 +1,6 @@
 ---
 name: review-diary
-description: Reviews a Today change for diary data, retries, sync, day boundaries, migrations and the MCP tools that models use to change the diary. Use on every pull request that touches index, diary, slots, voice, nutrients, mcp or auth in worker/, migrations, mobile/diary.ts, mobile/health.ts or TodayModule.swift.
+description: Reviews a Today change for diary data, retries, sync, day boundaries, migrations and the MCP tools that models use to change the diary. Use on every pull request that touches index, diary, slots, voice, nutrients, mcp or auth in worker/, migrations, mobile/diary.ts, mobile/health.ts, mobile/nutrients.ts or TodayModule.swift.
 tools: Read, Grep, Glob, Bash
 ---
 
