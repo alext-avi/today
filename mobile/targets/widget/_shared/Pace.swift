@@ -119,15 +119,20 @@ struct HeaderPace {
     }
     let diff = t.total - (over ? t.amount : t.amount * fraction)
     let size = abs(diff)
-    // Over the limit, match the row. Tiny gaps keep up to three decimals.
+    // Over the limit, match the row.
     let amount =
-      over || (size < 0.05 && t.key != "calories")
+      over
       ? (size * 1000).rounded() / 1000
       : t.key == "calories" || size >= 10 ? size.rounded() : (size * 10).rounded() / 10
     guard amount > 0 else {
       self.init(
         label: label,
-        gap: over ? "over limit" : !least && t.unknown > 0 ? "on pace or over" : "on pace")
+        gap: over
+          ? "over limit"
+          : t.unknown > 0
+            ? (least ? "on pace" : "on pace or over")
+            // Too small to show, but the row says which side it is on.
+            : least && diff < 0 ? "just behind" : !least && diff > 0 ? "just over pace" : "on pace")
       return
     }
     let place =

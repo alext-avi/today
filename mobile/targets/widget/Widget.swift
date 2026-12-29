@@ -154,19 +154,25 @@ struct TodayView: View {
     -> some View
   {
     VStack(alignment: .leading, spacing: spacing) {
-      header(ready?.shown(chosen, limit: count).hidden ?? 0, tight: tight)
+      let shown = ready?.shown(chosen, limit: count)
+      header(shown?.hidden ?? 0, tight: tight && (shown?.rows.count ?? 0) > 1)
       if let s = ready {
         ForEach(s.shown(chosen, limit: count).rows, id: \.key) { t in
           let marker = s.marker(t, entry.date)
           VStack(alignment: .leading, spacing: inner) {
-            HStack(spacing: 3) {
-              Text(t.label).bold()
-              Spacer(minLength: 0)
-              // "Calories" already names the unit, and the small size has no room for it.
-              Text(
-                family == .systemSmall && t.key == "calories"
-                  ? t.intake.replacingOccurrences(of: " kcal", with: "") : t.intake)
-            }.font(.caption).lineLimit(1).minimumScaleFactor(0.5)
+            // "Calories" already names the unit, and the small size has no room for it.
+            let intake =
+              family == .systemSmall && t.key == "calories"
+              ? t.intake.replacingOccurrences(of: " kcal", with: "") : t.intake
+            ViewThatFits(in: .horizontal) {
+              HStack(spacing: 0) {
+                Text(t.label).bold()
+                Spacer(minLength: 5)
+                Text(intake)
+              }
+              // As one text, the name and amount shrink together.
+              (Text(t.label).bold() + Text("  " + intake)).minimumScaleFactor(0.5)
+            }.font(.caption).lineLimit(1)
             PaceBar(
               fraction: t.total / t.amount, marker: marker,
               tint: t.key == "calories" ? palette.calories : palette.protein)

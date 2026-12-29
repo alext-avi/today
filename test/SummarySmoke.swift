@@ -106,7 +106,11 @@ struct SummarySmoke {
     // Small amounts keep one decimal. Larger ones are whole.
     pace(day(1000, [goal("vitaminD", "min", 20, 7.24)]), "vitaminD", "Vitamin D pace · 2.8 µg behind")
     pace(day(1000, [goal("fat", "max", 65, 10.1)]), "fat", "Fat pace · 22 g under pace")
-    pace(day(1000, [goal("iron", "min", 18, 8.98)]), "iron", "Iron pace · 0.02 mg behind")
+    pace(day(1000, [goal("iron", "min", 18, 8.98)]), "iron", "Iron pace · just behind")
+    pace(day(1000, [goal("iron", "min", 18, 9.02)]), "iron", "Iron pace · on pace")
+    pace(day(1000, [goal("iron", "max", 18, 9.02)]), "iron", "Iron pace · just over pace")
+    pace(day(1000, [goal("iron", "max", 18, 18.02)]), "iron", "Iron pace · 0.02 mg over limit")
+    pace(day(1000, [goal("iron", "min", 18, 8.98, unknown: 1)]), "iron", "Iron pace · on pace")
     // The same excess as the row below it, and one gram is singular.
     pace(day(1000, [goal("fat", "max", 65, 75.4)]), "fat", "Fat pace · 10.4 g over limit")
     pace(
@@ -148,7 +152,8 @@ struct SummarySmoke {
     // A widget refreshes about every 20 minutes. Only show the time when that stopped.
     let s = day(1000, [])
     precondition(s.staleSince(mid) == nil)
-    precondition(s.staleSince(mid.addingTimeInterval(50 * 60)) == nil)
+    precondition(s.staleSince(mid.addingTimeInterval(55 * 60 - 1)) == nil)
+    precondition(s.staleSince(mid.addingTimeInterval(55 * 60)) == mid)
     // The last entry a widget draws is an hour on, by a phone clock that can run behind.
     precondition(s.staleSince(mid.addingTimeInterval(3600 - 30)) == mid)
     precondition(day(1000, [], asOf: "").staleSince(mid) == nil)
