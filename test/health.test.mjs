@@ -74,9 +74,10 @@ test("many refusals take turns, and all go through once access is back", async (
   const p = phone(180, () => true);
   assert.equal(await p.next(), 180);
   const seen = new Set();
-  for (let i = 0; i < 2; i++) {
+  for (const turn of [100, 80]) {
     assert.equal(await p.next(), 180);
     assert.equal(p.requests, 2);
+    assert.equal(p.tried.length, turn);
     p.tried.forEach((seq) => seen.add(seq));
   }
   assert.equal(seen.size, 180);
