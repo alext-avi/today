@@ -2,7 +2,7 @@
 //   node scripts/pr-ready.mjs <number>
 import { execFileSync } from "node:child_process";
 
-const required = ["worker", "browser", "ios"];
+const required = ["build-date", "worker", "browser", "ios"];
 const reviewers = {
   "review-behavior": [/./],
   "review-slop": [/./],
@@ -96,6 +96,12 @@ export function problems(pr) {
       `There is no Codex review of ${short(pr.headRefOid)} that says the cost fits.`,
     );
 
+  if (
+    pr.latestOpinionatedReviews.nodes.some(
+      (r) => r.state === "CHANGES_REQUESTED",
+    )
+  )
+    found.push("A reviewer still requests changes.");
   for (const thread of pr.reviewThreads.nodes)
     if (!thread.isResolved)
       found.push(`A review thread on ${thread.path} is open.`);
@@ -124,6 +130,7 @@ export function problems(pr) {
     pr.checks,
     pr.files,
     pr.reviewThreads,
+    pr.latestOpinionatedReviews,
     pr.comments,
     pr.reviews,
   ])
@@ -165,6 +172,7 @@ const query = `query($owner:String!,$repo:String!,$number:Int!){repository(owner
   headRefOid baseRefName state viewerDidAuthor isCrossRepository isDraft mergeable body
   files(first:100){${page} nodes{path}}
   commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){${page} nodes{__typename ... on CheckRun{name conclusion} ... on StatusContext{context state}}}}}}}
+  latestOpinionatedReviews(first:100){${page} nodes{state}}
   reviewThreads(first:100){${page} nodes{isResolved path}}
   comments(first:100){${page} nodes{${note}}}
   reviews(first:100){${page} nodes{state ${note}}}}}}`;
