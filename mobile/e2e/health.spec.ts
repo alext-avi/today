@@ -105,7 +105,9 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   await page.getByLabel("Settings", { exact: true }).click();
   await expect(page.getByLabel("Calories · kcal")).toHaveValue("1700");
   await expect(button(page, "Stop counting activity")).toBeVisible();
-  await shot("activity-settings");
+  await page.getByLabel("Show active energy").scrollIntoViewIfNeeded();
+  await page.waitForTimeout(500); // The panel slides in.
+  await page.screenshot({ path: info.outputPath("activity-settings.png") });
   // Changing the level keeps Settings and its unsaved edits open.
   await page.getByLabel("Protein · g").fill("99");
   await page.getByRole("radio", { name: "Lower" }).click();
