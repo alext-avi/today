@@ -119,7 +119,10 @@ struct SummarySmoke {
     pace(day(1000, [goal("iron", "max", 18, 18.0001)]), "iron", "Iron pace · over limit")
     pace(day(1005, []), nil, "Calorie pace · 3 kcal over pace", at: mid.addingTimeInterval(60))
     pace(day(1000, [goal("iron", "max", 18, 18.02)]), "iron", "Iron pace · 0.02 mg over limit")
-    pace(day(1000, [goal("iron", "min", 18, 8.98, unknown: 1)]), "iron", "Iron pace · on pace")
+    pace(day(1000, [goal("iron", "min", 18, 8.98, unknown: 1)]), "iron",
+      "Iron pace · up to 0.1 mg behind")
+    pace(
+      day(1000, [goal("iron", "min", 18, 9, unknown: 1)]), "iron", "Iron pace · on pace or ahead")
     // The same excess as the row below it, and one gram is singular.
     pace(day(1000, [goal("fat", "max", 65, 75.4)]), "fat", "Fat pace · 10.4 g over limit")
     pace(
@@ -151,6 +154,20 @@ struct SummarySmoke {
     pace(
       day(1000, [goal("sodium", "max", 2300, 1150, unknown: 1)]), "sodium",
       "Sodium pace · on pace or over")
+    // An unknown amount rounds so that "up to" and "+" stay true.
+    pace(
+      day(1000, [goal("fiber", "min", 40, 9.6, unknown: 1)]), "fiber",
+      "Fiber pace · up to 11 g behind")
+    pace(
+      day(1000, [goal("fiber", "min", 40, 30.8, unknown: 1)]), "fiber", "Fiber pace · 10+ g ahead")
+    pace(
+      day(1000, [goal("iron", "min", 18, 8.7, unknown: 1)]), "iron",
+      "Iron pace · up to 0.3 mg behind")
+    // 55 g of 100 g at 1,100 of 2,000 kcal is on pace, though 100 * 0.55 is a hair more than 55.
+    let exact = goal("protein", "min", 100, 55)
+    pace(day(1100, [exact]), nil, "Protein pace · on pace")
+    precondition(exact.state(day(1100, [exact]).proteinFraction) == "On pace")
+    pace(day(1100, [goal("fat", "max", 100, 55)]), "fat", "Fat pace · on pace")
     // A chosen metric stays named when its goal goes away.
     pace(day(1000, [protein]), "iron", "Iron pace · no goal")
     pace(

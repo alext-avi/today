@@ -5,6 +5,8 @@ import WidgetKit
 struct Entry: TimelineEntry {
   let date: Date
   let summary: Summary?
+  // The day ended while signed in, which is not the same as having no account.
+  var rollover = false
 }
 // Lets the server ask iOS to refresh the widget after a change made elsewhere. The
 // push carries nothing. The timeline below still refreshes without it.
@@ -51,7 +53,7 @@ struct Provider: TimelineProvider {
         now.addingTimeInterval(Double($0) * 60)
       }
       .filter { $0 < midnight }.map { Entry(date: $0, summary: s) }
-      entries.append(Entry(date: midnight, summary: nil))
+      entries.append(Entry(date: midnight, summary: nil, rollover: s != nil))
       completion(
         Timeline(entries: entries, policy: .after(min(midnight, now.addingTimeInterval(1200)))))
     }
@@ -96,8 +98,9 @@ struct TodayView: View {
   // need a readable time more than another row.
   private func header(_ hidden: Int, tight: Bool) -> some View {
     let pace = ready?.pace(metric, entry.date)
-    // Signed out, there are no totals, and the choice may be someone else's.
-    let label = pace?.label ?? (entry.summary == nil ? nil : metric.flatMap(HeaderPace.label))
+    // Signed out, the choice may be someone else's.
+    let signedOut = entry.summary == nil && !entry.rollover
+    let label = pace?.label ?? (signedOut ? nil : metric.flatMap(HeaderPace.label))
     let since = ready?.staleSince(entry.date)
     let extras = HStack(spacing: 4) {
       if hidden > 0 { Text("+\(hidden)").bold() }

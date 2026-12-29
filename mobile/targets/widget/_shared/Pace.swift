@@ -81,14 +81,18 @@ struct DailyTarget: Codable {
     quantity(total) + (unknown > 0 ? "+" : "") + " / " + quantity(amount) + " " + unit
   }
   var missing: String { unknown > 0 ? " · " + String(unknown) + " unknown" : "" }
+  // Distance from the pace marker, without the noise of decimal arithmetic.
+  func gap(_ fraction: Double) -> Double {
+    ((total - amount * fraction) * 1_000_000).rounded() / 1_000_000
+  }
   func state(_ fraction: Double) -> String {
     if direction == "min" {
       if total >= amount { return "✓ Met" }
       if unknown > 0 { return "Incomplete" }
-      return total < amount * fraction ? "Behind" : "On pace"
+      return gap(fraction) < 0 ? "Behind" : "On pace"
     }
     if total > amount { return "Over" }
-    if total >= amount * 0.8 || total > amount * fraction { return "Nearing" }
+    if total >= amount * 0.8 || gap(fraction) > 0 { return "Nearing" }
     return unknown > 0 ? "Incomplete" : "Within"
   }
   func detail(_ fraction: Double) -> String {
@@ -117,20 +121,21 @@ struct HeaderPace {
       self.init(label: label, gap: "goal met")
       return
     }
-    let diff = t.total - (over ? t.amount : t.amount * fraction)
+    let diff = over ? t.total - t.amount : t.gap(fraction)
     let size = abs(diff)
-    // Over the limit, match the row.
-    let amount =
-      over
-      ? (size * 1000).rounded() / 1000
-      : t.key == "calories" || size >= 10 ? size.rounded() : (size * 10).rounded() / 10
+    // Over the limit, match the row. With unknown amounts, "up to" rounds up and "+" down.
+    let scale: Double = over ? 1000 : t.key == "calories" || size >= 10 ? 1 : 10
+    let open = !over && t.unknown > 0 && (least || diff > 0)
+    let rule: FloatingPointRoundingRule =
+      open ? (diff < 0 ? .up : .down) : .toNearestOrAwayFromZero
+    let amount = ((size * scale * 10000).rounded() / 10000).rounded(rule) / scale
     guard amount > 0 else {
       self.init(
         label: label,
         gap: over
           ? "over limit"
           : t.unknown > 0
-            ? (least ? "on pace" : "on pace or over")
+            ? (least ? "on pace or ahead" : "on pace or over")
             // Too small to show, but the row says which side it is on.
             : least && diff < 0 ? "just behind" : !least && diff > 0 ? "just over pace" : "on pace")
       return
