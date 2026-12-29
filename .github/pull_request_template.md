@@ -12,12 +12,13 @@ For #
 
 Reviewed commit:
 
-| Finding | Severity | What was done |
-| ------- | -------- | ------------- |
-
-<!-- Include declined findings, with the reason. Say which commit CodeRabbit reviewed, or that it hasn't. -->
+<!-- One line per review agent that read that commit: "- review-iphone: 2 found, 2 fixed".
+Then the findings, with severity and what was done. Include declined ones, with the reason.
+Say which commit CodeRabbit reviewed, or that it hasn't. -->
 
 ## Not tested
+
+<!-- Write "Nothing" if everything in the plan was checked. -->
 
 ## Merge order
 

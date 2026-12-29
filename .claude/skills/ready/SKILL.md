@@ -11,11 +11,11 @@ A pull request is ready when this prints READY for its latest commit:
 node scripts/pr-ready.mjs <number>
 ```
 
-It checks that the pull request is out of draft without conflicts, that `worker`, `browser` and `ios` passed, that "Reviewed commit" is the latest commit, and that every thread, comment and review is handled. It records the answer as the "Ready for Codex" status on that commit. A new commit starts without it.
+It checks that the pull request is out of draft without conflicts, that `worker`, `browser` and `ios` passed, that the test plan and untested parts are filled in, that every reviewer the changed files call for has reported on the latest commit, and that every thread, comment and review is handled. It records the answer as the "Ready for Codex" status on that commit. A new commit starts without it, and a new comment makes it out of date.
 
 If it prints NOT READY, do what it lists and run it again. Until then, call the pull request "not ready" and say what is left. Report checks that are still running as running.
 
-- Change "Reviewed commit" only after the review agents have read that commit. If the only new commit is a merge from main or a small fix, they need to read just that difference.
+- The script can't tell whether a review happened, only that you say it did. Write a reviewer's line and "Reviewed commit" only after that agent has read that commit, or the difference since the one it read before.
 - Never set the status by hand.
 - If CodeRabbit hasn't reviewed the latest commit, say so in the handoff and on the board. This doesn't block, because its free reviews run out.
 

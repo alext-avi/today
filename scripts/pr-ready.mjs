@@ -5,6 +5,20 @@ import { execFileSync } from "node:child_process";
 
 const label = "Ready for Codex";
 const required = ["worker", "browser", "ios"];
+const reviewers = {
+  "review-behavior": /./,
+  "review-access": /^(worker|scripts|\.github|\.claude)\//,
+  "review-diary":
+    /^(worker\/(diary\.ts|migrations\/)|mobile\/(diary|health)\.ts)/,
+  "review-iphone": /^mobile\//,
+  "review-mcp": /^worker\/(mcp\.mjs|auth\.ts|diary\.ts|nutrients\.ts)/,
+};
+// The text under a heading, without comments and empty table rows.
+const section = (body, heading) =>
+  (body.split(/^## /m).find((part) => part.startsWith(heading)) ?? "")
+    .slice(heading.length)
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .trim();
 const short = (sha) => sha.slice(0, 9);
 const liked = (item) =>
   item.reactionGroups?.some(
@@ -14,20 +28,21 @@ const isBot = (item) => item.author?.__typename === "Bot";
 const name = (item) => item.author?.login ?? "a deleted account";
 
 export function problems(pr) {
+  if (pr.state !== "OPEN") return [`It is already ${pr.state.toLowerCase()}.`];
   const found = [];
+  if (pr.baseRefName !== "main")
+    found.push(`It merges into ${pr.baseRefName}, not main.`);
   if (pr.isDraft) found.push("It is still a draft.");
   if (pr.mergeable === "CONFLICTING") found.push("It has conflicts with main.");
   if (pr.mergeable === "UNKNOWN")
     found.push("GitHub is still checking for conflicts: run this again.");
 
-  const checks = new Map(
-    pr.checks.nodes.map((c) => [
-      c.name ?? c.context,
-      c.conclusion ?? c.state ?? "PENDING",
-    ]),
-  );
+  const checks = pr.checks.nodes.map((c) => [
+    c.name ?? c.context,
+    c.conclusion || c.state || "PENDING",
+  ]);
   for (const check of required)
-    if (!checks.has(check))
+    if (!checks.some(([name]) => name === check))
       found.push(`${check} has not run on the latest commit.`);
   for (const [check, result] of checks) {
     if (check === label || check === "CodeRabbit" || result === "SUCCESS")
@@ -37,16 +52,25 @@ export function problems(pr) {
     found.push(`${check} is ${result.toLowerCase()}.`);
   }
 
-  const reviewed = pr.body.match(/Reviewed commit:\s*`?([0-9a-f]{7,40})/)?.[1];
+  const reviewed = pr.body.match(
+    /Reviewed commit:[\s*`]*([0-9a-f]{7,40})/,
+  )?.[1];
   if (!reviewed)
     found.push('The description has no "Reviewed commit: <sha>" line.');
   else if (!pr.headRefOid.startsWith(reviewed))
     found.push(
       `The adversarial review covers ${short(reviewed)}, but the latest commit is ${short(pr.headRefOid)}.`,
     );
-  for (const heading of ["## Test plan", "## Not tested"])
-    if (!pr.body.includes(heading))
-      found.push(`The description has no "${heading}" section.`);
+  for (const heading of ["Test plan", "Not tested"])
+    if (!section(pr.body, heading))
+      found.push(`The "${heading}" section is missing or empty.`);
+  const silent = Object.keys(reviewers).filter(
+    (agent) =>
+      pr.files.nodes.some((file) => reviewers[agent].test(file.path)) &&
+      !section(pr.body, "Review").includes(agent),
+  );
+  if (silent.length)
+    found.push(`The "Review" section has no result from ${silent.join(", ")}.`);
 
   for (const thread of pr.reviewThreads.nodes)
     if (!thread.isResolved)
@@ -56,8 +80,9 @@ export function problems(pr) {
     ["review", pr.reviews.nodes],
   ])
     for (const item of items) {
-      const ours = /^@coderabbitai\b|<!-- agent -->/.test(item.body);
-      if (item.body && !ours && !isBot(item) && !liked(item))
+      const ours = /^@coderabbitai review\s*$|<!-- agent -->/.test(item.body);
+      const summary = kind === "comment" && isBot(item);
+      if (item.body && !ours && !summary && !liked(item))
         found.push(
           `A ${kind} from ${name(item)} has no thumbs up yet: ${item.body.slice(0, 60)}`,
         );
@@ -69,7 +94,13 @@ export function problems(pr) {
   for (const [who, state] of verdicts)
     if (state === "CHANGES_REQUESTED") found.push(`${who} asked for changes.`);
 
-  for (const list of [pr.checks, pr.reviewThreads, pr.comments, pr.reviews])
+  for (const list of [
+    pr.checks,
+    pr.files,
+    pr.reviewThreads,
+    pr.comments,
+    pr.reviews,
+  ])
     if (list.pageInfo?.hasNextPage)
       found.push("It has more than 100 items: check it by hand.");
   return found;
@@ -89,7 +120,8 @@ const page = "pageInfo{hasNextPage}";
 const note =
   "author{__typename login} body reactionGroups{content reactors{totalCount}}";
 const query = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){
-  headRefOid isDraft mergeable body
+  headRefOid baseRefName state isDraft mergeable body
+  files(first:100){${page} nodes{path}}
   commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){${page} nodes{__typename ... on CheckRun{name conclusion} ... on StatusContext{context state}}}}}}}
   reviewThreads(first:100){${page} nodes{isResolved path}}
   comments(first:100){${page} nodes{${note}}}
@@ -117,7 +149,7 @@ if (import.meta.main ?? process.argv[1] === import.meta.filename) {
     nodes: [],
   };
   const found = problems(pr);
-  const state = found.length ? "pending" : "success";
+  const state = found.length ? "failure" : "success";
   const description = `${found.length ? `${found.length} left to do` : "Checked"}. ${rabbit(pr)}.`;
   gh(
     ...["api", `repos/{owner}/{repo}/statuses/${pr.headRefOid}`],

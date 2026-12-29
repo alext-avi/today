@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { problems, rabbit } from "../scripts/pr-ready.mjs";
 
@@ -19,7 +20,10 @@ const pr = (changes = {}) => ({
   headRefOid: head,
   isDraft: false,
   mergeable: "MERGEABLE",
-  body: `## Test plan\nx\n## Review\nReviewed commit: ${head.slice(0, 9)}\n## Not tested\nNothing`,
+  state: "OPEN",
+  baseRefName: "main",
+  files: list([{ path: "README.md" }]),
+  body: `## Test plan\nUnit\n## Review\nReviewed commit: ${head.slice(0, 9)}\n- review-behavior: nothing\n## Not tested\nNothing`,
   checks: list([
     check("worker"),
     check("browser"),
@@ -50,7 +54,13 @@ test("each unfinished step holds it back", () => {
     /review covers 0b41a6e4a/,
   );
   only({ body: pr().body.replace(/Reviewed commit.*/, "") }, /Reviewed commit/);
-  only({ body: pr().body.replace("## Not tested", "") }, /Not tested/);
+  only({ body: pr().body.replace("## Not tested\nNothing", "") }, /Not tested/);
+  only({ state: "MERGED" }, /merged/);
+  only({ baseRefName: "feature/other" }, /feature\/other, not main/);
+  assert.deepEqual(
+    problems(pr({ body: pr().body.replace("Reviewed commit:", "**$&**") })),
+    [],
+  );
   only({ reviewThreads: list([{ isResolved: false, path: "a.ts" }]) }, /a\.ts/);
   only({ reviews: list([], true) }, /more than 100/);
 });
@@ -89,6 +99,43 @@ test("checks must pass on this commit, not just be absent or skipped", () => {
   );
 });
 
+test("one failed run counts even beside a passing run of the same name", () => {
+  for (const twice of [
+    [check("worker", "FAILURE"), check("worker")],
+    [check("worker"), check("worker", "FAILURE")],
+  ])
+    only(
+      { checks: list([...twice, check("browser"), check("ios")]) },
+      /worker is failure/,
+    );
+});
+
+test("the untouched template with a commit pasted in is not ready", () => {
+  const template = readFileSync(
+    new URL("../.github/pull_request_template.md", import.meta.url),
+    "utf8",
+  );
+  const found = problems(
+    pr({
+      body: template.replace("Reviewed commit:", `Reviewed commit: ${head}`),
+    }),
+  ).join();
+  for (const missing of [/Test plan/, /Not tested/, /review-behavior/])
+    assert.match(found, missing);
+});
+
+test("the files changed decide which reviewers must have reported", () => {
+  const files = (path) => ({ files: list([{ path }]) });
+  only(files("mobile/App.tsx"), /review-iphone/);
+  only(files("worker/slots.ts"), /review-access/);
+  only(files(".github/workflows/verify.yml"), /review-access/);
+  only(
+    { ...files("worker/mcp.mjs"), body: pr().body + "\n" },
+    /review-access, review-mcp/,
+  );
+  only(files("worker/migrations/0099.sql"), /review-access, review-diary/);
+});
+
 test("comments and reviews count as handled once they have a thumbs up", () => {
   const comment = (body, count = 0, author = human) => ({
     author,
@@ -99,7 +146,15 @@ test("comments and reviews count as handled once they have a thumbs up", () => {
     { comments: list([comment("This breaks sign-in")]) },
     /comment from someone/,
   );
+  only(
+    { comments: list([comment("@coderabbitai is right, wait")]) },
+    /comment from someone/,
+  );
   only({ reviews: list([comment("Two problems")]) }, /review from someone/);
+  only(
+    { reviews: list([comment("Outside the diff: 3", 0, bot)]) },
+    /review from coderabbitai/,
+  );
   const handled = [
     comment("This breaks sign-in", 1),
     comment("@coderabbitai review"),
