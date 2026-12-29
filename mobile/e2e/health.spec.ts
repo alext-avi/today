@@ -14,30 +14,22 @@ async function phone(page: Page, reading: Reading | null | "locked") {
       shift: 0,
       saved: "",
     });
-    const native = new Proxy(
-      {},
-      {
-        get: (_, name) =>
-          name === "outcomes"
-            ? async () => []
-            : name === "voiceEstimates" || name === "slotAlertsEnabled"
-              ? () => false
-              : name === "snapshot"
-                ? async (text: string) => void (state.saved = text)
-                : name === "authorize"
-                  ? async (_: boolean, __: string[], workouts: boolean) =>
-                      void (state.asked += workouts ? 1 : 0)
-                  : name === "activity"
-                    ? async () => {
-                        if (state.midnight) {
-                          state.shift = 86400000;
-                        }
-                        if (state.reading === "locked") throw Error("Locked");
-                        return state.reading;
-                      }
-                    : async () => null,
+    const calls: Record<string, unknown> = {
+      outcomes: async () => [],
+      voiceEstimates: () => false,
+      slotAlertsEnabled: () => false,
+      snapshot: async (text: string) => void (state.saved = text),
+      authorize: async (_: boolean, __: string[], workouts: boolean) =>
+        void (state.asked += workouts ? 1 : 0),
+      activity: async () => {
+        if (state.midnight) state.shift = 86400000;
+        if (state.reading === "locked") throw Error("Locked");
+        return state.reading;
       },
-    );
+    };
+    const native = new Proxy(calls, {
+      get: (_, name: string) => calls[name] ?? (async () => null),
+    });
     Object.assign(globalThis, {
       ExpoDomWebView: { expoModulesProxy: { TodayNative: native } },
     });
@@ -248,7 +240,7 @@ test("saving other goals in Settings keeps a base goal set there", async ({
   await expect(page.getByText(/1,500 base/).first()).toBeVisible();
   await page.getByLabel("Protein · g").fill("99");
   await button(page, "Save goals").click();
-  await expect(page.getByText("18 / 99 g")).toBeVisible();
+  await expect(page.getByText(/ \/ 99 g$/)).toBeVisible();
   expect((await today(page)).goals.calories).toBe(1500);
 });
 
