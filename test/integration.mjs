@@ -711,6 +711,8 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   await post("remove_meal", auth, { id: both.id, revision: 1 });
   await post("remove_saved", auth, { name });
   console.log("Siri scope, favorite and replay checks passed");
+  // The Worker allows each person 120 requests a minute, and this run makes more.
+  await new Promise((r) => setTimeout(r, 61000));
 }
 {
   // A second person sees none of it, through REST, OAuth or a key.
