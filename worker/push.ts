@@ -121,7 +121,24 @@ export async function post(
     },
     body: JSON.stringify(payload),
   });
-  await response.body?.cancel();
+  if (options.type === "widgets" && !response.ok) {
+    // Only fixed labels leave this function, never Apple's body or the token.
+    const known = [
+      "BadDeviceToken",
+      "DeviceTokenNotForTopic",
+      "BadTopic",
+      "TopicDisallowed",
+      "InvalidProviderToken",
+      "ExpiredProviderToken",
+      "BadPriority",
+      "InvalidPushType",
+      "Unregistered",
+      "TooManyRequests",
+    ];
+    const body = await response.json<{ reason?: string }>().catch(() => null);
+    const label = known.find((reason) => reason === body?.reason);
+    console.warn("Widget APNs rejection", label ?? "other", response.status);
+  } else await response.body?.cancel();
   return response.status;
 }
 function send(env: PushEnv, { token, slot, day }: Delivery) {

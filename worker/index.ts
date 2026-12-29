@@ -394,13 +394,23 @@ const routes = {
               ? widgetInput.safeParse(await readJson(request, 1024)).data
               : null;
           const totals = await store.totals();
-          if (device && who.parent)
-            await registerWidget(
-              env,
-              { userId: who.userId, session: who.parent },
-              device,
-              totals,
-            ).catch(() => console.warn("widget registration failed"));
+          if (who.kind === "widget" && request.method === "POST") {
+            const registration =
+              device && who.parent
+                ? await registerWidget(
+                    env,
+                    { userId: who.userId, session: who.parent },
+                    device,
+                    totals,
+                  ).catch(() => "registration_failed")
+                : "registration_invalid";
+            trace.operation = registration;
+            console.info(
+              "Widget delivery",
+              registration,
+              registration === "registration_failed" ? 503 : 200,
+            );
+          }
           return json(nativeSummary(totals));
         }
         if (who.kind === "targets") {
