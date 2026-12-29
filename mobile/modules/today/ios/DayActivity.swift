@@ -23,16 +23,17 @@ func covered(_ spans: [DateInterval], in day: DateInterval) -> [DateInterval] {
 }
 private func seconds(_ spans: [DateInterval]) -> Double { spans.reduce(0) { $0 + $1.duration } }
 
-// `energy` is the day's active energy in short steps. Steps during workouts with distance
-// are moving. Minutes of a workout without energy, which can arrive later or never, count
-// what the workout says about itself, up to its own total.
+// `energy` is active energy in short steps, from midnight or from the start of a workout that
+// crosses it. Steps during workouts with distance are moving. Minutes of a workout without
+// energy, which can arrive later or never, count what the workout says about itself, up to
+// its own total.
 // nil means nothing could be read. iOS doesn't say whether that is a refusal.
 func dayActivity(energy: [(span: DateInterval, kcal: Double)], workouts: [DayWorkout], day: DateInterval)
   -> [String: Double]?
 {
   var sums = ["moving": 0.0, "other": 0.0]
   let runs = covered(workouts.filter(\.distance).map(\.span), in: day)
-  for step in energy {
+  for step in energy where step.span.start >= day.start {
     let part = step.kcal * seconds(covered(runs, in: step.span)) / step.span.duration
     sums["moving"]! += part
     sums["other"]! += step.kcal - part
@@ -46,13 +47,13 @@ func dayActivity(energy: [(span: DateInterval, kcal: Double)], workouts: [DayWor
     let next = covered(counted + [workout.span], in: day)
     guard !next.isEmpty else { continue }
     let rate = kcal / workout.span.duration
-    let part = covered([workout.span], in: day)
     let measured = energy.reduce(0) {
-      $0 + $1.kcal * seconds(covered(part, in: $1.span)) / $1.span.duration
+      $0 + $1.kcal * seconds(covered([workout.span], in: $1.span)) / $1.span.duration
     }
-    // Quiet minutes in a workout that Health did measure add nothing.
+    // Quiet minutes in a workout that Health did measure add nothing, also when it was
+    // measured before midnight.
     sums[workout.distance ? "moving" : "other"]! +=
-      min(rate * (seconds(next) - seconds(counted)), max(0, rate * seconds(part) - measured))
+      min(rate * (seconds(next) - seconds(counted)), max(0, kcal - measured))
     counted = next
   }
   return counted.isEmpty ? nil : sums

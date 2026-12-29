@@ -764,6 +764,33 @@ test("a concurrent insert makes zone reassignment retry and an old zone cannot l
   );
   await assert.rejects(stale.apply("log_meal", { ...meal, id: "late-id-1" }));
 });
+test("a zone change that loses to another keeps the activity sent since", async () => {
+  const env = setup(),
+    ann = await join(env, "racer", { zone: "UTC" });
+  const now = new Date("2026-12-28T17:00:00Z"),
+    zone = "America/New_York";
+  const mine = (zone) => diary(env.DB, ann.who.userId, zone, now);
+  await mine("UTC").apply("set_goals", { calories: 2000 });
+  const first = await mine("UTC").apply("set_activity", {
+    level: "standard",
+    calories: 1800,
+  });
+  const send = (zone) =>
+    mine(zone).saveActivity({
+      id: first.activity.id,
+      day: "2026-12-28",
+      zone,
+      reading: { moving: 0, other: 1000 },
+    });
+  await send("UTC");
+  // Both requests start in the old zone.
+  const [winner, loser] = [account(env, ann.who), account(env, ann.who)];
+  await winner.update({ zone }, now);
+  assert.equal((await mine(zone).today()).activity.calories, null);
+  await send(zone);
+  await assert.rejects(loser.update({ zone }, now), /Diary changed/);
+  assert.equal((await mine(zone).today()).activity.calories, 500);
+});
 test("account deletion while a sign-in finishes queues the orphan Apple token", async () => {
   const env = setup(),
     ann = await join(env, "race-delete");

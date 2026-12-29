@@ -54,6 +54,12 @@ import Foundation
       [], [workout(6.5, 7.25, 90, distance: false), run], 600, 60,
       "a run isn't lost to a workout that overlaps it")
     check([], [workout(-1, 1, 400)], 200, 0, "a workout across midnight is shared between days")
+    check(
+      steps((-0.5, 0, 500), (0, 1 / 6, 100)), [workout(-0.5, 0.5, 600)], 100, 0,
+      "energy from before midnight belongs to that day, and isn't counted again")
+    check(
+      steps((-0.5, 0, 300), (0, 1 / 6, 100)), [workout(-0.5, 0.5, 600)], 300, 0,
+      "a run across midnight keeps what is still arriving")
     check([], [workout(5, 6, nil), run], 600, 0, "unreadable calories are left out")
 
     precondition(
