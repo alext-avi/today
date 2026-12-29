@@ -1,10 +1,17 @@
 // Has Gemini, through the Antigravity command line, check a pull request's documents and,
-// given its screenshots with made-up data, its screens. Posts the report on the pull
-// request and prints where. If it can't post, it prints the report.
-//   node scripts/antigravity-review.mjs <number> [screenshot.png ...]
+// given its screenshots with made-up data, its screens. Prints the report. Once someone
+// has read that, Antigravity posts it.
+//   node scripts/antigravity-review.mjs <number> [screenshot.png ...] > report.md
+//   node scripts/antigravity-review.mjs <number> --post report.md
 // The free plan has a small weekly quota, so run it once per pull request.
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { checkout, main, start } from "./codex-review.mjs";
@@ -16,14 +23,15 @@ const model = "gemini-helium-medium";
 const closed = [homedir(), "/System/Volumes/Data", "/private/tmp", "/tmp"];
 const reviewer = [...closed.map((path) => `read_file(${path})`), "mcp(*)"];
 
-// Everything except posting a review. A rule can't say "all but one", and a tool without
-// a rule runs, so each one that Antigravity knows is named.
+// Every tool except the one for reviews. A rule can't say "all but one", and a tool
+// without a rule runs, so each one that Antigravity knows is named. That one can also
+// approve or resolve a thread, so the script checks what changed on GitHub.
 const post = "pull_request_review_write";
 export function poster(
   folder = join(homedir(), ".gemini/antigravity-cli/mcp"),
 ) {
   const names = (path) => readdirSync(join(folder, path));
-  if (!names("github").includes(`${post}.json`))
+  if (!existsSync(join(folder, "github", `${post}.json`)))
     throw new Error("Antigravity isn't connected to GitHub.");
   return [
     ...["read_file(*)", "write_file(*)", "command(*)", "read_url(*)"],
@@ -75,14 +83,29 @@ export function answer(output, code, temp) {
   return clean(result.response);
 }
 
+async function ask(temp, stop, ...what) {
+  const where = { cwd: temp, stdio: ["ignore", "pipe", "inherit"] };
+  const child = start("agy", options(...what), where, stop);
+  let output = "";
+  child.stdout.on("data", (data) => (output += data));
+  const code = await new Promise((done, fail) =>
+    child.on("error", fail).on("close", done),
+  );
+  return answer(output, code, temp);
+}
+
+// Antigravity starts in this folder, with this checkout's agents. The change can't bring
+// its own agents, hooks or settings.
+const settle = (temp) =>
+  cpSync(new URL("../.agents", import.meta.url), join(temp, ".agents"), {
+    recursive: true,
+  });
+
 async function review(number, temp, stop) {
   if (closed.some((path) => temp.startsWith(`${path}/`)))
     throw new Error("Set TMPDIR to a folder that Antigravity may read.");
   const { pr, issues, base, folder } = checkout(number, temp);
-  // Antigravity starts in the folder above the clone, with this checkout's agents. The
-  // change can't bring its own agents, hooks or settings.
-  const agents = new URL("../.agents", import.meta.url);
-  cpSync(agents, join(temp, ".agents"), { recursive: true });
+  settle(temp);
   execFileSync("git", [
     ...["-C", folder, "diff"],
     ...[`--output=${join(temp, "change.diff")}`, `${base}...HEAD`],
@@ -105,21 +128,13 @@ ${issues.map((issue) => `# Ticket ${issue.number}: ${issue.title}\n\n${issue.bod
   );
   // What to do is in the agents' files.
   const prompt = `Review PR ${number} in ${temp}.`;
-  const ask = async (agent, prompt, deny) => {
-    const where = { cwd: temp, stdio: ["ignore", "pipe", "inherit"] };
-    const child = start("agy", options(agent, prompt, deny), where, stop);
-    let output = "";
-    child.stdout.on("data", (data) => (output += data));
-    const code = await new Promise((done, fail) =>
-      child.on("error", fail).on("close", done),
-    );
-    return answer(output, code, temp);
-  };
-  const parts = [`## Documents\n\n${await ask("review-docs", prompt)}`];
+  const parts = [
+    `## Documents\n\n${await ask(temp, stop, "review-docs", prompt)}`,
+  ];
   if (images.length) {
     // The first report has used quota already, so it's kept if this one fails.
     const screens = await ask(
-      "review-screens",
+      ...[temp, stop, "review-screens"],
       `${prompt} Screenshots: ${images.join(", ")}`,
     ).catch((error) => {
       if (stop.signal.aborted) throw error;
@@ -127,40 +142,72 @@ ${issues.map((issue) => `# Ticket ${issue.number}: ${issue.title}\n\n${issue.bod
     });
     parts.push(`## Screens\n\n${screens}`);
   }
-  const body = `Antigravity reviewed ${pr.headRefOid} with ${model}.\n\n${parts.join("\n\n")}\n\n<!-- antigravity -->`;
+  return `Antigravity reviewed ${pr.headRefOid} with ${model}.\n\n${parts.join("\n\n")}\n\n<!-- antigravity -->`;
+}
 
-  try {
-    if (/\/Users\/|\/var\/folders\//.test(body))
-      throw new Error("It names a folder on this computer.");
-    const gh = (...args) =>
-      execFileSync("gh", ["api", ...args], { encoding: "utf8" }).trim();
-    const repository = gh("repos/{owner}/{repo}", "--jq", ".full_name");
-    const [owner, repo] = repository.split("/");
-    const call = {
-      ...{ owner, repo, pullNumber: Number(number) },
-      ...{ commitID: pr.headRefOid, body },
-    };
-    await ask("post", JSON.stringify(call), poster());
-    // What GitHub has, not what the agent says it did.
-    const last = JSON.parse(
+async function publish(number, temp, stop) {
+  const body = readFileSync(process.argv[4], "utf8").trim();
+  const [, commit] =
+    /^Antigravity reviewed (\w+) with [^]*<!-- antigravity -->$/.exec(body) ??
+    [];
+  if (!commit) throw new Error("That isn't a finished report.");
+  const gh = (...args) =>
+    execFileSync("gh", ["api", ...args], { encoding: "utf8" }).trim();
+  const lines = (text) => text.split("\n").filter(Boolean).map(JSON.parse);
+  const pr = JSON.parse(gh(`repos/{owner}/{repo}/pulls/${number}`));
+  if (pr.user.login !== gh("user", "--jq", ".login"))
+    throw new Error("Someone else opened it, so the owner decides.");
+  const [owner, repo] = pr.base.repo.full_name.split("/");
+  const look = () => ({
+    reviews: lines(
       gh(
-        `repos/${repository}/pulls/${number}/reviews?per_page=100`,
-        "--jq",
-        "last",
+        ...["--paginate", `repos/${owner}/${repo}/pulls/${number}/reviews`],
+        ...["--jq", '.[] | select(.user.type != "Bot")'],
       ),
-    );
-    if (last?.state !== "COMMENTED" || last.body.trim() !== body)
-      throw new Error("The last review on GitHub isn't this report.");
-    return `Posted as ${last.user.login}: ${last.html_url}`;
-  } catch (error) {
-    if (stop.signal.aborted) throw error;
-    return `NOT POSTED. ${error.message}\n\n${body}`;
-  }
+    ),
+    threads: gh(
+      ...["graphql", "-f"],
+      `query={repository(owner:"${owner}",name:"${repo}"){pullRequest(number:${number}){reviewThreads(last:100){nodes{id isResolved}}}}}`,
+    ),
+  });
+
+  settle(temp);
+  const before = look();
+  const call = {
+    owner,
+    repo,
+    pullNumber: Number(number),
+    commitID: commit,
+    body,
+  };
+  // Whatever the agent says, or if it was stopped, GitHub shows what it did.
+  const problem = await ask(
+    ...[temp, stop, "post", JSON.stringify(call), poster()],
+  ).then(
+    () => "It posted nothing.",
+    (error) => error.message,
+  );
+  const after = look();
+  const known = new Set(before.reviews.map((review) => review.id));
+  const added = after.reviews.filter((review) => !known.has(review.id));
+  const [review] = added;
+  if (
+    added.length === 1 &&
+    review.state === "COMMENTED" &&
+    review.commit_id === commit &&
+    review.body.replaceAll("\r\n", "\n").trim() === body &&
+    before.threads === after.threads
+  )
+    return `Posted as ${review.user.login}: ${review.html_url}`;
+  process.exitCode = 2;
+  return added.length || before.threads !== after.threads
+    ? `CHECK THE PULL REQUEST. It isn't what was asked for: ${added.map((review) => review.html_url).join(" ") || "a thread changed."}`
+    : `NOT POSTED. ${problem}`;
 }
 
 if (import.meta.main ?? process.argv[1] === import.meta.filename)
   await main(
     "Antigravity",
-    "antigravity-review.mjs <number> [screenshot.png ...]",
-    review,
+    "antigravity-review.mjs <number> [screenshot.png ... | --post report.md]",
+    process.argv[3] === "--post" ? publish : review,
   );

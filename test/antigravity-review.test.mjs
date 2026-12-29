@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   mkdirSync,
@@ -79,78 +79,128 @@ test("the agent that posts can only post a review", () => {
   assert.throws(() => poster(join(folder, "mail")));
 });
 
-// Runs the script with stand-ins for gh, git and agy. A reviewer answers with what it
-// got, and the agent that posts leaves its text where gh finds it.
-test("both reviews run beside the clone, and the report is posted", () => {
+// Runs the script with stand-ins for gh, git and agy.
+function setup() {
   const bin = mkdtempSync(join(tmpdir(), "agy-test-"));
-  connected(bin);
   // Not tmpdir(), because on Linux that is /tmp, which is closed to Antigravity.
   const temp = mkdtempSync("/var/tmp/agy-test-");
+  connected(bin);
+  const write = (name, script) => {
+    writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`);
+    chmodSync(join(bin, name), 0o755);
+  };
+  const path = new URL("../scripts/antigravity-review.mjs", import.meta.url)
+    .pathname;
+  const run = (...args) => {
+    const { status, stdout } = spawnSync(
+      process.execPath,
+      [path, "5", ...args],
+      {
+        encoding: "utf8",
+        env: {
+          ...{ PATH: `${bin}:/bin:/usr/bin`, TMPDIR: temp, HOME: bin },
+          SECRET: "s3cret",
+        },
+      },
+    );
+    assert.deepEqual(readdirSync(temp), [], "leaves nothing behind");
+    return { status, out: stdout.trim() };
+  };
+  const agy = (script) => {
+    writeFileSync(
+      join(bin, "agy.cjs"),
+      `const fs = require("fs"), [, , , prompt, , agent] = process.argv;\n${script}`,
+    );
+    write("agy", `exec "${process.execPath}" "${bin}/agy.cjs" "$@"`);
+  };
+  return { bin, write, run, agy };
+}
+
+test("both reviews run beside the clone, and one failure keeps the other", () => {
+  const { bin, write, run, agy } = setup();
   const pr = {
     title: "T",
     body: "B",
     headRefOid: "f00",
     author: { login: "me" },
   };
-  const write = (name, script) => {
-    writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`);
-    chmodSync(join(bin, name), 0o755);
-  };
   write(
     "gh",
-    `case "$*" in *user*) echo me;; *reviews*) cat "${bin}/posted";; *full_name*) echo o/r;; *) echo '${JSON.stringify(pr)}';; esac`,
+    `case "$*" in *user*) echo me;; *) echo '${JSON.stringify(pr)}';; esac`,
   );
   write("git", "echo base");
-  const agy = (fail, posted) => {
-    writeFileSync(
-      join(bin, "agy.cjs"),
-      `const fs = require("fs"), [, , , prompt, , agent] = process.argv;
-let response = agent + ": " + prompt.replace(process.cwd(), "HERE") + " | " + fs.readdirSync(".").sort().join(" ") + " | " + fs.readdirSync("screens").join(" ") + " | " + !!process.env.SECRET;
-if (agent === "post") {
-  const { body, ...rest } = JSON.parse(prompt.slice(prompt.indexOf("{")));
-  fs.writeFileSync("${bin}/posted", JSON.stringify({ state: "COMMENTED", user: { login: "me" }, html_url: rest.owner + "/" + rest.repo + "#" + rest.pullNumber, body: ${posted} }));
-}
-console.log(JSON.stringify(agent === "${fail}" ? { status: "ERROR", error: "Quota" } : { status: "SUCCESS", response }));`,
-    );
-    write("agy", `exec "${process.execPath}" "${bin}/agy.cjs" "$@"`);
-  };
   const images = ["x", "y"].map((folder) => {
     mkdirSync(join(bin, folder));
     writeFileSync(join(bin, folder, "a.png"), folder);
     return join(bin, folder, "a.png");
   });
-  const path = new URL("../scripts/antigravity-review.mjs", import.meta.url)
-    .pathname;
-  const run = () =>
-    execFileSync(process.execPath, [path, "5", ...images], {
-      encoding: "utf8",
-      env: {
-        ...{ PATH: `${bin}:/bin:/usr/bin`, TMPDIR: temp, HOME: bin },
-        SECRET: "s3cret",
-      },
-    });
-  const posted = () => JSON.parse(readFileSync(join(bin, "posted"))).body;
+  // Each answers with what it got.
+  const seen = `const response = [agent, prompt.replace(process.cwd(), "HERE"), fs.readdirSync(".").sort(), fs.readdirSync("screens"), process.env.SECRET].join("|");`;
+  agy(`${seen} console.log(JSON.stringify({ status: "SUCCESS", response }));`);
+  const got = ".agents,request.md,screens|1-a.png,2-a.png|";
+  assert.deepEqual(run(...images), {
+    status: 0,
+    out: `Antigravity reviewed f00 with gemini-helium-medium.\n\n## Documents\n\nreview-docs|Review PR 5 in HERE.|${got}\n\n## Screens\n\nreview-screens|Review PR 5 in HERE. Screenshots: 1-a.png, 2-a.png|${got}\n\n<!-- antigravity -->`,
+  });
+  agy(
+    `console.log(JSON.stringify(agent === "review-docs" ? { status: "SUCCESS", response: "Fine." } : { status: "ERROR", error: "Quota" }));`,
+  );
+  assert.match(
+    run(...images).out,
+    /Documents\n\nFine\.\n\n## Screens\n\nNOT RUN\. Quota/,
+  );
+});
 
-  agy("", "body");
-  assert.equal(run(), "Posted as me: o/r#5\n");
-  const seen = ".agents request.md screens | 1-a.png 2-a.png | false";
-  assert.equal(
-    posted(),
-    `Antigravity reviewed f00 with gemini-helium-medium.\n\n## Documents\n\nreview-docs: Review PR 5 in HERE. | ${seen}\n\n## Screens\n\nreview-screens: Review PR 5 in HERE. Screenshots: 1-a.png, 2-a.png | ${seen}\n\n<!-- antigravity -->`,
+test("only the report counts as posted, whatever the agent says", () => {
+  const { bin, write, run, agy } = setup();
+  const file = (name) => join(bin, name);
+  const report =
+    "Antigravity reviewed f00 with g.\n\nFine.\n\n<!-- antigravity -->";
+  writeFileSync(file("report.md"), `${report}\n`);
+  const pr = { user: { login: "me" }, base: { repo: { full_name: "o/r" } } };
+  write(
+    "gh",
+    `case "$*" in *graphql*) cat "${bin}/threads";; *reviews*) cat "${bin}/reviews";; *user*) echo me;; *) echo '${JSON.stringify(pr)}';; esac`,
   );
-  agy("review-screens", "body");
-  run();
-  assert.match(
-    posted(),
-    /## Documents\n\nreview-docs.*\n\n## Screens\n\nNOT RUN\. Quota/,
+  const old = { id: 1, state: "COMMENTED", body: report, commit_id: "f00" };
+  const post = (change = {}, then = "") => {
+    writeFileSync(file("threads"), "open");
+    writeFileSync(file("reviews"), `${JSON.stringify(old)}\n`);
+    agy(`const { body, commitID } = JSON.parse(prompt);
+const add = (change) => fs.appendFileSync("${bin}/reviews", JSON.stringify({ id: Math.random(), state: "COMMENTED", body, commit_id: commitID, user: { login: "me" }, html_url: "LINK", ...change }) + "\\n");
+${change ? `add(${JSON.stringify(change)});` : ""}
+${then}
+console.log(JSON.stringify({ status: "SUCCESS", response: "Done" }));`);
+    return run("--post", file("report.md"));
+  };
+  const posted = { status: 0, out: "Posted as me: LINK" };
+  assert.deepEqual(post(), posted);
+  assert.deepEqual(post({}, "process.exit(1);"), posted, "it did post");
+  assert.deepEqual(post(null), {
+    status: 2,
+    out: "NOT POSTED. It posted nothing.",
+  });
+  for (const [change, then] of [
+    [{ state: "APPROVED" }],
+    [{ body: "Codex reviewed f00" }],
+    [{ commit_id: "bad" }],
+    [{}, `add({ body: "Codex reviewed f00" });`],
+    [{}, `fs.writeFileSync("${bin}/threads", "resolved");`],
+  ]) {
+    const { status, out } = post(change, then);
+    assert.equal(status, 2);
+    assert.match(out, /^CHECK THE PULL REQUEST\..*LINK/);
+  }
+  writeFileSync(file("report.md"), "Codex reviewed f00");
+  assert.match(run("--post", file("report.md")).out, /isn't a finished report/);
+});
+
+test("the agent that posts is told to comment, never to approve", () => {
+  const text = readFileSync(
+    new URL("../.agents/agents/post.md", import.meta.url),
+    "utf8",
   );
-  // Changed on the way, or not posted: the report is printed instead.
-  agy("", '"Approved"');
-  assert.match(
-    run(),
-    /^NOT POSTED\. The last review.*\n\nAntigravity reviewed f00/,
-  );
-  agy("post", "body");
-  assert.match(run(), /^NOT POSTED\. Quota\n\nAntigravity reviewed f00/);
-  assert.deepEqual(readdirSync(temp), [], "leaves nothing behind");
+  assert.match(text, /`method` set to `create` and `event` set to `COMMENT`/);
+  assert.match(text, /\ntools: \[\]\n/);
+  assert.ok(!/approve/i.test(text));
 });
