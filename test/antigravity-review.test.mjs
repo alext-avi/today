@@ -170,7 +170,7 @@ test("only the report counts as posted, whatever the agent says", () => {
   );
   const old = { id: 1, state: "COMMENTED", body: report, commit_id: "f00" };
   const post = (change = {}, then = "") => {
-    writeFileSync(file("threads"), "open");
+    writeFileSync(file("threads"), '{"id":"T","isResolved":false}');
     writeFileSync(file("reviews"), `${JSON.stringify(old)}\n`);
     agy(`const { body, commitID } = JSON.parse(prompt);
 const add = (change) => fs.appendFileSync("${bin}/reviews", JSON.stringify({ id: Math.random(), state: "COMMENTED", body, commit_id: commitID, user: { login: "me" }, html_url: "LINK", ...change }) + "\\n");
@@ -184,19 +184,31 @@ console.log(JSON.stringify({ status: "SUCCESS", response: "Done" }));`);
   assert.deepEqual(post({}, "process.exit(1);"), posted, "it did post");
   assert.deepEqual(post(null), {
     status: 2,
-    out: "NOT POSTED. It posted nothing.",
+    out: "NOT POSTED. Done",
   });
   for (const [change, then] of [
     [{ state: "APPROVED" }],
     [{ body: "Codex reviewed f00" }],
     [{ commit_id: "bad" }],
     [{}, `add({ body: "Codex reviewed f00" });`],
-    [{}, `fs.writeFileSync("${bin}/threads", "resolved");`],
+    [{}, `fs.writeFileSync("${bin}/threads", '{"id":"T","isResolved":true}');`],
   ]) {
     const { status, out } = post(change, then);
     assert.equal(status, 2);
     assert.match(out, /^CHECK THE PULL REQUEST\..*LINK/);
   }
+  // A thread that someone else opens meanwhile is fine. An older review that changes, or
+  // a GitHub that can't be read, isn't.
+  const thread = '{"id":"U","isResolved":false}';
+  assert.deepEqual(
+    post({}, `fs.appendFileSync("${bin}/threads", '\\n${thread}');`),
+    posted,
+  );
+  for (const then of [
+    `fs.writeFileSync("${bin}/reviews", "");`,
+    `fs.rmSync("${bin}/reviews");`,
+  ])
+    assert.match(post(null, then).out, /^CHECK THE PULL REQUEST\./);
   writeFileSync(file("report.md"), "Codex reviewed f00");
   assert.match(run("--post", file("report.md")).out, /isn't a finished report/);
 });

@@ -87,9 +87,11 @@ async function ask(temp, stop, ...what) {
   const child = start("agy", options(...what), where, stop);
   let output = "";
   child.stdout.on("data", (data) => (output += data));
-  const code = await new Promise((done, fail) =>
-    child.on("error", fail).on("close", done),
-  );
+  let failed;
+  child.on("error", (error) => (failed = error));
+  // Also after an error or a stop, until it has really ended.
+  const code = await new Promise((done) => child.on("close", done));
+  if (failed) throw failed;
   return answer(output, code, temp);
 }
 
@@ -164,9 +166,18 @@ async function publish(number, temp, stop) {
         ...["--jq", '.[] | select(.user.type != "Bot")'],
       ),
     ),
-    threads: gh(
-      ...["graphql", "-f"],
-      `query={repository(owner:"${owner}",name:"${repo}"){pullRequest(number:${number}){reviewThreads(last:100){nodes{id isResolved}}}}}`,
+    threads: lines(
+      gh(
+        ...[
+          "graphql",
+          "--jq",
+          ".data.repository.pullRequest.reviewThreads.nodes[]",
+        ],
+        ...[
+          "-f",
+          `query={repository(owner:"${owner}",name:"${repo}"){pullRequest(number:${number}){reviewThreads(last:100){nodes{id isResolved}}}}}`,
+        ],
+      ),
     ),
   });
 
@@ -179,29 +190,40 @@ async function publish(number, temp, stop) {
     commitID: commit,
     body,
   };
-  // Whatever the agent says, or if it was stopped, GitHub shows what it did.
-  const problem = await ask(
+  const said = await ask(
     ...[temp, stop, "post", JSON.stringify(call), poster()],
-  ).then(
-    () => "It posted nothing.",
-    (error) => error.message,
+  ).catch((error) => error.message);
+  // Whatever it says, or if it was stopped, GitHub shows what it did.
+  process.exitCode = 2;
+  let after;
+  try {
+    after = look();
+  } catch {
+    return "CHECK THE PULL REQUEST. It may have posted, but GitHub can't be read.";
+  }
+  const added = after.reviews.filter(
+    ({ id }) => !before.reviews.some((review) => review.id === id),
   );
-  const after = look();
-  const known = new Set(before.reviews.map((review) => review.id));
-  const added = after.reviews.filter((review) => !known.has(review.id));
+  const same = (then, now) =>
+    then.id === now.id &&
+    then.state === now.state &&
+    then.body === now.body &&
+    then.isResolved === now.isResolved;
+  const kept = ["reviews", "threads"].every((kind) =>
+    before[kind].every((then) => after[kind].some((now) => same(then, now))),
+  );
+  if (kept && !added.length) return `NOT POSTED. ${said}`;
   const [review] = added;
   if (
-    added.length === 1 &&
-    review.state === "COMMENTED" &&
-    review.commit_id === commit &&
-    review.body.replaceAll("\r\n", "\n").trim() === body &&
-    before.threads === after.threads
+    !kept ||
+    added.length > 1 ||
+    review.state !== "COMMENTED" ||
+    review.commit_id !== commit ||
+    review.body.replaceAll("\r\n", "\n").trim() !== body
   )
-    return `Posted as ${review.user.login}: ${review.html_url}`;
-  process.exitCode = 2;
-  return added.length || before.threads !== after.threads
-    ? `CHECK THE PULL REQUEST. It isn't what was asked for: ${added.map((review) => review.html_url).join(" ") || "a thread changed."}`
-    : `NOT POSTED. ${problem}`;
+    return `CHECK THE PULL REQUEST. ${kept ? "" : "An older review or thread changed. "}New: ${added.map((review) => review.html_url).join(" ") || "nothing"}`;
+  process.exitCode = 0;
+  return `Posted as ${review.user.login}: ${review.html_url}`;
 }
 
 if (import.meta.main ?? process.argv[1] === import.meta.filename)
