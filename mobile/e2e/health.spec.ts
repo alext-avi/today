@@ -233,14 +233,20 @@ test("a phone sends nothing until its owner chooses that here", async ({
   await page.getByLabel("Settings", { exact: true }).click();
   const missing = page.getByText("This iPhone isn’t sending your activity.");
   await expect(missing).toBeVisible();
+  // Changing what counts isn't a yes to sharing from here.
+  await page.getByRole("radio", { name: /^Higher/ }).click();
+  await expect(page.getByRole("radio", { name: /^Higher/ })).toBeChecked();
+  await expect(missing).toBeVisible();
+  expect(await page.evaluate("asked")).toBe(0);
+  expect((await today(page)).activity.calories).toBe(null);
   await button(page, "Read activity on this iPhone").click();
   await expect(missing).toHaveCount(0);
-  await expect(parts(page, /base \+ 270 activity/)).toBeVisible();
+  await expect(parts(page, /base \+ 300 activity/)).toBeVisible();
   expect(await page.evaluate("asked")).toBe(1);
   // Showing the number is this phone's choice, and doesn't change counting.
   await page.getByLabel("Show active energy").click();
   await expect(page.getByLabel("Show active energy")).not.toBeChecked();
-  expect((await today(page)).activity.calories).toBe(270);
+  expect((await today(page)).activity.calories).toBe(300);
 });
 
 test("another phone's total stays when this one can't read Health", async ({

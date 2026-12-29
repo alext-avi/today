@@ -649,8 +649,13 @@ function Dashboard() {
   ) {
     return run(
       async () => {
-        // iOS asks only for what it hasn't asked before.
-        if (level !== "off" && !(counting.current && data?.activity)) {
+        // Choosing the current level again is how a phone starts reading. Another level
+        // only changes what counts. iOS asks only for what it hasn't asked before.
+        const on = data?.activity;
+        if (
+          level !== "off" &&
+          (!on || (!counting.current && level === on.level))
+        ) {
           await authorize(false, true);
           await count("", "", 0);
         }

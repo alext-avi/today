@@ -24,7 +24,8 @@ func covered(_ spans: [DateInterval], in day: DateInterval) -> [DateInterval] {
 private func seconds(_ spans: [DateInterval]) -> Double { spans.reduce(0) { $0 + $1.duration } }
 
 // `energy` is the day's active energy in short steps. Steps during workouts with distance
-// are moving. A workout without any energy counts what it says about itself.
+// are moving. Minutes of a workout without energy, which can arrive later or never, count
+// what the workout says about itself.
 // nil means nothing could be read. iOS doesn't say whether that is a refusal.
 func dayActivity(energy: [(span: DateInterval, kcal: Double)], workouts: [DayWorkout], day: DateInterval)
   -> [String: Double]?
@@ -36,10 +37,7 @@ func dayActivity(energy: [(span: DateInterval, kcal: Double)], workouts: [DayWor
     sums["moving"]! += part
     sums["other"]! += step.kcal - part
   }
-  let measured = workouts.filter { workout in
-    energy.contains { !covered([$0.span], in: workout.span).isEmpty }
-  }
-  var counted = covered(measured.map(\.span), in: day)
+  var counted = covered(energy.map(\.span), in: day)
   // Where two workouts overlap, the one with distance keeps the time they share.
   for workout in workouts.sorted(by: {
     $0.distance == $1.distance ? $0.span.start < $1.span.start : $0.distance
@@ -51,5 +49,5 @@ func dayActivity(energy: [(span: DateInterval, kcal: Double)], workouts: [DayWor
       kcal * (seconds(next) - seconds(counted)) / workout.span.duration
     counted = next
   }
-  return energy.isEmpty && counted.isEmpty ? nil : sums
+  return counted.isEmpty ? nil : sums
 }
