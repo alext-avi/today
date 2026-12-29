@@ -394,7 +394,8 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   const units = listing.find((t) => t.name === "set_target").inputSchema
     .properties;
   assert.ok(
-    units.key.enum.includes("vitaminD") && units.unit.enum.includes("ug"),
+    units.key.enum.includes("vitaminD") &&
+      ["ug", "\u03bcg"].every((unit) => units.unit.enum.includes(unit)),
   );
   assert.ok(
     "vitaminD" in

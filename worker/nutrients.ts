@@ -28,17 +28,15 @@ export const targetSchema = z
   .strict();
 export const setTarget = targetSchema.extend({
   key: z.enum(["calories", ...keys]),
-  // Some clients turn the micro sign into the Greek letter that looks the same.
-  unit: z.preprocess(
-    (v) => (v === "\u03bcg" ? "ug" : v),
-    z.enum(["kcal", "g", "mg", "µg", "ug"]).optional(),
-  ),
+  // Some clients turn the micro sign into the Greek letter that looks the same. Both are
+  // listed, because a client may check its call against this list first.
+  unit: z.enum(["kcal", "g", "mg", "µg", "\u03bcg", "ug"]).optional(),
 });
 export const removeTarget = z.strictObject({ key: nutrient });
 export const mode = direction;
 export function convert(t: z.infer<typeof setTarget>) {
   const unit = t.key === "calories" ? "kcal" : catalog[t.key][1];
-  const scales = { g: 1000000, mg: 1000, µg: 1, ug: 1 };
+  const scales = { g: 1000000, mg: 1000, µg: 1, "\u03bcg": 1, ug: 1 };
   if (t.key === "calories") {
     if (t.unit && t.unit !== "kcal") throw new SyntaxError();
     return z.int().min(1).max(50000).parse(t.amount);
