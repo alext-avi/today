@@ -139,7 +139,7 @@ test("a page that isn't what the phone asked for loses nothing", async () => {
       ),
       /Invalid change order/,
     );
-    assert.equal(JSON.parse(kept).pending[0], 250);
+    assert.equal(kept, saved);
   }
 });
 
