@@ -38,14 +38,25 @@ func readActivity(_ store: HKHealthStore, zone: String) async throws -> [String:
     do { return try await read() } catch HKError.errorAuthorizationNotDetermined { return [] }
   }
   let today = HKQuery.predicateForSamples(withStart: day.start, end: day.end)
+  let workouts = try await known {
+    try await HKSampleQueryDescriptor(predicates: [.workout(today)], sortDescriptors: [])
+      .result(for: store).map { workout in
+        DayWorkout(
+          span: DateInterval(start: workout.startDate, end: workout.endDate),
+          kcal: activeCalories(of: workout), distance: hasDistance(workout))
+      }
+  }
   // Health adds up the samples itself, so a phone and a Watch aren't both counted.
   // Short steps share out a sample that crosses midnight or the end of a workout.
+  // They start with a workout that began before midnight, to see what that day counted.
+  let start = min(day.start, workouts.map(\.span.start).min() ?? day.start)
+  let since = HKQuery.predicateForSamples(withStart: start, end: day.end)
   let energy = try await known {
     var steps = [(span: DateInterval, kcal: Double)]()
     try await HKStatisticsCollectionQueryDescriptor(
-      predicate: .quantitySample(type: active, predicate: today), options: .cumulativeSum,
+      predicate: .quantitySample(type: active, predicate: since), options: .cumulativeSum,
       anchorDate: day.start, intervalComponents: DateComponents(minute: 5)
-    ).result(for: store).enumerateStatistics(from: day.start, to: day.end) { step, _ in
+    ).result(for: store).enumerateStatistics(from: start, to: day.end) { step, _ in
       if let sum = step.sumQuantity() {
         steps.append(
           (
@@ -55,14 +66,6 @@ func readActivity(_ store: HKHealthStore, zone: String) async throws -> [String:
       }
     }
     return steps
-  }
-  let workouts = try await known {
-    try await HKSampleQueryDescriptor(predicates: [.workout(today)], sortDescriptors: [])
-      .result(for: store).map { workout in
-        DayWorkout(
-          span: DateInterval(start: workout.startDate, end: workout.endDate),
-          kcal: activeCalories(of: workout), distance: hasDistance(workout))
-      }
   }
   return dayActivity(energy: energy, workouts: workouts, day: day)
 }
