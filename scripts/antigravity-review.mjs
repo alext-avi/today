@@ -21,7 +21,10 @@ const model = "gemini-helium-medium";
 // reads files, and these places are closed. The rest of the disk isn't. An agent also gets
 // every connected GitHub tool, whatever its file says, so those are denied here.
 const closed = [homedir(), "/System/Volumes/Data", "/private/tmp", "/tmp"];
-const reviewer = [...closed.map((path) => `read_file(${path})`), "mcp(*)"];
+const reviewer = {
+  allow: [],
+  deny: [...closed.map((path) => `read_file(${path})`), "mcp(*)"],
+};
 
 // Every tool except the one for reviews. A rule can't say "all but one", and a tool
 // without a rule runs, so each one that Antigravity knows is named. That one can also
@@ -33,7 +36,7 @@ export function poster(
   const names = (path) => readdirSync(join(folder, path));
   if (!existsSync(join(folder, "github", `${post}.json`)))
     throw new Error("Antigravity isn't connected to GitHub.");
-  return [
+  const deny = [
     ...["read_file(*)", "write_file(*)", "command(*)", "read_url(*)"],
     ...names("").flatMap((server) =>
       server === "github"
@@ -43,17 +46,13 @@ export function poster(
         : `mcp(${server}/*)`,
     ),
   ];
+  return { allow: [`mcp(github/${post})`], deny };
 }
 
-export const options = (agent, prompt, deny = reviewer) => [
+export const options = (agent, prompt, permissions = reviewer) => [
   ...["--print", prompt, "--agent", agent, "--model", model],
   ...["--mode", "auto", "--sandbox", "--settings"],
-  JSON.stringify({
-    permissions: {
-      deny,
-      allow: deny === reviewer ? [] : [`mcp(github/${post})`],
-    },
-  }),
+  JSON.stringify({ permissions }),
   ...["--output-format", "json", "--print-timeout", "15m"],
 ];
 

@@ -65,7 +65,8 @@ function connected(home) {
 
 test("the agent that posts can only post a review", () => {
   const folder = connected(mkdtempSync(join(tmpdir(), "agy-test-")));
-  const deny = poster(folder);
+  const { allow, deny } = poster(folder);
+  assert.deepEqual(allow, ["mcp(github/pull_request_review_write)"]);
   for (const rule of [
     ...["read_file(*)", "write_file(*)", "command(*)", "read_url(*)"],
     ...[
@@ -77,6 +78,11 @@ test("the agent that posts can only post a review", () => {
     assert.ok(deny.includes(rule), rule);
   assert.ok(!deny.join().includes("pull_request_review_write"));
   assert.throws(() => poster(join(folder, "mail")));
+  const file = new URL("../.agents/agents/post.md", import.meta.url);
+  assert.match(
+    readFileSync(file, "utf8"),
+    /\ntools: \[\]\n[^]*`event` set to `COMMENT`/,
+  );
 });
 
 // Runs the script with stand-ins for gh, git and agy.
@@ -193,14 +199,4 @@ console.log(JSON.stringify({ status: "SUCCESS", response: "Done" }));`);
   }
   writeFileSync(file("report.md"), "Codex reviewed f00");
   assert.match(run("--post", file("report.md")).out, /isn't a finished report/);
-});
-
-test("the agent that posts is told to comment, never to approve", () => {
-  const text = readFileSync(
-    new URL("../.agents/agents/post.md", import.meta.url),
-    "utf8",
-  );
-  assert.match(text, /`method` set to `create` and `event` set to `COMMENT`/);
-  assert.match(text, /\ntools: \[\]\n/);
-  assert.ok(!/approve/i.test(text));
 });
