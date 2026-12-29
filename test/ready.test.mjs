@@ -19,7 +19,7 @@ const list = (nodes, hasNextPage = false) => ({
   nodes,
   pageInfo: { hasNextPage },
 });
-const codex = (sha = head, cost = "Cost: no change.") => ({
+const codex = (sha = head, cost = "Cost: fits.") => ({
   id: "PRR_1",
   author: human,
   viewerDidAuthor: true,
@@ -223,23 +223,27 @@ test("only our own thumbs up or marked reply settles a comment or review", () =>
   assert.deepEqual(problems(pr({ comments: list(settled) })), []);
 });
 
-test("Codex's posted review covers the latest commit, or it says why not", () => {
-  const says = (...reviews) => ({ reviews: list(reviews) });
-  only(says(), /no Codex review of c903f352f/);
-  only(says(codex("0b41a6e4a231".padEnd(40, "0"))), /no Codex review/);
-  only(says(codex(head, "")), /no Codex review/);
-  only(says({ ...codex(), viewerDidAuthor: false }), /no Codex review/);
-  only(says({ ...codex(), reactionGroups: reactions(false) }), /no thumbs up/);
-  assert.deepEqual(problems(pr({ ...says(), comments: list([codex()]) })), []);
-  const skipped = (reason) => ({
-    ...says(),
-    body: pr().body.replace("## Not", `- codex: not run${reason}\n## Not`),
+test("Codex's posted review must cover the latest commit and its cost", () => {
+  const refused = (review) =>
+    only({ reviews: list(review ? [review] : []) }, /no Codex review of c903f/);
+  const text = (from, to) => ({
+    ...codex(),
+    body: codex().body.replace(from, to),
   });
-  only(skipped(""), /no Codex review/);
-  only(skipped(", <reason>"), /no Codex review/);
-  const signedOut = pr(skipped(", signed out"));
-  assert.deepEqual(problems(signedOut), []);
-  assert.match(report(5, signedOut, []).join("\n"), /not run: signed out/);
+  refused();
+  refused(codex("0b41a6e4a231".padEnd(40, "0")));
+  for (const cost of ["", "Cost:", "Cost: not checked", "Cost: over"])
+    refused(codex(head, cost));
+  refused(text("<!-- codex -->", ""));
+  refused(text(/^/, "Not yet: "));
+  refused({ ...codex(), viewerDidAuthor: false });
+  for (const state of ["PENDING", "DISMISSED"]) refused({ ...codex(), state });
+  only(
+    { reviews: list([{ ...codex(), reactionGroups: reactions(false) }]) },
+    /no thumbs up/,
+  );
+  const asComment = { reviews: list([]), comments: list([codex()]) };
+  assert.deepEqual(problems(pr(asComment)), []);
 });
 
 test("other people's pull requests are left to the owner", () => {

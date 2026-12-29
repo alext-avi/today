@@ -91,9 +91,9 @@ export function problems(pr) {
       `The "Review" section has no "- <reviewer>: <result>" line from ${silent.join(", ")}.`,
     );
 
-  if (!codexRead(pr) && !codexSkipped(pr))
+  if (!codexRead(pr))
     found.push(
-      `There is no Codex review of ${short(pr.headRefOid)} with a cost line, and no "- codex: not run, <reason>".`,
+      `There is no Codex review of ${short(pr.headRefOid)} that says the cost fits.`,
     );
 
   for (const thread of pr.reviewThreads.nodes)
@@ -139,21 +139,14 @@ const codexRead = (pr) =>
   [...pr.comments.nodes, ...pr.reviews.nodes].some(
     (item) =>
       item.viewerDidAuthor &&
+      !["PENDING", "DISMISSED"].includes(item.state) &&
       item.body.startsWith(`Codex reviewed ${pr.headRefOid} with `) &&
-      /^Cost: *\S/m.test(item.body) &&
+      /^Cost: fits\b/m.test(item.body) &&
       /<!-- codex -->\s*$/.test(item.body),
   );
-const codexSkipped = (pr) =>
-  section(pr.body, "Review").match(
-    /^\s*[-*]\s*[`*]*codex[`*]*: *not run,? +(\w.*)$/im,
-  )?.[1];
-
 export const report = (number, pr, found) => [
   `PR ${number} at ${short(pr.headRefOid)}: ${found.length ? "NOT READY" : "READY"}`,
   ...found.map((problem) => `- ${problem}`),
-  ...(codexRead(pr) || !codexSkipped(pr)
-    ? []
-    : [`Codex review not run: ${codexSkipped(pr)}`]),
   ...(found.length
     ? []
     : [
@@ -170,7 +163,7 @@ const query = `query($owner:String!,$repo:String!,$number:Int!){repository(owner
   commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){${page} nodes{__typename ... on CheckRun{name conclusion} ... on StatusContext{context state}}}}}}}
   reviewThreads(first:100){${page} nodes{isResolved path}}
   comments(first:100){${page} nodes{${note}}}
-  reviews(first:100){${page} nodes{${note}}}}}}`;
+  reviews(first:100){${page} nodes{state ${note}}}}}}`;
 
 if (import.meta.main ?? process.argv[1] === import.meta.filename) {
   const number = process.argv[2];

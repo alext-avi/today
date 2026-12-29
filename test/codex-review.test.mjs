@@ -14,7 +14,7 @@ test("Codex reviews read-only, without connected tools or saved rules", () => {
     ...["apps", "plugins", "remote_plugin", "hooks", "browser_use"].map(
       (feature) => `--disable ${feature} `,
     ),
-    ...["--disable computer_use", "--model gpt-6.3-astra"],
+    ...["--disable computer_use", "--model gpt-6.3-astra", 'effort="medium"'],
   ];
   for (const flag of flags) assert.ok(line.includes(flag), flag);
 });
@@ -31,13 +31,14 @@ test("Codex gets the request and test plan, not earlier conclusions", () => {
 });
 
 // Runs the script with stand-ins for gh, git and codex.
-async function run({ codex, author = "me", stop }) {
+async function run({ codex, author = "me", fork = false, stop }) {
   const bin = mkdtempSync(join(tmpdir(), "codex-test-"));
   const pr = {
     title: "T",
     body: "Too long for a pipe to hold. ".repeat(9000),
     headRefOid: "f00",
     author: { login: author },
+    isCrossRepository: fork,
   };
   writeFileSync(join(bin, "pr.json"), JSON.stringify(pr));
   const tools = {
@@ -78,6 +79,7 @@ test("only a finished run counts as a review", async () => {
     { codex: 'echo half > "$2"; kill -9 $$' },
     { codex: 'echo half > "$2"; exec sleep 20', stop: true },
     { codex: 'echo ok > "$2"', author: "stranger" },
+    { codex: 'echo ok > "$2"', fork: true },
   ]) {
     const { code, out } = await run(bad);
     assert.equal(code, 2, bad.codex);

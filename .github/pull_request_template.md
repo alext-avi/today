@@ -13,7 +13,7 @@ For #
 Reviewed commit:
 
 <!-- One line per review agent that read this change: "- review-iphone: 2 found, 2 fixed" or "- review-iphone: nothing".
-Codex posts its own review. If it couldn't: "- codex: not run, <reason>".
+Codex posts its own review.
 Then the findings, with severity and what was done. Include declined ones, with the reason.
 Say which commit CodeRabbit reviewed, or that it hasn't. -->
 
