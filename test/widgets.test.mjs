@@ -765,6 +765,24 @@ test("a check that saw the pushed totals doesn't hide a change and undo", async 
   await cron();
   assert.equal(t.sent.length, 3);
 });
+// Holds back the write that forgets a push, after its totals are read.
+function holdForget(env) {
+  const batch = env.DB.batch;
+  let calls = 0,
+    release,
+    reached;
+  const held = new Promise((done) => (reached = done));
+  const gate = new Promise((done) => (release = done));
+  env.DB.batch = async (queries) => {
+    if (++calls === 2) {
+      env.DB.batch = batch;
+      reached();
+      await gate;
+    }
+    return batch(queries);
+  };
+  return { held, release };
+}
 for (const during of [true, false])
   test(`a slow write about a change doesn't lose its undo (check still running: ${during})`, async () => {
     const { env, t, diary, changed, cron } = await setup();
@@ -772,21 +790,7 @@ for (const during of [true, false])
     await changed();
     const id = crypto.randomUUID();
     await diary().apply("log_meal", meal(id));
-    // Hold back the write that forgets the first push.
-    const batch = env.DB.batch;
-    let calls = 0,
-      release,
-      reached;
-    const held = new Promise((done) => (reached = done));
-    const gate = new Promise((done) => (release = done));
-    env.DB.batch = async (queries) => {
-      if (++calls === 2) {
-        env.DB.batch = batch;
-        reached();
-        await gate;
-      }
-      return batch(queries);
-    };
+    const { held, release } = holdForget(env);
     const slow = changed();
     await held;
     await diary().apply("remove_meal", { id, revision: 1 });
@@ -805,3 +809,27 @@ for (const during of [true, false])
     await cron();
     assert.deepEqual(t.sent, [phone, phone]);
   });
+test("a slow write about an old push doesn't erase a newer one of the same totals", async () => {
+  const { env, t, diary, changed, cron } = await setup();
+  await diary().apply("log_meal", meal(crypto.randomUUID()));
+  await changed();
+  const id = crypto.randomUUID();
+  await diary().apply("log_meal", meal(id));
+  const { held, release } = holdForget(env);
+  const slow = changed();
+  await held;
+  // Another call forgets the first push, and the undo is pushed.
+  await changed();
+  await diary().apply("remove_meal", { id, revision: 1 });
+  await changed();
+  t.now += 60000;
+  await cron();
+  assert.equal(t.sent.length, 2);
+  release();
+  await slow;
+  for (let i = 0; i < 3; i++) {
+    t.now += 60000;
+    await cron();
+  }
+  assert.equal(t.sent.length, 2);
+});

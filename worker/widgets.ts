@@ -121,27 +121,32 @@ export function watched(
 async function forgetPushed(db: D1Database, userId: string, now: number) {
   const { results } = await db
     .prepare(
-      "SELECT session_id,pushed,zone FROM widget_devices JOIN users ON users.id=user_id WHERE user_id=? AND pushed IS NOT NULL",
+      "SELECT session_id,pushed,pushed_at,zone FROM widget_devices JOIN users ON users.id=user_id WHERE user_id=? AND pushed IS NOT NULL",
     )
     .bind(userId)
-    .all<{ session_id: string; pushed: string; zone: string }>();
+    .all<{
+      session_id: string;
+      pushed: string;
+      pushed_at: number;
+      zone: string;
+    }>();
   if (!results.length) return;
   const next = digest(
     await diary(db, userId, results[0].zone, new Date(now)).totals(),
   );
-  // Compare the digest alone, as Apple may answer meanwhile. Check again too, in case
-  // this write is slow and an undo has already been checked.
+  // Match that push by time and digest, as Apple may answer meanwhile. Check again
+  // too, in case this write is slow and an undo has already been checked.
   const left = results
     .map((r) => ({ ...r, told: r.pushed.split(":").pop()! }))
     .filter((r) => r.told !== next);
   if (left.length)
     await db.batch(
-      left.map(({ session_id, told }) =>
+      left.map(({ session_id, told, pushed_at }) =>
         db
           .prepare(
-            "UPDATE widget_devices SET pushed=NULL,tries=0,attempt=NULL,due=coalesce(due,?3) WHERE session_id=?1 AND substr(pushed,-length(?2))=?2",
+            "UPDATE widget_devices SET pushed=NULL,tries=0,attempt=NULL,due=coalesce(due,?3) WHERE session_id=?1 AND substr(pushed,-length(?2))=?2 AND pushed_at=?4",
           )
-          .bind(session_id, told, now),
+          .bind(session_id, told, now, pushed_at),
       ),
     );
 }
