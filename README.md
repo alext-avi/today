@@ -133,7 +133,7 @@ In Settings → Color palette, choose Coast (default), Forest or Midnight. The p
 
 In Settings choose Minimum or Maximum for calories and enter whole kcal. Calories stay required and default to a maximum. Choose Add nutrient for optional targets. Existing protein goals become minimums. Pin the nutrients you want on widgets. Two Home Screen widgets show them alongside calories:
 
-- **Today** follows the order in which you added your goals. To move one to the end, remove it and add it again. The small size shows the first pinned nutrient and the medium shows the first two.
+- **Today** follows the order in which you added your goals. To move one to the end, remove it and add it again. The small size shows the first pinned nutrient and the medium up to two. Larger text can leave room for fewer.
 - **Today goals** lets you choose. Touch and hold it, choose Edit Widget and pick from your pinned nutrients: one in small, two in medium and up to five in large. Until you choose, it follows the same order as Today.
 
 A number such as +2 at the top of a widget counts the goals that don't fit. With larger text, fewer fit. Settings names the pinned nutrients that neither size of the Today widget has room for. Removing a target keeps the logged amounts.
