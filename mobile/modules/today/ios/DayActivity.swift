@@ -25,7 +25,7 @@ private func seconds(_ spans: [DateInterval]) -> Double { spans.reduce(0) { $0 +
 
 // `energy` is the day's active energy in short steps. Steps during workouts with distance
 // are moving. Minutes of a workout without energy, which can arrive later or never, count
-// what the workout says about itself.
+// what the workout says about itself, up to its own total.
 // nil means nothing could be read. iOS doesn't say whether that is a refusal.
 func dayActivity(energy: [(span: DateInterval, kcal: Double)], workouts: [DayWorkout], day: DateInterval)
   -> [String: Double]?
@@ -45,8 +45,14 @@ func dayActivity(energy: [(span: DateInterval, kcal: Double)], workouts: [DayWor
     guard let kcal = workout.kcal, workout.span.duration > 0 else { continue }
     let next = covered(counted + [workout.span], in: day)
     guard !next.isEmpty else { continue }
+    let rate = kcal / workout.span.duration
+    let part = covered([workout.span], in: day)
+    let measured = energy.reduce(0) {
+      $0 + $1.kcal * seconds(covered(part, in: $1.span)) / $1.span.duration
+    }
+    // Quiet minutes in a workout that Health did measure add nothing.
     sums[workout.distance ? "moving" : "other"]! +=
-      kcal * (seconds(next) - seconds(counted)) / workout.span.duration
+      min(rate * (seconds(next) - seconds(counted)), max(0, rate * seconds(part) - measured))
     counted = next
   }
   return counted.isEmpty ? nil : sums

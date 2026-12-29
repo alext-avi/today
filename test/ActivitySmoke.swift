@@ -44,6 +44,8 @@ import Foundation
     check(
       steps((7, 7.25, 50)), [run], 500, 0, "a run whose energy is still arriving keeps the rest")
     check(
+      steps((7, 7.25, 300), (7.5, 8, 300)), [run], 600, 0, "a gap in a measured run adds nothing")
+    check(
       steps((7, 8, 600)), [run, workout(7.5, 8, 250)], 600, 0,
       "a second recording adds nothing to measured energy")
     check([], [lift, run], 600, 200, "workouts alone")

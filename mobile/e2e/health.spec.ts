@@ -262,6 +262,31 @@ test("a phone sends nothing until its owner chooses that here", async ({
   expect((await today(page)).activity.calories).toBe(300);
 });
 
+test("setup offers the choice again when it was turned off elsewhere", async ({
+  page,
+  request,
+}) => {
+  await phone(page, { moving: 600, other: 200 });
+  await turnOn(page);
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
+  await request.post("/v1/set_activity", { headers, data: { level: "off" } });
+  await page.getByRole("radio", { name: /^Lower/ }).click();
+  await expect(button(page, "Count my activity")).toBeVisible();
+  await expect(page.getByText(/Couldn’t change this/)).toHaveCount(0);
+});
+
+test("an unreadable choice on the phone still opens the diary", async ({
+  page,
+}) => {
+  await phone(page, { moving: 600, other: 200 });
+  await page.addInitScript(() =>
+    localStorage.setItem("counting", "2026-01-02"),
+  );
+  await page.goto("/");
+  await expect(page.getByLabel("Settings", { exact: true })).toBeVisible();
+  await expect(page.getByText(/JSON|Unexpected/)).toHaveCount(0);
+});
+
 test("another phone's total stays when this one can't read Health", async ({
   page,
   request,
@@ -452,6 +477,22 @@ test("hourly updates run only while this phone counts activity", async ({
   // Turned off by a chat app. The phone notices the next time it's opened.
   await request.post("/v1/set_activity", { headers, data: { level: "off" } });
   await readAgain(page, { moving: 600, other: 200 });
+  await page.waitForFunction("hourly === null");
+});
+
+test("a reply for a newer choice made elsewhere doesn't start hourly updates", async ({
+  page,
+}) => {
+  await phone(page, { moving: 600, other: 200 });
+  // Off and on again from chat just before the server answers.
+  await page.route("**/v1/activity", async (route) => {
+    const reply = await route.fetch();
+    const body = await reply.json();
+    body.activity.id = crypto.randomUUID();
+    await route.fulfill({ response: reply, json: body });
+  });
+  await turnOn(page);
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
   await page.waitForFunction("hourly === null");
 });
 
