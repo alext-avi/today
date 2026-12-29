@@ -19,7 +19,8 @@ const list = (nodes, hasNextPage = false) => ({
   nodes,
   pageInfo: { hasNextPage },
 });
-const codex = (sha = head, cost = "Cost: fits.") => ({
+const codex = (sha = head, cost = "Cost: fits.", createdAt = "2026-01-01") => ({
+  createdAt,
   id: "PRR_1",
   author: human,
   viewerDidAuthor: true,
@@ -144,7 +145,7 @@ test("the files changed decide which reviewers must have reported", () => {
     ["mobile/ui/SignIn.tsx", /from review-access, review-iphone/],
     ["mobile/health.ts", /from review-diary, review-iphone/],
     ["mobile/diary.ts", /from review-access, review-diary, review-iphone/],
-    ["worker/index.ts", /from review-access\./],
+    ["worker/index.ts", /from review-access, review-diary/],
     ["worker/mcp.mjs", /from review-access, review-diary/],
     ["worker/migrations/0099.sql", /from review-access, review-diary/],
   ])
@@ -232,7 +233,11 @@ test("Codex's posted review must cover the latest commit and its cost", () => {
   });
   refused();
   refused(codex("0b41a6e4a231".padEnd(40, "0")));
-  for (const cost of ["", "Cost:", "Cost: not checked", "Cost: over"])
+  for (const cost of [
+    ...["", "Cost:", "Cost: not checked", "Cost: too much"],
+    ...["Cost: fits only without polling", "Cost: fits? No.", "The Cost: fits"],
+    "Cost: fits\n\nCost: unclear",
+  ])
     refused(codex(head, cost));
   refused(text("<!-- codex -->", ""));
   refused(text(/^/, "Not yet: "));
@@ -242,6 +247,9 @@ test("Codex's posted review must cover the latest commit and its cost", () => {
     { reviews: list([{ ...codex(), reactionGroups: reactions(false) }]) },
     /no thumbs up/,
   );
+  // The newest report on a commit counts, wherever it was posted.
+  const later = codex(head, "Cost: too much", "2026-01-02");
+  only({ comments: list([later]) }, /no Codex review/);
   const asComment = { reviews: list([]), comments: list([codex()]) };
   assert.deepEqual(problems(pr(asComment)), []);
 });

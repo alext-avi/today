@@ -12,7 +12,7 @@ const reviewers = {
     /^([^/]+\.(jsonc?|ya?ml)|AGENTS\.md|CLAUDE\.md|\.gitignore)$/,
   ],
   "review-diary": [
-    /^worker\/(diary|slots|voice|nutrients|mcp|auth)\.|^worker\/migrations\//,
+    /^worker\/(index|diary|slots|voice|nutrients|mcp|auth)\.|^worker\/migrations\//,
     /^mobile\/(diary\.ts|health\.ts|modules\/today\/ios\/TodayModule)/,
   ],
   "review-iphone": [/^mobile\//],
@@ -134,15 +134,19 @@ export function problems(pr) {
   return found;
 }
 
-// Codex posts a summary for each commit it reads, in the form AGENTS.md gives.
+// The report of codex-review.mjs. Its last line is the verdict, and if Codex read this
+// commit more than once, the newest report counts.
 const codexRead = (pr) =>
-  [...pr.comments.nodes, ...pr.reviews.nodes].some(
-    (item) =>
-      item.viewerDidAuthor &&
-      !["PENDING", "DISMISSED"].includes(item.state) &&
-      item.body.startsWith(`Codex reviewed ${pr.headRefOid} with `) &&
-      /^Cost: fits\b/m.test(item.body) &&
-      /<!-- codex -->\s*$/.test(item.body),
+  /^Cost: fits\.?\s*<!-- codex -->\s*$/m.test(
+    [...pr.comments.nodes, ...pr.reviews.nodes]
+      .filter(
+        (item) =>
+          item.viewerDidAuthor &&
+          !["PENDING", "DISMISSED"].includes(item.state) &&
+          item.body.startsWith(`Codex reviewed ${pr.headRefOid} with `),
+      )
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .at(-1)?.body,
   );
 export const report = (number, pr, found) => [
   `PR ${number} at ${short(pr.headRefOid)}: ${found.length ? "NOT READY" : "READY"}`,
@@ -156,7 +160,7 @@ export const report = (number, pr, found) => [
 
 const page = "pageInfo{hasNextPage}";
 const note =
-  "id viewerDidAuthor author{__typename login} body reactionGroups{content viewerHasReacted}";
+  "id createdAt viewerDidAuthor author{__typename login} body reactionGroups{content viewerHasReacted}";
 const query = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){
   headRefOid baseRefName state viewerDidAuthor isCrossRepository isDraft mergeable body
   files(first:100){${page} nodes{path}}
