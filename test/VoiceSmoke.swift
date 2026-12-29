@@ -46,7 +46,7 @@ struct VoiceSmoke {
       try connection.validate(locked(), sent: true)
       fatalError("Accepted an unreadable connection")
     } catch MealVoiceError.uncertain {}
-    for (protein, words) in [(18.462, "18 grams"), (0.3, "less than 1 grams")] {
+    for (protein, words) in [(18.462, "about 18 grams"), (0.3, "less than 1 grams")] {
       let food = VoiceFood(
         description: "Soup", serving: "1 bowl", calories: 200, estimated: false,
         nutrients: ["protein": protein])
