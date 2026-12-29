@@ -58,7 +58,7 @@ extension NutrientKey: AppEnum {
 func quantity(_ value: Double) -> String {
   value.formatted(.number.precision(.fractionLength(0...3)))
 }
-struct DailyTarget: Codable, Equatable {
+struct DailyTarget: Codable {
   let key: String
   let direction: String
   let amount, total: Double
@@ -89,7 +89,7 @@ struct DailyTarget: Codable, Equatable {
     return state(fraction) + missing + remaining
   }
 }
-struct Goals: Codable, Equatable {
+struct Goals: Codable {
   let calories: Int
   let protein: Double
   var calorieDirection: String? = nil

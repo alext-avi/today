@@ -431,16 +431,18 @@ function Dashboard() {
           // Noted first. The server may store it even if its answer gets lost.
           await count(last!.id, d.day, last!.at);
           hourly(d.day, null);
+          const sent = { day: d.day, zone: d.zone };
           d = await api(k, "activity", {
             id: last!.id,
-            day: d.day,
-            zone: d.zone,
+            ...sent,
             reading: send,
           });
           setData(d);
           counting.current!.at = Date.now();
-          // After a withdrawal, nothing of this phone's is left to take back.
-          hourly(send ? d.day : "", send);
+          // After a withdrawal, nothing of this phone's is left to take back. An answer
+          // for another day or time zone doesn't confirm these totals.
+          const kept = d.day === sent.day && d.zone === sent.zone;
+          hourly(send ? sent.day : "", kept ? send : null);
           await store();
         } catch (e) {
           if (e instanceof SignedOut) throw e;

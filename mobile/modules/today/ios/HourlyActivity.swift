@@ -90,8 +90,8 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
     for type in types { store.disableBackgroundDelivery(for: type) { _, _ in } }
   }
 
-  // Energy and a workout often arrive together. Whatever comes in after a reading started
-  // gets one more, or it would wait for the next wake.
+  // Energy and a workout often arrive together. What comes in after a reading started gets
+  // one more, or it would wait for the next wake. No more than one, because iOS is waiting.
   @MainActor private static func send() async {
     if let sending {
       again = true
@@ -100,25 +100,26 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
     // While Today is open, it reads Health itself.
     guard UIApplication.shared.applicationState == .background else { return }
     let task = Task { @MainActor in
-      repeat {
-        again = false
+      again = false
+      if await sendOnce(), again, UIApplication.shared.applicationState == .background {
         await sendOnce()
-      } while again
+      }
       sending = nil
     }
     sending = task
     await task.value
   }
-  private static func sendOnce() async {
+  // Whether another try could go better than this one: not without a connection.
+  @discardableResult private static func sendOnce() async -> Bool {
     // The credential, like Health, can't be read while the phone is locked.
     guard let plan, let (base, owner) = credential(), let url = URL(string: base + "/v1/activity"),
       url.scheme == "https"
-    else { return }
+    else { return false }
     let day = plan.today()
     // A read that fails, for example while locked, says nothing about the day.
     let reading: [String: Double]?
-    do { reading = try await readActivity(store, zone: plan.zone) } catch { return }
-    guard plan.today() == day, let totals = plan.toSend(reading, on: day) else { return }
+    do { reading = try await readActivity(store, zone: plan.zone) } catch { return false }
+    guard plan.today() == day, let totals = plan.toSend(reading, on: day) else { return true }
     // Noted first. The server may keep the totals even if its answer gets lost.
     let noted = VoiceSync.withSnapshot {
       guard var next = self.plan, next.id == plan.id, next.zone == plan.zone else { return false }
@@ -126,7 +127,7 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
       self.plan = next
       return true
     }
-    guard noted else { return }
+    guard noted else { return false }
     var request = URLRequest(url: url, timeoutInterval: 10)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -135,7 +136,7 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
     request.httpBody = try? JSONSerialization.data(withJSONObject: [
       "id": plan.id, "day": day, "zone": plan.zone, "reading": totals.map { $0 as Any } ?? NSNull(),
     ])
-    guard let (body, response) = try? await URLSession.shared.data(for: request) else { return }
+    guard let (body, response) = try? await URLSession.shared.data(for: request) else { return false }
     let status = (response as? HTTPURLResponse)?.statusCode
     let summary = status == 200 ? try? JSONDecoder().decode(Summary.self, from: body) : nil
     VoiceSync.withSnapshot {
@@ -146,22 +147,19 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
       if status == 409 || status == 401 { return forget() }
       // On another day or in another time zone, the server didn't keep the totals.
       guard let summary, summary.day == day, summary.zone == plan.zone else { return }
+      // Today was opened and has sent newer ones.
+      guard next.day == day, next.sent == nil else { return }
       // After a withdrawal, nothing of this phone's is left there.
       (next.day, next.sent, next.at) = (totals == nil ? nil : day, totals, Date())
       self.plan = next
-      let cached = SummaryStore().cached()
       guard summary.valid(Date()), let json = try? JSONEncoder().encode(summary),
-        cached.map({ $0.asOf <= summary.asOf }) ?? true
+        SummaryStore().cached().map({ $0.asOf <= summary.asOf }) ?? true
       else { return }
       UserDefaults(suiteName: group)?.set(String(decoding: json, as: UTF8.self), forKey: "today")
-      // iOS allows each widget only so many reloads a day.
-      if cached?.day != summary.day || cached?.goals != summary.goals
-        || cached?.metrics != summary.metrics
-      {
-        WidgetCenter.shared.reloadAllTimelines()
-      }
+      WidgetCenter.shared.reloadAllTimelines()
     }
     WatchLink.shared.publish()
+    return status == 200
   }
   // The key that Siri uses to change goals on this phone.
   private static func credential() -> (String, String)? {

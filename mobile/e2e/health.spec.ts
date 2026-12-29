@@ -509,6 +509,22 @@ test("a reply for a newer choice made elsewhere doesn't start hourly updates", a
   expect(before).toMatchObject({ day: (await today(page)).day, sent: null });
 });
 
+test("an answer from after midnight isn't noted as the new day's total", async ({
+  page,
+}) => {
+  await phone(page, { moving: 600, other: 200 });
+  await page.route("**/v1/activity", async (route) => {
+    const reply = await route.fetch();
+    const body = await reply.json();
+    body.day = "2099-01-01";
+    await route.fulfill({ response: reply, json: body });
+  });
+  const { day } = await today(page);
+  await turnOn(page);
+  await page.waitForFunction("saved.includes('2099-01-01')");
+  expect(await page.evaluate("hourly")).toMatchObject({ day, sent: null });
+});
+
 test("signing out ends hourly updates", async ({ page }) => {
   await phone(page, { moving: 600, other: 200 });
   await turnOn(page);
