@@ -38,12 +38,14 @@ const pr = (changes = {}) => ({
   files: list([{ path: "README.md" }]),
   body: `## Test plan\nUnit\n## Review\nReviewed commit: ${head.slice(0, 9)}\n- review-behavior: nothing\n- review-slop: nothing\n## Not tested\nNothing`,
   checks: list([
+    check("build-date"),
     check("worker"),
     check("browser"),
     check("ios"),
     check("deploy", "SKIPPED"),
     check("CodeRabbit", "NEUTRAL"),
   ]),
+  latestOpinionatedReviews: list([]),
   reviewThreads: list([{ isResolved: true, path: "a.ts" }]),
   comments: list([]),
   reviews: list([codex()]),
@@ -79,6 +81,7 @@ test("each unfinished step holds it back", () => {
     "files",
     "checks",
     "reviewThreads",
+    "latestOpinionatedReviews",
     "comments",
     "reviews",
   ])
@@ -87,12 +90,13 @@ test("each unfinished step holds it back", () => {
 
 test("checks must pass on this commit, not just be absent or skipped", () => {
   only(
-    { checks: list([check("worker"), check("browser")]) },
+    { checks: list([check("build-date"), check("worker"), check("browser")]) },
     /ios has not run/,
   );
   only(
     {
       checks: list([
+        check("build-date"),
         check("worker"),
         check("browser"),
         check("ios", "SKIPPED"),
@@ -101,7 +105,14 @@ test("checks must pass on this commit, not just be absent or skipped", () => {
     /ios/,
   );
   only(
-    { checks: list([check("worker"), check("browser"), check("ios", null)]) },
+    {
+      checks: list([
+        check("build-date"),
+        check("worker"),
+        check("browser"),
+        check("ios", null),
+      ]),
+    },
     /ios/,
   );
   only(
@@ -116,7 +127,14 @@ test("one failed run counts even beside a passing run of the same name", () => {
     [check("worker"), check("worker", "FAILURE")],
   ])
     only(
-      { checks: list([...twice, check("browser"), check("ios")]) },
+      {
+        checks: list([
+          check("build-date"),
+          ...twice,
+          check("browser"),
+          check("ios"),
+        ]),
+      },
       /worker is failure/,
     );
 });
@@ -278,4 +296,29 @@ test("only a ready pull request gets a merge command, pinned to its commit", () 
     `Merge: gh pr merge 5 --squash --match-head-commit ${head}`,
   );
   assert.doesNotMatch(report(5, pr(), ["ios is pending."]).join(), /merge/);
+});
+
+test("an outstanding change request blocks even after acknowledgment", () => {
+  const review = {
+    state: "CHANGES_REQUESTED",
+    body: "",
+    reactionGroups: reactions(true),
+  };
+  const reviews = list([...pr().reviews.nodes, review]);
+  only(
+    { reviews, latestOpinionatedReviews: list([review]) },
+    /still requests changes/,
+  );
+  assert.deepEqual(
+    problems(
+      pr({ reviews, latestOpinionatedReviews: list([{ state: "APPROVED" }]) }),
+    ),
+    [],
+  );
+});
+test("build date is also required", () => {
+  only(
+    { checks: list(pr().checks.nodes.filter((c) => c.name !== "build-date")) },
+    /build-date/,
+  );
 });
