@@ -6,7 +6,7 @@ const itemRule =
   " Each distinct food or drink is its own item with its own portion, calories, nutrients and estimated flag. Cereal, a banana and milk are three items. Only a genuine composite dish, such as a burrito or lasagna, is one item.";
 const descriptions = {
   set_target:
-    "On explicit request, set one daily minimum or maximum, including calories. Use kcal for calories, canonical units in get_today.catalog for nutrients, or specify a mass unit. pinned selects widget visibility. Leave other goals unchanged.",
+    "On explicit request, set one daily minimum or maximum, including calories. Use kcal for calories, canonical units in get_today.catalog for nutrients, or specify a mass unit (ug for micrograms). Leave other goals unchanged. pinned makes a nutrient available to iPhone widgets. Beside calories, the small widget shows the first pinned nutrient and the medium one the first two. If more are pinned, say which stay hidden, and that a Today goals widget on the iPhone can be edited to pick others.",
   remove_target:
     "On explicit request, remove an optional nutrient goal. Calories are required. Keep all recorded meals.",
   save_slot:

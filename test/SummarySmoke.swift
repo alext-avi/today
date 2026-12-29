@@ -21,6 +21,35 @@ struct SummarySmoke {
     precondition(!old.needsGoals(now))
     let ready = try summary(#"{"calories":2000,"protein":0}"#)
     precondition(!ready.needsGoals(now))
+    func targets(_ list: [(String, Bool)]) throws -> Summary {
+      let rows = list.map {
+        #"{"key":"\#($0.0)","direction":"min","amount":10,"total":2,"unknown":1,"pinned":\#($0.1)}"#
+      }.joined(separator: ",")
+      let json =
+        #"{"day":"2026-12-28","zone":"UTC","asOf":"","calories":5,"protein":2,"#
+        + #""goals":{"calories":2000,"protein":0},"targets":[\#(rows)]}"#
+      return try JSONDecoder().decode(Summary.self, from: Data(json.utf8))
+    }
+    func check(_ s: Summary, _ chosen: [String], _ limit: Int, _ rows: [String], _ hidden: Int) {
+      let got = s.shown(chosen, limit: limit)
+      precondition(got.rows.map(\.key) == rows && got.hidden == hidden, "\(got)")
+    }
+    let three = try targets([
+      ("protein", true), ("iron", false), ("fiber", true), ("vitaminD", true),
+    ])
+    check(three, [], 1, ["calories", "protein"], 2)
+    check(three, [], 2, ["calories", "protein", "fiber"], 1)
+    check(three, [], 5, ["calories", "protein", "fiber", "vitaminD"], 0)
+    check(three, ["vitaminD"], 1, ["calories", "vitaminD"], 0)
+    check(three, ["vitaminD", "protein"], 2, ["calories", "vitaminD", "protein"], 0)
+    // A widget made smaller can keep a longer choice.
+    check(three, ["vitaminD", "iron", "fiber"], 1, ["calories", "vitaminD"], 1)
+    check(three, [], 0, ["calories"], 3)
+    // Repeats, unpinned and removed goals are skipped, and never leave it empty.
+    check(three, ["fiber", "fiber", "iron", "sodium"], 2, ["calories", "fiber"], 0)
+    check(three, ["iron", "sodium"], 1, ["calories", "protein"], 2)
+    precondition(three.shown(["vitaminD"], limit: 1).rows[1].intake == "2+ / 10 µg")
+    print("Widgets show the chosen goals and count the hidden ones")
     print("New accounts are asked to set goals, not refresh")
   }
 }

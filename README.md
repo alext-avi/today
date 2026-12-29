@@ -1,6 +1,6 @@
 # Today
 
-An iPhone calorie and nutrient diary for people who prefer logging in conversation. One screen shows today's meals, calories and optional nutrient goals. Apple Health active energy stays separate. Two Home Screen widget sizes show what's left.
+An iPhone calorie and nutrient diary for people who prefer logging in conversation. One screen shows today's meals, calories and optional nutrient goals. Apple Health active energy stays separate. Home Screen widgets show what's left.
 
 The app and remote MCP server share one Cloudflare D1 database. One deployment serves many people, and each person sees only their own diary. Accounts are created on iPhone with Sign in with Apple and an invite code. A conversation can log food, correct a portion, save a favorite or check a hypothetical meal. Estimates are approximate. Choose your own targets. No target is inferred from your health data.
 
@@ -76,7 +76,7 @@ For Claude Code use `claude mcp add --transport http today https://YOUR-HOST/mcp
 
 A connection lasts 30 days from sign-in, however often it is used. Then connect the client again.
 
-After a server update, a client can keep using the tool list it saved earlier. If it lacks `log_items`, `save_items` or a `slotId` field, refresh it:
+After a server update, a client can keep using the tool list it saved earlier. If it lacks `set_target`, `log_items`, `save_items` or a `slotId` field, refresh it:
 
 - **ChatGPT:** open the Today connection under Plugins, choose Refresh and check that the tools changed. Then start a new conversation. Signing in again does not refresh the list. If your workspace manages the plugin, an admin may need to refresh it. OpenAI describes this under [Refresh metadata](https://developers.openai.com/apps-sdk/deploy/testing/).
 - **Claude Code:** reconnect through /mcp or start a new session.
@@ -123,11 +123,16 @@ In Settings → Color palette, choose Coast (default), Forest or Midnight. The p
 
 ## Daily targets
 
-In Settings choose Minimum or Maximum for calories and enter whole kcal. Calories stay required and default to a maximum. Choose Add nutrient for optional targets. Existing protein goals become minimums. Pin nutrients in the order you want to see them. The small widget shows the first pinned nutrient and the medium shows the first two alongside calories. Removing a target keeps the logged amounts.
+In Settings choose Minimum or Maximum for calories and enter whole kcal. Calories stay required and default to a maximum. Choose Add nutrient for optional targets. Existing protein goals become minimums. Pin the nutrients you want on widgets. Two Home Screen widgets show them alongside calories:
+
+- **Today** follows the order in which you added your goals. To move one to the end, remove it and add it again. The small size shows the first pinned nutrient and the medium shows the first two.
+- **Today goals** lets you choose. Touch and hold it, choose Edit Widget and pick from your pinned nutrients: one in small, two in medium and up to five in large. Until you choose, it follows the same order as Today.
+
+A number such as +2 at the top of a widget counts the goals that don't fit. With larger text, fewer fit. Settings names the pinned nutrients that neither size of the Today widget has room for. Removing a target keeps the logged amounts.
 
 Use grams for protein, carbohydrate, fat, saturated fat, fiber, sugar and added sugar. Sodium, potassium, calcium and iron use mg. Vitamin D uses µg. Leave a field blank for unknown and use zero for a known zero. A + after a total means at least that much was logged. Known intake can meet a minimum even with missing entries. Missing amounts make headroom uncertain. Maximums show nearing above the pace marker or at 80% of the limit, and over beyond the limit.
 
-For MCP, refresh the tool list after updating the server. Try “Set my calorie maximum to 2,000 kcal, my fiber minimum to 25 g and my saturated fat maximum to 15 g.” These are example inputs. Each `set_target` call edits one goal, for example `{"key":"calories","direction":"max","amount":2000}`. Optional `unit` converts mass to catalog units. Use `remove_target` with a nutrient key to stop tracking it. `set_goals` preserves targets when omitted and replaces the complete list when supplied. Meals and saved foods accept `nutrients` such as `{"fiber":5,"saturatedFat":1.2}`. Use the map and `get_today.targets` for unknown counts, remaining amounts and pace. Numeric protein fields remain for older clients. Update all clients before dropping protein.
+For MCP, refresh the tool list after updating the server, as described under [Connect a client](#connect-a-client). If a client offers only calorie and protein goals, its list is old. Try “Set a daily vitamin D minimum of 20 micrograms.” A client can pin or unpin a nutrient, but only the iPhone can choose which ones a Today goals widget shows. Try “Set my calorie maximum to 2,000 kcal, my fiber minimum to 25 g and my saturated fat maximum to 15 g.” These are example inputs. Each `set_target` call edits one goal, for example `{"key":"calories","direction":"max","amount":2000}`. Optional `unit` converts mass to catalog units. Use `remove_target` with a nutrient key to stop tracking it. `set_goals` preserves targets when omitted and replaces the complete list when supplied. Meals and saved foods accept `nutrients` such as `{"fiber":5,"saturatedFat":1.2}`. Use the map and `get_today.targets` for unknown counts, remaining amounts and pace. Numeric protein fields remain for older clients. Update all clients before dropping protein.
 
 ## Pace, Apple Watch and Siri
 
@@ -174,7 +179,7 @@ Changing time zone under Account and connections moves the current day's meals t
 
 Revoke a lost phone, app or key from another signed-in iPhone. Do not publish deployment config, credentials, health records or screenshots of personal data.
 
-Apple Health export is optional and includes historical meals. Only known amounts with a matching HealthKit type are written. Added sugar stays in Today. Clearing a nutrient removes its previously exported sample. Health may request additional write permissions when a new type first appears. One phone should perform export. Sync identifiers include the account, so two people using one iPhone keep separate Health records. Stable identifiers and revisions handle repeated deliveries and corrections. Changes sync on app refresh. Failed changes stay pending while other meals continue exporting. Retries read the latest version, including deletions. Test on a physical phone with read access denied, then enabled, and verify an added, corrected and removed meal in Health. Check both widget sizes, offline behavior, midnight rollover and reconnecting.
+Apple Health export is optional and includes historical meals. Only known amounts with a matching HealthKit type are written. Added sugar stays in Today. Clearing a nutrient removes its previously exported sample. Health may request additional write permissions when a new type first appears. One phone should perform export. Sync identifiers include the account, so two people using one iPhone keep separate Health records. Stable identifiers and revisions handle repeated deliveries and corrections. Changes sync on app refresh. Failed changes stay pending while other meals continue exporting. Retries read the latest version, including deletions. Test on a physical phone with read access denied, then enabled, and verify an added, corrected and removed meal in Health. Check both widgets in every size, offline behavior, midnight rollover and reconnecting.
 
 MIT licensed. Dependencies retain their respective licenses.
 
@@ -182,7 +187,7 @@ MIT licensed. Dependencies retain their respective licenses.
 
 After installing the dependencies below, run `npm run simulator` in mobile. This builds the app and widget, opens an iPhone 17 Pro called **Today Preview**, and starts a loopback-only server on port 4189. Choose Open demo diary to start. This simulator keeps its Health store, widget layout and local SQLite diary between sessions. Only enter test data. Stop the server with Ctrl+C and rerun the same command to resume.
 
-The first launch seeds three example meals. Enable Apple Health in Settings to try exporting them and displaying active energy. A new simulator has no activity samples, so the app may show Unavailable until you add an Active Energy value in the simulator's Health app. Long-press the Home Screen and choose Edit → Add Widget → Today to try both sizes. The preview does not use the hosted diary or ChatGPT connection.
+The first launch seeds three example meals. Enable Apple Health in Settings to try exporting them and displaying active energy. A new simulator has no activity samples, so the app may show Unavailable until you add an Active Energy value in the simulator's Health app. Long-press the Home Screen and choose Edit → Add Widget → Today to try the Today and Today goals widgets. The preview does not use the hosted diary or ChatGPT connection.
 
 ## Build numbers and captures
 
@@ -197,12 +202,12 @@ Use the mobile npm scripts for numbered builds. Settings shows the label, e.g. `
 
 Run `npm ci` in the repo root and `npm ci` inside mobile. Run the following commands from mobile.
 
-| Command | Result |
-| --- | --- |
-| `npm run preview` | Starts a React Native Web demo at http://127.0.0.1:4187 with sample meals and an in-memory database. |
-| `npx playwright install chromium` | Installs the test browser once. |
-| `npm run test:ui` | Tests goals, validation, logging, editing, deletion, favorites, lost responses, offline cache and small screens. Archives screenshots, a Playwright report and failure traces. |
-| `npm run test:ios` | Builds the iOS app and widget against the local demo, runs Maestro on a new iPhone 16 simulator and deletes only that simulator on exit. |
+| Command                           | Result                                                                                                                                                                         |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm run preview`                 | Starts a React Native Web demo at http://127.0.0.1:4187 with sample meals and an in-memory database.                                                                           |
+| `npx playwright install chromium` | Installs the test browser once.                                                                                                                                                |
+| `npm run test:ui`                 | Tests goals, validation, logging, editing, deletion, favorites, lost responses, offline cache and small screens. Archives screenshots, a Playwright report and failure traces. |
+| `npm run test:ios`                | Builds the iOS app and widget against the local demo, runs Maestro on a new iPhone 16 simulator and deletes only that simulator on exit.                                       |
 
 Stop the preview before running either UI suite because they share the same port. When a Maestro step fails, check the screenshot and UI hierarchy saved under `mobile/artifacts/<date>/<build>/native` before rerunning. The preview always uses fake data. Web tests use the same React Native components, with substitutes for Keychain, native icons and deletion confirmation. Use the iOS build for HealthKit, widget and permission testing.
 

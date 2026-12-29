@@ -28,7 +28,11 @@ export const targetSchema = z
   .strict();
 export const setTarget = targetSchema.extend({
   key: z.enum(["calories", ...keys]),
-  unit: z.enum(["kcal", "g", "mg", "µg", "ug"]).optional(),
+  // Some clients turn the micro sign into the Greek letter that looks the same.
+  unit: z.preprocess(
+    (v) => (v === "\u03bcg" ? "ug" : v),
+    z.enum(["kcal", "g", "mg", "µg", "ug"]).optional(),
+  ),
 });
 export const removeTarget = z.strictObject({ key: nutrient });
 export const mode = direction;
