@@ -1,0 +1,139 @@
+// Decides whether a pull request can go to Codex, and records the answer as the
+// "Ready for Codex" status on its latest commit. A new commit starts without it.
+//   node scripts/pr-ready.mjs <number>
+import { execFileSync } from "node:child_process";
+
+const label = "Ready for Codex";
+const required = ["worker", "browser", "ios"];
+const short = (sha) => sha.slice(0, 9);
+const liked = (item) =>
+  item.reactionGroups?.some(
+    (g) => g.content === "THUMBS_UP" && g.reactors.totalCount > 0,
+  );
+const isBot = (item) => item.author?.__typename === "Bot";
+const name = (item) => item.author?.login ?? "a deleted account";
+
+export function problems(pr) {
+  const found = [];
+  if (pr.isDraft) found.push("It is still a draft.");
+  if (pr.mergeable === "CONFLICTING") found.push("It has conflicts with main.");
+  if (pr.mergeable === "UNKNOWN")
+    found.push("GitHub is still checking for conflicts: run this again.");
+
+  const checks = new Map(
+    pr.checks.nodes.map((c) => [
+      c.name ?? c.context,
+      c.conclusion ?? c.state ?? "PENDING",
+    ]),
+  );
+  for (const check of required)
+    if (!checks.has(check))
+      found.push(`${check} has not run on the latest commit.`);
+  for (const [check, result] of checks) {
+    if (check === label || check === "CodeRabbit" || result === "SUCCESS")
+      continue;
+    if (!required.includes(check) && ["SKIPPED", "NEUTRAL"].includes(result))
+      continue;
+    found.push(`${check} is ${result.toLowerCase()}.`);
+  }
+
+  const reviewed = pr.body.match(/Reviewed commit:\s*`?([0-9a-f]{7,40})/)?.[1];
+  if (!reviewed)
+    found.push('The description has no "Reviewed commit: <sha>" line.');
+  else if (!pr.headRefOid.startsWith(reviewed))
+    found.push(
+      `The adversarial review covers ${short(reviewed)}, but the latest commit is ${short(pr.headRefOid)}.`,
+    );
+  for (const heading of ["## Test plan", "## Not tested"])
+    if (!pr.body.includes(heading))
+      found.push(`The description has no "${heading}" section.`);
+
+  for (const thread of pr.reviewThreads.nodes)
+    if (!thread.isResolved)
+      found.push(`A review thread on ${thread.path} is open.`);
+  for (const [kind, items] of [
+    ["comment", pr.comments.nodes],
+    ["review", pr.reviews.nodes],
+  ])
+    for (const item of items) {
+      const ours = /^@coderabbitai\b|<!-- agent -->/.test(item.body);
+      if (item.body && !ours && !isBot(item) && !liked(item))
+        found.push(
+          `A ${kind} from ${name(item)} has no thumbs up yet: ${item.body.slice(0, 60)}`,
+        );
+    }
+  const verdicts = new Map();
+  for (const review of pr.reviews.nodes)
+    if (["CHANGES_REQUESTED", "APPROVED", "DISMISSED"].includes(review.state))
+      verdicts.set(name(review), review.state);
+  for (const [who, state] of verdicts)
+    if (state === "CHANGES_REQUESTED") found.push(`${who} asked for changes.`);
+
+  for (const list of [pr.checks, pr.reviewThreads, pr.comments, pr.reviews])
+    if (list.pageInfo?.hasNextPage)
+      found.push("It has more than 100 items: check it by hand.");
+  return found;
+}
+
+export function rabbit(pr) {
+  const last = pr.reviews.nodes
+    .filter((r) => name(r).startsWith("coderabbitai"))
+    .at(-1);
+  if (!last) return "CodeRabbit has not reviewed it";
+  return last.commit?.oid === pr.headRefOid
+    ? "CodeRabbit reviewed this commit"
+    : `CodeRabbit reviewed ${short(last.commit?.oid ?? "unknown")}, not this commit`;
+}
+
+const page = "pageInfo{hasNextPage}";
+const note =
+  "author{__typename login} body reactionGroups{content reactors{totalCount}}";
+const query = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){
+  headRefOid isDraft mergeable body
+  commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){${page} nodes{__typename ... on CheckRun{name conclusion} ... on StatusContext{context state}}}}}}}
+  reviewThreads(first:100){${page} nodes{isResolved path}}
+  comments(first:100){${page} nodes{${note}}}
+  reviews(first:100){${page} nodes{${note} state commit{oid}}}}}}`;
+
+if (import.meta.main ?? process.argv[1] === import.meta.filename) {
+  const number = process.argv[2];
+  if (!/^\d+$/.test(number ?? "")) {
+    console.error("Usage: node scripts/pr-ready.mjs <pull request number>");
+    process.exit(2);
+  }
+  const gh = (...args) =>
+    JSON.parse(execFileSync("gh", args, { encoding: "utf8" }));
+  const fields = [
+    "-F",
+    "owner={owner}",
+    "-F",
+    "repo={repo}",
+    "-F",
+    `number=${number}`,
+  ];
+  const pr = gh("api", "graphql", "-f", `query=${query}`, ...fields).data
+    .repository.pullRequest;
+  pr.checks = pr.commits.nodes[0].commit.statusCheckRollup?.contexts ?? {
+    nodes: [],
+  };
+  const found = problems(pr);
+  const state = found.length ? "pending" : "success";
+  const description = `${found.length ? `${found.length} left to do` : "Checked"}. ${rabbit(pr)}.`;
+  gh(
+    ...["api", `repos/{owner}/{repo}/statuses/${pr.headRefOid}`],
+    ...[
+      "-f",
+      `state=${state}`,
+      "-f",
+      `context=${label}`,
+      "-f",
+      `description=${description}`,
+    ],
+  );
+  console.log(
+    `PR ${number} at ${short(pr.headRefOid)}: ${found.length ? "NOT READY" : "READY"}`,
+  );
+  for (const problem of found) console.log(`- ${problem}`);
+  console.log(`${rabbit(pr)}.`);
+  process.exit(found.length ? 1 : 0);
+}
