@@ -392,6 +392,11 @@ test("changing time zone keeps the current day's meals in view", async () => {
     id: "late-meal-28",
     eaten: "2026-12-28T00:30:00Z",
   });
+  const bob = await join(env, "bob", { zone: "Europe/London" });
+  const other = diary(env.DB, bob.who.userId, "Europe/London", landed);
+  await other.apply("set_goals", { calories: 1800 });
+  await other.apply("set_activity", { level: "standard", calories: 1800 });
+  await other.saveActivity({ day: "2026-12-28", calories: 500 });
   await london.apply("set_goals", { calories: 1800 });
   await london.apply("set_activity", { level: "standard", calories: 1800 });
   await london.saveActivity({ day: "2026-12-28", calories: 360 });
@@ -404,6 +409,7 @@ test("changing time zone keeps the current day's meals in view", async () => {
     const d = diary(env.DB, ann.who.userId, me.zone, at(time));
     assert.equal((await d.today()).activity.calories, null);
   }
+  assert.equal((await other.today()).activity.calories, 500);
   assert.equal(me.zone, "America/New_York");
   const home = diary(env.DB, ann.who.userId, me.zone, landed);
   const today = await home.today();

@@ -231,3 +231,70 @@ test("a saved diary whose total doesn't add up isn't shown", async ({
   await expect(page.getByText("Food diary")).toBeVisible();
   await expect(page.getByText(/from activity/)).toHaveCount(0);
 });
+
+test("saving other goals in Settings keeps a base goal set there", async ({
+  page,
+}) => {
+  await phone(page, { moving: 600, other: 200 });
+  await page.goto("/");
+  await page.getByLabel("Settings", { exact: true }).click();
+  await page.getByLabel("Goal for a day you barely move · kcal").fill("1500");
+  await button(page, "Count my activity").click();
+  await expect(page.getByText(/1,500 base/).first()).toBeVisible();
+  await page.getByLabel("Protein · g").fill("99");
+  await button(page, "Save goals").click();
+  await expect(page.getByText("18 / 99 g")).toBeVisible();
+  expect((await today(page)).goals.calories).toBe(1500);
+});
+
+test("nothing is sent while the phone and the diary disagree on the day", async ({
+  page,
+}) => {
+  const sent: unknown[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/v1/activity")) sent.push(r.postDataJSON());
+  });
+  await phone(page, { moving: 600, other: 200 });
+  // A slow clock, just after midnight in the diary's zone.
+  await page.addInitScript(() => {
+    const format = Intl.DateTimeFormat.prototype.format;
+    Intl.DateTimeFormat.prototype.format = function (date) {
+      const slow = this.resolvedOptions().locale === "en-CA" ? 86400000 : 0;
+      return format.call(this, new Date(+(date ?? Date.now()) - slow));
+    };
+  });
+  await turnOn(page);
+  await expect(page.getByText("Activity isn’t included yet")).toBeVisible();
+  expect(sent).toEqual([]);
+});
+
+for (const how of ["stopping", "a chat app stopping it"])
+  test(
+    "after " + how + ", sending takes a new choice here",
+    async ({ page, request }) => {
+      await phone(page, { moving: 600, other: 200 });
+      await turnOn(page);
+      await expect(page.getByText(/about 640 from/)).toBeVisible();
+      if (how === "stopping") {
+        await button(page, "Stop counting activity").click();
+        await expect(button(page, "Count my activity")).toBeVisible();
+      } else {
+        await request.post("/v1/set_activity", {
+          headers,
+          data: { level: "off" },
+        });
+        await button(page, "Close setup").click();
+        await expect(page.getByText("/ 1800 kcal")).toBeVisible();
+      }
+      expect(await page.evaluate(() => localStorage.getItem("counting"))).toBe(
+        null,
+      );
+      await request.post("/v1/set_activity", {
+        headers,
+        data: { level: "standard", calories: 1800 },
+      });
+      await page.reload();
+      await expect(page.getByText("Activity isn’t included yet")).toBeVisible();
+      expect((await today(page)).activity.calories).toBeNull();
+    },
+  );

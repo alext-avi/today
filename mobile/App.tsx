@@ -362,6 +362,11 @@ function Dashboard() {
     let d = await api(k, action, input);
     setData(d);
     noteHealth("");
+    // Turned off, here or elsewhere. Sending again takes a new choice on this phone.
+    if (counting.current && !d.activity) {
+      counting.current = null;
+      await Storage.removeItem("counting");
+    }
     if (action !== "today" && action !== "set_activity")
       setPanel(
         ["save_pantry", "save_meal", "remove_saved", "remove_pantry"].includes(
@@ -399,10 +404,12 @@ function Dashboard() {
           : undefined;
       if (calories !== undefined)
         try {
+          // Noted first. The server may store it even if its answer gets lost.
+          counting.current = { day: d.day, at: last!.at };
+          await Storage.setItem("counting", d.day);
           d = await api(k, "activity", { day: d.day, calories });
           setData(d);
-          counting.current = { day: d.day, at: Date.now() };
-          await Storage.setItem("counting", d.day);
+          counting.current.at = Date.now();
           await store();
         } catch (e) {
           // The next refresh sends it.
@@ -630,10 +637,8 @@ function Dashboard() {
           counting.current = { day: "", at: 0 };
         }
         await refresh(key, "set_activity", { level, calories });
-        if (level === "off") {
-          await Storage.removeItem("counting");
-          counting.current = null;
-        }
+        // Settings stays open. Its goal field must not bring back the old goal.
+        if (calories) setCal(String(calories));
       },
       false,
       setup,
