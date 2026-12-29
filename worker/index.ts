@@ -33,6 +33,7 @@ import { authenticate, bearer, matches, strong } from "./credentials.ts";
 import { server } from "./mcp.mjs";
 import { diary, Conflict, schemas, type Action } from "./diary.ts";
 import { begin, diagnostics } from "./diagnostics.ts";
+import { asShown } from "../mobile/activity.ts";
 import { chat, chatOn, type ChatEnv } from "./chat.ts";
 type Env = PushEnv &
   AccountEnv &
@@ -435,8 +436,7 @@ const routes = {
             await readJson(request, 1024),
           );
           if (!("day" in result)) throw new Error();
-          const { day, zone, asOf, goals, calories, protein, targets } = result;
-          return json({ day, zone, asOf, goals, calories, protein, targets });
+          return json(asShown(result));
         }
         const me = account(env, who);
         if (path === "/v1/account" && request.method === "GET")
@@ -447,6 +447,14 @@ const routes = {
               return json({
                 ...nativeSummary(
                   await store.welcomeGoals(await readJson(request, 1024)),
+                ),
+                chatEnabled: chatOn(env),
+                pushAvailable: configured(env),
+              });
+            case "/v1/activity":
+              return json({
+                ...nativeSummary(
+                  await store.saveActivity(await readJson(request, 1024)),
                 ),
                 chatEnabled: chatOn(env),
                 pushAvailable: configured(env),

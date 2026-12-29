@@ -19,6 +19,13 @@ import {
   type Values,
 } from "../mobile/nutrients.ts";
 import {
+  asShown,
+  credit,
+  levels,
+  type Activity,
+  type Level,
+} from "../mobile/activity.ts";
+import {
   clockTime,
   slotId,
   saveSlot,
@@ -55,6 +62,11 @@ const welcomeGoals = z
     protein: targetSchema.shape.amount.nullable().optional(),
   })
   .refine((p) => Object.keys(p).length > 0);
+// From the phone only. Not in schemas, which would make it a chat tool.
+const activityTotal = z.strictObject({
+  day: z.iso.date(),
+  calories: z.int().nonnegative().max(20000).nullable(),
+});
 const existing = z.object({ id, revision: z.int().positive() });
 export const schemas = {
   save_slot: saveSlot,
@@ -76,6 +88,17 @@ export const schemas = {
         .optional(),
     })
     .strict(),
+  set_activity: z.strictObject({
+    level: z.enum(["off", ...levels]),
+    calories: z
+      .int()
+      .positive()
+      .max(50000)
+      .optional()
+      .describe(
+        "The base goal, for a day with almost no movement. Required to turn activity on.",
+      ),
+  }),
   log_meal: food.extend({
     slotId: slotId.nullish(),
     favorite: label.optional(),
@@ -287,7 +310,8 @@ export function diary(
   }
   const goalsQuery = () =>
     sql(
-      "SELECT calories,direction AS calorieDirection,wake,sleep FROM settings WHERE user_id=?",
+      "SELECT calories,direction AS calorieDirection,wake,sleep,activity,iif(activity_day=?,activity_calories,NULL) AS measured FROM settings WHERE user_id=?",
+      day,
       user,
     );
   const targetsQuery = () =>
@@ -305,21 +329,31 @@ export function diary(
       nutrients: Values;
     }[],
   ) {
-    const goal = goals[0] as
+    const row = goals[0] as
       | {
           calories: number;
           calorieDirection: Direction;
           wake: string;
           sleep: string;
+          activity: Level | null;
+          measured: number | null;
         }
       | undefined;
+    const { activity: level = null, measured = null, ...goal } = row ?? {};
+    const added = level && measured !== null ? credit(measured, level) : null;
+    const total = row ? row.calories + (added ?? 0) : 0;
+    const activity: Activity | null = level && {
+      level,
+      calories: added,
+      goal: total,
+    };
     const calories = entries.reduce((s, m) => s + m.calories, 0);
     const protein =
       Math.round(entries.reduce((s, m) => s + m.protein, 0) * 1000) / 1000;
     const targets = summarizeTargets(
       rows,
       entries,
-      goal ? Math.min(1, calories / goal.calories) : null,
+      row ? Math.min(1, calories / total) : null,
     );
     const proteinTarget = targets.find((t) => t.key === "protein");
     return {
@@ -329,9 +363,10 @@ export function diary(
       calories,
       protein,
       targets,
-      goals: goal
+      activity,
+      goals: row
         ? {
-            ...goal,
+            ...(goal as Omit<typeof row, "activity" | "measured">),
             protein: proteinTarget?.amount ?? 0,
             proteinEnabled: !!proteinTarget,
           }
@@ -348,11 +383,13 @@ export function diary(
         day,
       ),
     ]);
-    return summary(
-      goals.results,
-      rows.results,
-      (meals.results as Pick<Meal, "calories" | "protein" | "nutrients">[]).map(
-        decode,
+    return asShown(
+      summary(
+        goals.results,
+        rows.results,
+        (
+          meals.results as Pick<Meal, "calories" | "protein" | "nutrients">[]
+        ).map(decode),
       ),
     );
   }
@@ -392,7 +429,9 @@ export function diary(
       estimated: !!m.estimated,
     }));
     const totals = summary(goals.results, targetRows.results, entries);
-    const { calories, protein, targets, goals: target } = totals;
+    const { calories, protein, targets } = totals;
+    // Activity included. Only `goals` keeps the base, which is what people edit.
+    const target = asShown(totals).goals;
     const pantry = library(pantryRows.results, true);
     const remaining = target
       ? {
@@ -589,6 +628,26 @@ export function diary(
             upsert({ key: "protein", amount: g.protein, direction: "min" }),
           );
         await db.batch(queries);
+        break;
+      }
+      case "set_activity": {
+        const { level, calories } = schemas.set_activity.parse(input);
+        // An existing goal may already assume some activity. Never start adding to
+        // it without a base goal given for this.
+        const { meta } = await sql(
+          level === "off"
+            ? "UPDATE settings SET calories=coalesce(?2,calories),activity=NULL,activity_day=NULL,activity_calories=NULL WHERE user_id=?1"
+            : "UPDATE settings SET calories=coalesce(?2,calories),activity=?3 WHERE user_id=?1 AND (activity IS NOT NULL OR ?2 IS NOT NULL)",
+          user,
+          calories ?? null,
+          ...(level === "off" ? [] : [level]),
+        ).run();
+        if (!meta.changes && !(await today()).goals)
+          throw new Conflict("Set a calorie goal first.");
+        if (!meta.changes)
+          throw new Conflict(
+            "Ask for the calorie goal for a day they barely move, then send it as calories.",
+          );
         break;
       }
       case "suggest_pantry": {
@@ -906,6 +965,19 @@ export function diary(
     today,
     totals,
     apply,
+    // Replaces the day's total. null withdraws it. A total for another day, or sent
+    // after activity was turned off, changes nothing.
+    async saveActivity(raw: unknown) {
+      const total = activityTotal.parse(raw);
+      if (total.day === day)
+        await sql(
+          "UPDATE settings SET activity_day=?2,activity_calories=?3 WHERE user_id=?1 AND activity IS NOT NULL",
+          user,
+          day,
+          total.calories,
+        ).run();
+      return today();
+    },
     async welcomeGoals(raw: unknown) {
       const patch = welcomeGoals.parse(raw);
       // Read unedited fields inside the write transaction. An MCP or Siri

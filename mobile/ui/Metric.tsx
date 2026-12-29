@@ -32,12 +32,15 @@ export function Metric({
   nutrient,
   direction = "max",
   unknown = 0,
+  note = "",
 }: {
   value: number;
   goal: number;
   nutrient?: Nutrient;
   direction?: Direction;
   unknown?: number;
+  // How the goal is made up.
+  note?: string;
   marker: number;
 }) {
   const { s, amber, mint, stack } = useTheme();
@@ -57,6 +60,7 @@ export function Metric({
           {unknown ? "+" : ""} / {goal} {unit}
         </Text>
       </View>
+      {!!note && <Text style={[s.small, { color: "#ffffffde" }]}>{note}</Text>}
       <View style={s.track}>
         <View
           style={{

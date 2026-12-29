@@ -15,6 +15,11 @@ appId: com.alexanderjthomas.today
     element: "Save goals"
     direction: DOWN
 - tapOn: "Save goals"
+- assertVisible: "Count your activity"
+- scrollUntilVisible:
+    element: "Not now"
+    direction: DOWN
+- tapOn: "Not now"
 - assertVisible: "Connect Claude or ChatGPT"
 - tapOn: "Copy address"
 - assertVisible: "Copied"

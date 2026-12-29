@@ -6,6 +6,8 @@ import {
   type Draft,
   type Amounts,
 } from "./ui/Targets";
+import { toSend, type Level, type Reading } from "./activity";
+import { ActivityChoice, activityText } from "./ui/ActivityChoice";
 import { catalog, keys, type Direction, type Nutrient } from "./nutrients";
 import { MealSlots, SlotPicker, SlotReminders } from "./ui/MealSlots";
 import { ResponseError } from "./outcomes";
@@ -168,7 +170,7 @@ function Dashboard() {
   const [panel, setPanel] = useState<Panel>(null),
     [activity, setActivity] = useState(false),
     [write, setWrite] = useState(false),
-    [active, setActive] = useState<number | null>(null);
+    [active, setActive] = useState<Reading | null>(null);
   const [slotId, setSlotId] = useState<string | null>(null);
   const [edit, setEdit] = useState<Entry>(),
     [desc, setDesc] = useState(""),
@@ -351,7 +353,7 @@ function Dashboard() {
     read = activity,
     exp = write,
   ) {
-    const d = await api(k, action, input);
+    let d = await api(k, action, input);
     setData(d);
     noteHealth("");
     if (action !== "today")
@@ -362,6 +364,21 @@ function Dashboard() {
           ? "library"
           : null,
       );
+    if (read && native) {
+      try {
+        const reading = await native.activity(d.zone);
+        setActive(reading);
+        const calories = toSend(reading, d.activity);
+        if (calories !== undefined) {
+          d = await api(k, "activity", { day: d.day, calories });
+          setData(d);
+        }
+      } catch {
+        // Health can't be read while the phone is locked. Keep what was sent.
+        failure("health", "activity");
+        setActive(null);
+      }
+    }
     try {
       await cache(d);
     } catch {
@@ -374,14 +391,6 @@ function Dashboard() {
       setNotice(
         "Could not schedule meal reminders. Check notification settings.",
       );
-    }
-    if (read && native) {
-      try {
-        setActive(await native.activity(d.zone));
-      } catch {
-        failure("health", "activity");
-        setActive(null);
-      }
     }
     if (exp) {
       try {
@@ -572,19 +581,46 @@ function Dashboard() {
       setProposal(undefined);
     });
   }
+  async function authorize(exporting: boolean) {
+    if (!native) throw Error("Install a native iOS build to use Health.");
+    try {
+      await native.authorize(exporting, tracked);
+    } catch (e) {
+      failure("health", "authorize");
+      throw e;
+    }
+  }
+  function countActivity(
+    level: Level | "off",
+    calories?: number,
+    setup = false,
+  ) {
+    return run(
+      async () => {
+        if (level !== "off" && !activity) {
+          await authorize(false);
+          await Storage.setItem("activity", "1");
+          setActivity(true);
+        }
+        await refresh(
+          key,
+          "set_activity",
+          { level, calories },
+          activity || level !== "off",
+        );
+      },
+      false,
+      setup,
+    );
+  }
   function toggle(v: boolean, exporting: boolean, setup = false) {
     return run(
       async () => {
         noteHealth("");
-        if (v) {
-          if (!native) throw Error("Install a native iOS build to use Health.");
-          try {
-            await native.authorize(exporting, tracked);
-          } catch (e) {
-            failure("health", "authorize");
-            throw e;
-          }
-        }
+        if (v) await authorize(exporting);
+        // Without the reading, the last total would stay for the rest of the day.
+        else if (!exporting && data?.activity)
+          setData(await api(key, "set_activity", { level: "off" }));
         await Storage.setItem(exporting ? "export" : "activity", v ? "1" : "0");
         if (exporting) setWrite(v);
         else setActivity(v);
@@ -708,16 +744,18 @@ function Dashboard() {
         health={
           native
             ? {
-                activity,
+                reading: activity,
                 exporting: write,
-                active,
-                change: (on, exporting) => toggle(on, exporting, true),
+                export: (on) => toggle(on, true, true),
+                count: (level, calories) =>
+                  countActivity(level, calories, true),
                 notice: healthNotice,
               }
             : undefined
         }
       />
     );
+  const dayGoal = current?.activity?.goal ?? current?.goals?.calories ?? 1;
   return (
     <SafeAreaView testID="today-screen" style={s.screen}>
       <ScrollView
@@ -765,8 +803,9 @@ function Dashboard() {
                 current.goals.sleep,
               )}
               value={current.calories}
-              goal={current.goals.calories}
+              goal={dayGoal}
               direction={current.goals.calorieDirection}
+              note={current.activity ? activityText(current.activity) : ""}
             />
             {(
               current.targets ?? [
@@ -785,10 +824,7 @@ function Dashboard() {
                   nutrient={t.key}
                   direction={t.direction}
                   unknown={t.unknown}
-                  marker={Math.min(
-                    1,
-                    current.calories / current.goals!.calories,
-                  )}
+                  marker={Math.min(1, current.calories / dayGoal)}
                   value={t.total}
                   goal={t.amount}
                 />
@@ -822,7 +858,7 @@ function Dashboard() {
             <Text style={[s.bold, s.fill]}>Active energy</Text>
             <Text style={s.body}>
               {current && active != null
-                ? Math.round(active) + " kcal"
+                ? Math.round(active.moving + active.other) + " kcal"
                 : "Unavailable"}
             </Text>
           </View>
@@ -1256,7 +1292,13 @@ function Dashboard() {
             )}
             {panel === "settings" && (
               <>
-                <Text style={s.bold}>Fixed daily goals</Text>
+                <Text style={s.bold}>Daily goals</Text>
+                {!!current?.activity && (
+                  <Text style={s.small}>
+                    Calories are your goal for a day you barely move. Activity
+                    is added on top.
+                  </Text>
+                )}
                 <View style={s.group}>{calField}</View>
                 <TargetEditor
                   mode={mode}
@@ -1336,7 +1378,7 @@ function Dashboard() {
                     Build {process.env.EXPO_PUBLIC_TODAY_BUILD}
                   </Text>
                 )}
-                {!preview && (
+                {(!preview || !!native) && (
                   <>
                     <Text style={s.section}>Siri</Text>
                     <Toggle
@@ -1358,9 +1400,24 @@ function Dashboard() {
                       value={activity}
                       change={(v) => toggle(v, false)}
                     />
-                    <Text style={s.small}>
-                      Activity stays on your phone and never changes your goals.
-                    </Text>
+                    {activity || current?.activity ? (
+                      <ActivityChoice
+                        // Start again from the saved goal when it changes.
+                        key={current?.goals?.calories}
+                        goal={current?.goals?.calories ?? null}
+                        activity={current?.activity ?? null}
+                        connected={activity}
+                        busy={busy}
+                        save={(level, calories) =>
+                          void countActivity(level, calories)
+                        }
+                      />
+                    ) : (
+                      <Text style={s.small}>
+                        Active energy stays on your phone unless you choose to
+                        count it toward your calories.
+                      </Text>
+                    )}
                     <Toggle
                       text="Export food diary"
                       value={write}

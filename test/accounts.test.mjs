@@ -446,6 +446,7 @@ test("no action lets one person read or change another's diary", async () => {
     set_target: { key: "calories", amount: 9, direction: "min" },
     remove_target: { key: "protein" },
     set_goals: { calories: 5, targets: [] },
+    set_activity: { level: "higher", calories: 6 },
     save_slot: { ...slot, id: slotId, revision: 1, name: "Taken" },
     remove_slot: { id: slotId, revision: 1 },
     attribute_meal: { id: "same-id-1", revision: 1, slotId: null },

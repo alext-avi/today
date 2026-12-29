@@ -14,6 +14,15 @@ private let dietary: [NutrientKey: HKQuantityType] = [
   .calcium: HKQuantityType(.dietaryCalcium), .vitaminD: HKQuantityType(.dietaryVitaminD),
 ]
 
+private let distances: Set<HKWorkoutActivityType> = [
+  .running, .walking, .hiking, .cycling, .handCycling, .swimming, .rowing, .paddleSports,
+  .crossCountrySkiing, .skatingSports, .wheelchairWalkPace, .wheelchairRunPace,
+]
+private func activeCalories(of workout: HKWorkout) -> Double? {
+  guard #available(iOS 16.0, *) else { return nil }
+  return workout.statistics(for: active)?.sumQuantity()?.doubleValue(for: .kilocalorie())
+}
+
 public final class TodayModule: Module {
   private let store = HKHealthStore()
 
@@ -43,7 +52,7 @@ public final class TodayModule: Module {
         ? Set<HKSampleType>(
           nutrients.compactMap { NutrientKey(rawValue: $0).flatMap { dietary[$0] } }
         ).union([energy]) : []
-      try await self.store.requestAuthorization(toShare: write, read: export ? [] : [active])
+      try await self.store.requestAuthorization(toShare: write, read: export ? [] : [active, .workoutType()])
       if export
         && !write.allSatisfy({ self.store.authorizationStatus(for: $0) == .sharingAuthorized })
       {
@@ -51,16 +60,36 @@ public final class TodayModule: Module {
       }
     }
 
-    AsyncFunction("activity") { (zone: String) async throws -> Double? in
+    AsyncFunction("activity") { (zone: String) async throws -> [String: Double]? in
       guard #available(iOS 15.4, *) else { return nil }
       var calendar = Calendar(identifier: .gregorian)
       calendar.timeZone = TimeZone(identifier: zone) ?? .current
       let now = Date()
-      let range = HKQuery.predicateForSamples(withStart: calendar.startOfDay(for: now), end: now)
-      let query = HKStatisticsQueryDescriptor(
-        predicate: .quantitySample(type: active, predicate: range), options: .cumulativeSum)
-      let result = try await query.result(for: self.store)
-      return result?.sumQuantity()?.doubleValue(for: .kilocalorie())
+      let day = DateInterval(start: calendar.startOfDay(for: now), end: now)
+      // Health adds up the samples itself, so a phone and a Watch aren't both counted.
+      func energy(_ spans: [DateInterval]) async throws -> Double? {
+        let times = NSCompoundPredicate(
+          orPredicateWithSubpredicates: spans.map {
+            HKQuery.predicateForSamples(withStart: $0.start, end: $0.end)
+          })
+        return try await HKStatisticsQueryDescriptor(
+          predicate: .quantitySample(type: active, predicate: times), options: .cumulativeSum
+        ).result(for: self.store)?.sumQuantity()?.doubleValue(for: .kilocalorie())
+      }
+      let workouts = try await HKSampleQueryDescriptor(
+        predicates: [
+          .workout(HKQuery.predicateForSamples(withStart: day.start, end: day.end))
+        ], sortDescriptors: []
+      ).result(for: self.store).map { workout in
+        DayWorkout(
+          span: DateInterval(start: workout.startDate, end: workout.endDate),
+          kcal: activeCalories(of: workout),
+          distance: distances.contains(workout.workoutActivityType))
+      }
+      let moving = covered(workouts.filter(\.distance).map(\.span), in: day)
+      return dayActivity(
+        energy: try await energy([day]),
+        moving: moving.isEmpty ? 0 : try await energy(moving) ?? 0, workouts: workouts, day: day)
     }
 
     AsyncFunction("exportMeal") {

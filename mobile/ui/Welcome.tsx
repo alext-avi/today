@@ -32,15 +32,16 @@ import {
   watchText,
   widgetText,
 } from "../welcome";
+import type { Level } from "../activity";
+import { ActivityChoice } from "./ActivityChoice";
 import { Button, Field, Toggle } from "./Controls";
 import { useTheme } from "./Theme";
 
 export type Health = {
-  activity: boolean;
+  reading: boolean;
   exporting: boolean;
-  // Today's active energy, or null when Health returned nothing.
-  active: number | null;
-  change: (on: boolean, exporting: boolean) => Promise<void>;
+  export: (on: boolean) => Promise<void>;
+  count: (level: Level | "off", calories?: number) => Promise<void>;
   // What is still waiting to sync, after a change that was saved.
   notice?: string;
 };
@@ -49,6 +50,7 @@ const healthError =
   "Couldn’t change this. Check your connection and Today’s access in the Health app, then try again.";
 const steps = [
   "Goals",
+  "Activity",
   "Claude and ChatGPT",
   "Siri",
   "Apple Watch",
@@ -91,7 +93,7 @@ function Status({ text }: { text: string }) {
   );
 }
 
-// Every screen can be skipped. `write` and `health.change` must reject on failure,
+// Every screen can be skipped. `write` and the `health` changes must reject on failure,
 // including when the app is busy, so the flow stays put instead of moving on.
 export function Welcome({
   today,
@@ -156,7 +158,7 @@ export function Welcome({
   }, [lookOnline, check]);
   // People connect a chat app on a computer with this step open beside them.
   useEffect(() => {
-    if (step !== 1) return;
+    if (step !== 2) return;
     let timer: ReturnType<typeof setTimeout>;
     let stopped = false;
     const wait = () => {
@@ -220,21 +222,22 @@ export function Welcome({
   const last = step === steps.length - 1;
   const title = [
     profile?.name ? `Welcome, ${profile.name}` : "Welcome to Today",
+    "Count your activity",
     "Connect Claude or ChatGPT",
     "Ask Siri",
     "See today on your wrist",
     "Keep it on your Home Screen",
   ][step];
   const status =
-    step === 0 || step === 2
+    step < 2 || step === 3
       ? ""
-      : step === 1
+      : step === 2
         ? profile
           ? chatText(profile.access)
           : "Checking…"
         : !checked
           ? "Checking…"
-          : step === 3
+          : step === 4
             ? watchText(links.watch)
             : widgetText(links.widgets);
   // iOS has no live regions. Say the new screen, and its status when it changes.
@@ -308,7 +311,7 @@ export function Welcome({
             <>
               <Text style={s.body}>
                 Choose your own daily goals. They stay fixed until you change
-                them, whatever your activity.
+                them. Next, you can choose to add calories for activity.
               </Text>
               {fields ? (
                 <>
@@ -354,12 +357,43 @@ export function Welcome({
 
           {step === 1 && (
             <>
+              <Text style={s.body}>
+                A day with a long run needs more food than a lazy one. Today can
+                read your activity from Apple Health and add part of it to that
+                day’s calories.
+              </Text>
+              {health ? (
+                <ActivityChoice
+                  goal={today?.goals?.calories ?? null}
+                  activity={today?.activity ?? null}
+                  connected={health.reading}
+                  busy={busy}
+                  save={(level, calories) =>
+                    void run(() => health.count(level, calories), healthError)
+                  }
+                />
+              ) : (
+                <Text style={s.body}>
+                  Apple Health isn’t available here. Your goals stay as they
+                  are.
+                </Text>
+              )}
+              {!!health?.notice && (
+                <Text accessibilityRole="alert" style={s.warn}>
+                  {health.notice}
+                </Text>
+              )}
+            </>
+          )}
+
+          {step === 2 && (
+            <>
               <Status text={status} />
               <Text style={s.body}>
                 Choose one service below. Add Today on its website to log meals
                 by chat. Reconnect with Apple after 30 days.
               </Text>
-              <Button muted text="Skip chat setup" press={() => go(2)} />
+              <Button muted text="Skip chat setup" press={() => go(3)} />
               <View style={s.box}>
                 <Text style={s.bold}>Your Today address</Text>
                 <Text style={s.body} selectable testID="mcp-address">
@@ -417,7 +451,7 @@ export function Welcome({
             </>
           )}
 
-          {step === 2 && (
+          {step === 3 && (
             <>
               <Text style={s.body}>
                 On your iPhone, say “Siri,” then one of these. Siri reads back a
@@ -441,7 +475,7 @@ export function Welcome({
             </>
           )}
 
-          {step === 3 && (
+          {step === 4 && (
             <>
               <Status text={status} />
               <Text style={s.body}>
@@ -470,7 +504,7 @@ export function Welcome({
             </>
           )}
 
-          {step === 4 && (
+          {step === 5 && (
             <>
               <Status text={status} />
               <View style={s.box}>
@@ -490,25 +524,11 @@ export function Welcome({
                 <View style={s.box}>
                   <Text style={s.bold}>Apple Health · optional</Text>
                   <Toggle
-                    text="Show active energy"
-                    value={health.activity}
-                    change={(on) =>
-                      void run(() => health.change(on, false), healthError)
-                    }
-                  />
-                  {health.activity && (
-                    <Text style={s.small}>
-                      {health.active === null
-                        ? "Active energy unavailable"
-                        : `${Math.round(health.active)} kcal active today`}
-                    </Text>
-                  )}
-                  <Toggle
                     text="Export food diary"
                     value={health.exporting}
                     change={(on) =>
                       void run(
-                        () => health.change(on, true).finally(look),
+                        () => health.export(on).finally(look),
                         healthError,
                       )
                     }
@@ -525,8 +545,8 @@ export function Welcome({
                     </Text>
                   )}
                   <Text style={s.small}>
-                    Activity never changes your goals. Export includes past
-                    meals. Turning it off leaves existing samples in Health.
+                    Export includes past meals. Turning it off leaves existing
+                    samples in Health.
                   </Text>
                 </View>
               )}
@@ -561,7 +581,13 @@ export function Welcome({
           ) : (
             <>
               <Button
-                text={last ? "Finish" : "Next"}
+                text={
+                  last
+                    ? "Finish"
+                    : step === 1 && !today?.activity
+                      ? "Not now"
+                      : "Next"
+                }
                 disabled={busy}
                 press={() => go(step + 1)}
               />

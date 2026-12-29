@@ -27,7 +27,7 @@ function WelcomePreview() {
   });
   const [today, setToday] = useState<Today>();
   const [open, setOpen] = useState(true);
-  const [health, setHealth] = useState({ activity: false, exporting: false });
+  const [exporting, setExporting] = useState(false);
   useEffect(() => {
     if (!options.has("loading")) void api("demo").then(setToday);
   }, []);
@@ -42,12 +42,16 @@ function WelcomePreview() {
       }
       close={() => setOpen(false)}
       health={{
-        ...health,
-        active: null,
+        reading: !!today?.activity,
+        exporting,
         notice: options.get("notice") ?? undefined,
-        change: async (on, exporting) => {
+        export: async (on) => {
           if (options.has("deny")) throw Error("Health access is off.");
-          setHealth({ ...health, [exporting ? "exporting" : "activity"]: on });
+          setExporting(on);
+        },
+        count: async (level, calories) => {
+          if (options.has("deny")) throw Error("Health access is off.");
+          setToday(await api("demo", "set_activity", { level, calories }));
         },
       }}
       check={check}

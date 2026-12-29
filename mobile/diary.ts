@@ -7,6 +7,7 @@ import {
   type Target,
   type Values,
 } from "./nutrients";
+import { asShown, levels, type Activity, type Reading } from "./activity";
 import { exportChanges } from "./health";
 import { Platform } from "react-native";
 import { requireOptionalNativeModule } from "expo-modules-core";
@@ -57,6 +58,8 @@ export type Today = {
     wake?: string;
     sleep?: string;
   } | null;
+  // null when off. `goals` always holds the base.
+  activity?: Activity | null;
   calories: number;
   protein: number;
   slots?: MealSlot[];
@@ -129,7 +132,7 @@ export const native = requireOptionalNativeModule<{
   outcomes: () => Promise<Outcome[]>;
   acknowledge: (through: number) => Promise<void>;
   authorize: (write: boolean, types: string[]) => Promise<void>;
-  activity: (zone: string) => Promise<number | null>;
+  activity: (zone: string) => Promise<Reading | null>;
   snapshot: (
     json: string,
     url: string,
@@ -372,7 +375,15 @@ export function cachedToday(raw: string | null): Today | null {
           (d.goals.calorieDirection !== undefined &&
             !["min", "max"].includes(d.goals.calorieDirection)) ||
           !clock(d.goals.wake) ||
-          !clock(d.goals.sleep)))
+          !clock(d.goals.sleep))) ||
+      (d.activity != null &&
+        (!d.goals ||
+          !levels.includes(d.activity.level) ||
+          (d.activity.calories !== null &&
+            !(
+              Number.isFinite(d.activity.calories) && d.activity.calories >= 0
+            )) ||
+          d.activity.goal !== d.goals.calories + (d.activity.calories ?? 0)))
     )
       return null;
     if (
@@ -515,10 +526,9 @@ export async function cache(d: Today) {
   // The phone may have locked while the request was in flight. Try next time.
   const session = await secret.read().catch(() => null);
   if (!session) return;
-  const { day, zone, asOf, goals, calories, protein, targets } = d;
   await Storage.setItem("today", JSON.stringify(d));
   await native?.snapshot(
-    JSON.stringify({ day, zone, asOf, goals, calories, protein, targets }),
+    JSON.stringify(asShown(d)),
     endpoint,
     session.widget,
     session.targets,
