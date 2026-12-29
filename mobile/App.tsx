@@ -10,6 +10,7 @@ import {
   catalog,
   keys,
   shown,
+  shownTotal,
   type Direction,
   type Nutrient,
 } from "./nutrients";
@@ -806,9 +807,10 @@ function Dashboard() {
             <Button text="Set daily goals" press={settings} />
             {current.targets?.map((t) => (
               <Text key={t.key} style={s.body}>
-                {catalog[t.key][0]} · {shown(t.total, catalog[t.key][1])}
-                {t.unknown ? "+" : ""} / {shown(t.amount, catalog[t.key][1])}{" "}
-                {catalog[t.key][1]} · {t.direction}
+                {catalog[t.key][0]} ·{" "}
+                {shownTotal(t.total, catalog[t.key][1], t.unknown)} /{" "}
+                {shown(t.amount, catalog[t.key][1])} {catalog[t.key][1]} ·{" "}
+                {t.direction}
                 {!!t.unknown && " · " + t.unknown + " unknown"}
               </Text>
             ))}

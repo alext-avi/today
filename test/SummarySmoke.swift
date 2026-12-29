@@ -29,6 +29,8 @@ struct SummarySmoke {
     precondition(detail(30, 18.462) == ("18 / 30 g", "Within · 12 g left"))
     precondition(detail(30, 18.5) == ("19 / 30 g", "Within · 11 g left"), "the amounts add up")
     precondition(detail(30, 30.2) == ("30 / 30 g", "Over · <1 g over"), "never over by 0")
+    precondition(detail(30, 29.5) == ("30 / 30 g", "Nearing · <1 g left"))
+    precondition(quantityTotal(0.3, "g", unknown: 1) == "0+")
     precondition(detail(18, 1.44, "iron") == ("1.4 / 18 mg", "Within · 17 mg left"))
     precondition(quantity(0.3, "g") == "<1" && quantity(0, "g") == "0")
     print("Grams are shown whole")

@@ -36,10 +36,14 @@ export function shown(value: number, unit: string) {
   const v = Math.round(value * places) / places;
   return value > 0 && !v ? "<" + 1 / places : v.toLocaleString("en-US");
 }
+// A total. With unknown amounts it's a lower bound, such as 12+.
+export const shownTotal = (value: number, unit: string, unknown: number) =>
+  unknown ? shown(value, unit).replace(/^<.*/, "0") + "+" : shown(value, unit);
 // What's left or over, so that it adds up with the two amounts shown beside it.
 export function shownGap(goal: number, value: number, unit: string) {
-  const whole = unit === "g" ? Math.round(goal) - Math.round(value) : 0;
-  return shown(Math.abs(whole || goal - value), unit);
+  if (unit !== "g") return shown(Math.abs(goal - value), unit);
+  const whole = Math.abs(Math.round(goal) - Math.round(value));
+  return !whole && goal !== value ? "<1" : shown(whole, unit);
 }
 export function status(
   direction: Direction,

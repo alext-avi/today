@@ -62,10 +62,16 @@ func quantity(_ value: Double, _ unit: String) -> String {
   let v = (value * places).rounded() / places
   return value > 0 && v == 0 ? places == 1 ? "<1" : "<0.1" : v.formatted()
 }
+// A total. With unknown amounts it's a lower bound, such as 12+.
+func quantityTotal(_ value: Double, _ unit: String, unknown: Int) -> String {
+  let text = quantity(value, unit)
+  return unknown > 0 ? (text.hasPrefix("<") ? "0" : text) + "+" : text
+}
 // What's left or over, so that it adds up with the two amounts shown beside it.
 func quantityGap(_ goal: Double, _ value: Double, _ unit: String) -> String {
-  let whole = unit == "g" ? goal.rounded() - value.rounded() : 0
-  return quantity(abs(whole == 0 ? goal - value : whole), unit)
+  guard unit == "g" else { return quantity(abs(goal - value), unit) }
+  let whole = abs(goal.rounded() - value.rounded())
+  return whole == 0 && goal != value ? "<1" : quantity(whole, unit)
 }
 struct DailyTarget: Codable {
   let key: String
@@ -77,7 +83,7 @@ struct DailyTarget: Codable {
   var label: String { nutrient?.label ?? key }
   var unit: String { nutrient?.unit ?? "" }
   var intake: String {
-    quantity(total, unit) + (unknown > 0 ? "+" : "") + " / " + quantity(amount, unit) + " " + unit
+    quantityTotal(total, unit, unknown: unknown) + " / " + quantity(amount, unit) + " " + unit
   }
   var missing: String { unknown > 0 ? " · " + String(unknown) + " unknown" : "" }
   func state(_ fraction: Double) -> String {

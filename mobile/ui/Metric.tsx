@@ -5,6 +5,7 @@ import {
   catalog,
   shown,
   shownGap,
+  shownTotal,
   round,
   status,
   type Direction,
@@ -55,8 +56,8 @@ export function Metric({
           {nutrient ? catalog[nutrient][0] : "Calories"} · {direction}
         </Text>
         <Text style={[s.small, { color: "#ffffffde" }]}>
-          {text(value)}
-          {unknown ? "+" : ""} / {text(goal)} {unit}
+          {nutrient ? shownTotal(value, unit, unknown) : value} / {text(goal)}{" "}
+          {unit}
         </Text>
       </View>
       <View style={s.track}>
@@ -101,7 +102,7 @@ export function Metric({
           style={[s.h, { fontSize: nutrient ? 27 : stack ? 30 : 43, color }]}
         >
           {unknown || state === "met"
-            ? shown(value, unit) + (unknown ? "+" : "")
+            ? shownTotal(value, unit, unknown)
             : shownGap(goal, value, unit)}
         </Text>
         <Text style={[s.bold, { color }]}>
