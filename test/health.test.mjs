@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { exportChanges } from "../mobile/health.ts";
 
 // A server with `count` changes, and a phone whose Health refuses some of them.
@@ -115,16 +117,20 @@ test("a page with only replaced changes doesn't hold up the ones behind it", asy
 });
 
 test("a page that isn't what the phone asked for loses nothing", async () => {
+  const page = (count) => Array.from({ length: count }, (_, i) => i + 1);
   const saved = JSON.stringify({ through: 300, pending: [250] });
-  for (const count of [1, 100]) {
+  for (const [fresh, retry] of [
+    [[301, 301], []],
+    [[300], []],
+    [[], page(1)],
+    [[], page(100)],
+  ]) {
     let kept = saved;
     await assert.rejects(
       exportChanges(
         saved,
         async (after) =>
-          after === 300
-            ? []
-            : Array.from({ length: count }, (_, i) => ({ seq: i + 1 })),
+          (after === 300 ? fresh : retry).map((seq) => ({ seq })),
         async () => {},
         async (json) => {
           kept = json;
@@ -132,8 +138,30 @@ test("a page that isn't what the phone asked for loses nothing", async () => {
       ),
       /Invalid change order/,
     );
-    assert.equal(kept, saved);
+    assert.equal(JSON.parse(kept).pending[0], 250);
   }
+});
+
+test("the migration keeps each person's newest change of each meal", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec(
+    "CREATE TABLE entry_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, entry TEXT NOT NULL)",
+  );
+  const add = db.prepare(
+    "INSERT INTO entry_changes(user_id,entry) VALUES(?,?)",
+  );
+  const seqs = () =>
+    db
+      .prepare("SELECT seq FROM entry_changes ORDER BY seq")
+      .all()
+      .map((row) => row.seq);
+  for (const person of ["one", "one", "two", "two"]) add.run(person, "lunch");
+  add.run("one", "dinner");
+  const file = "../worker/migrations/0016_latest_changes.sql";
+  db.exec(readFileSync(new URL(file, import.meta.url), "utf8"));
+  assert.deepEqual(seqs(), [2, 4, 5]);
+  add.run("one", "lunch");
+  assert.deepEqual(seqs(), [4, 5, 6]);
 });
 
 test("a failed request loses nothing", async () => {
