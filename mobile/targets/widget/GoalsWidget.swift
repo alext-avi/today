@@ -29,9 +29,13 @@ struct PaceMetric: AppEntity {
   static var defaultQuery = PaceMetrics()
   static let automatic = PaceMetric(id: "automatic")
   let id: String
-  var key: String? { NutrientKey(rawValue: id)?.rawValue }
+  var key: String? { nutrient?.rawValue }
+  // Like the goals below, a nutrient chosen before signing out no longer counts.
+  private var nutrient: NutrientKey? {
+    id == "calories" ? .calories : WidgetChoices.current.key(id)
+  }
   var displayRepresentation: DisplayRepresentation {
-    DisplayRepresentation(title: "\(NutrientKey(rawValue: id)?.label ?? "Automatic")")
+    DisplayRepresentation(title: "\(nutrient?.label ?? "Automatic")")
   }
 }
 struct PaceMetrics: EntityQuery {
