@@ -85,6 +85,8 @@ struct SummarySmoke {
     // Nutrients follow the calories eaten, not the clock: a quarter eaten with half the day gone.
     pace(day(500, [protein]), nil, "Protein pace · 25 g ahead")
     pace(day(500, [goal("protein", "min", 140, 20)]), nil, "Protein pace · 15 g behind")
+    // Eating past the budget never asks for more than the whole goal.
+    pace(day(2400, [protein]), nil, "Protein pace · 80 g behind")
     // Without a pinned protein goal, the default is calories.
     pace(day(1200, []), nil, "Calorie pace · 200 kcal over pace")
     pace(
