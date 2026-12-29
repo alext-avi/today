@@ -138,7 +138,7 @@ test("it posts exactly the approved review, once, whatever the agent asks for", 
     "gh",
     `case "$*" in *reviews*) cat "${bin}/reviews";; *user*) echo me;; *) echo '${JSON.stringify(pr)}';; esac`,
   );
-  let review = { id: 1, state: "COMMENTED", body: "Old", user: pr.user };
+  const review = { id: 1, state: "COMMENTED", body: "Old", user: pr.user };
   // Like Antigravity, runs the hook before each call, in its folder.
   const post = (then) => {
     writeFileSync(file("reviews"), `${JSON.stringify(review)}\n`);
@@ -169,6 +169,9 @@ console.log(JSON.stringify({ status: "SUCCESS", response }));`);
     },
   });
   assert.deepEqual(post("add(); process.exit(1);"), posted, "it did post");
+  // An answer in a thread is a review without text. A deleted account has no user.
+  assert.deepEqual(post('add(); add({ id: 3, body: "" });'), posted);
+  assert.deepEqual(post("add(); add({ id: 3, user: null });"), posted);
   assert.deepEqual(post('response = call("mcp_github_merge_pull_request");'), {
     status: 2,
     out: "NOT POSTED. denied",
@@ -186,8 +189,9 @@ console.log(JSON.stringify({ status: "SUCCESS", response }));`);
     assert.equal(status, 2, then);
     assert.match(out, /^CHECK THE PULL REQUEST\./, then);
   }
-  review = { ...review, body: report.replaceAll("\n", "\r\n") };
-  assert.match(post("add();").out, /already there/);
+  review.html_url = "LINK";
+  review.body = report.replaceAll("\n", "\r\n");
+  assert.deepEqual(post("add();"), posted, "already there");
   assert.equal(readFileSync(file("calls"), "utf8"), "");
   writeFileSync(file("report.md"), "Codex reviewed f00");
   assert.match(run("--post", file("report.md")).out, /isn't a finished report/);

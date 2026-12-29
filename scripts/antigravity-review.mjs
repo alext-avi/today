@@ -179,10 +179,12 @@ async function publish(number, temp, stop) {
   for (const [name, value] of Object.entries(only({ ...review, body })))
     writeFileSync(join(temp, ".agents", name), JSON.stringify(value));
   const same = (review) =>
-    review.user.login === pr.user.login &&
+    review.user?.login === pr.user.login &&
     review.body.replaceAll("\r\n", "\n").trim() === body;
   const earlier = reviews();
-  if (earlier.some(same)) throw new Error("This report is already there.");
+  // For example when an earlier try posted it, but GitHub couldn't be read after.
+  const done = earlier.find(same);
+  if (done) return `Posted as ${done.user.login}: ${done.html_url}`;
   const before = earlier.map(({ id }) => id);
   const said = await ask(temp, stop, "post", "Post the review.", poster).catch(
     (error) => error.message,
@@ -193,7 +195,11 @@ async function publish(number, temp, stop) {
   let posted;
   try {
     const mine = reviews().filter(
-      ({ id, user }) => !before.includes(id) && user.login === pr.user.login,
+      ({ id, user, state, body }) =>
+        !before.includes(id) &&
+        user?.login === pr.user.login &&
+        // An answer in a thread counts as a review without text.
+        (body || state !== "COMMENTED"),
     );
     posted =
       mine.length === 1 &&
