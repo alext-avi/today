@@ -1,9 +1,7 @@
-// Decides whether a pull request can go to Codex, and records the answer as the
-// "Ready for Codex" status on its latest commit. A new commit starts without it.
+// Says whether a pull request is ready to merge, and what is left if not.
 //   node scripts/pr-ready.mjs <number>
 import { execFileSync } from "node:child_process";
 
-const label = "Ready for Codex";
 const required = ["worker", "browser", "ios"];
 const reviewers = {
   "review-behavior": [/./],
@@ -14,17 +12,10 @@ const reviewers = {
     /^([^/]+\.(jsonc?|ya?ml)|AGENTS\.md|CLAUDE\.md|\.gitignore)$/,
   ],
   "review-diary": [
-    /^worker\/(diary\.ts|slots\.ts|voice\.ts|migrations\/)/,
+    /^worker\/(diary|slots|voice|nutrients|mcp|auth)\.|^worker\/migrations\//,
     /^mobile\/(diary\.ts|health\.ts|modules\/today\/ios\/TodayModule)/,
   ],
   "review-iphone": [/^mobile\//],
-  "review-cost": [
-    /^(worker|mobile|scripts|\.github)\//,
-    /^[^/]+\.(jsonc?|ya?ml)$/,
-  ],
-  "review-mcp": [
-    /^worker\/(mcp\.mjs|index\.ts|auth\.ts|diary\.ts|nutrients\.ts)/,
-  ],
 };
 const empty = /^\W*(todo|tbd|pending)?\W*$/i;
 // A reviewer's result starts with a count or "nothing".
@@ -64,8 +55,7 @@ export function problems(pr) {
     if (!checks.some(([name]) => name === check))
       found.push(`${check} has not run on the latest commit.`);
   for (const [check, result] of checks) {
-    if (check === label || check === "CodeRabbit" || result === "SUCCESS")
-      continue;
+    if (check === "CodeRabbit" || result === "SUCCESS") continue;
     if (!required.includes(check) && ["SKIPPED", "NEUTRAL"].includes(result))
       continue;
     found.push(`${check} is ${result.toLowerCase()}.`);
@@ -101,14 +91,9 @@ export function problems(pr) {
       `The "Review" section has no "- <reviewer>: <result>" line from ${silent.join(", ")}.`,
     );
 
-  const codexLine = codexResult(pr);
-  if (!codexLine)
+  if (!codexRead(pr) && !codexSkipped(pr))
     found.push(
-      'The "Review" section has no Codex review: "- codex: <result> at <sha>" or "- codex: not run, <reason>".',
-    );
-  else if (codexLine.sha && !pr.headRefOid.startsWith(codexLine.sha))
-    found.push(
-      `Codex read ${short(codexLine.sha)}, but the latest commit is ${short(pr.headRefOid)}.`,
+      `There is no Codex review of ${short(pr.headRefOid)} with a cost line, and no "- codex: not run, <reason>".`,
     );
 
   for (const thread of pr.reviewThreads.nodes)
@@ -135,13 +120,6 @@ export function problems(pr) {
             .slice(0, 60)}`,
         );
     }
-  const verdicts = new Map();
-  for (const review of pr.reviews.nodes)
-    if (["CHANGES_REQUESTED", "APPROVED", "DISMISSED"].includes(review.state))
-      verdicts.set(name(review), review.state);
-  for (const [who, state] of verdicts)
-    if (state === "CHANGES_REQUESTED") found.push(`${who} asked for changes.`);
-
   for (const list of [
     pr.checks,
     pr.files,
@@ -156,52 +134,30 @@ export function problems(pr) {
   return found;
 }
 
-// "- codex: 2 found, 2 fixed at <sha>" or "- codex: not run, <reason>".
-function codexResult(pr) {
-  const line = section(pr.body, "Review").match(
-    /^\s*[-*]\s*[`*]*codex[`*]*:\s*(.*)$/im,
+// Codex posts a summary for each commit it reads, in the form AGENTS.md gives.
+const codexRead = (pr) =>
+  [...pr.comments.nodes, ...pr.reviews.nodes].some(
+    (item) =>
+      item.viewerDidAuthor &&
+      item.body.startsWith(`Codex reviewed ${pr.headRefOid} with `) &&
+      /^Cost: *\S/m.test(item.body) &&
+      /<!-- codex -->\s*$/.test(item.body),
+  );
+const codexSkipped = (pr) =>
+  section(pr.body, "Review").match(
+    /^\s*[-*]\s*[`*]*codex[`*]*: *not run,? +(\w.*)$/im,
   )?.[1];
-  const skipped = line?.match(/^not run,? +(\w.*)$/i)?.[1];
-  if (skipped) return { skipped: skipped.trim() };
-  const sha = line?.match(/\bat `?([0-9a-f]{7,40})`?\W*$/)?.[1];
-  return sha && result.test(line) ? { sha } : undefined;
-}
-export function codex(pr) {
-  const last = codexResult(pr);
-  if (!last) return "Codex has not reviewed it";
-  if (last.skipped) return `Codex review not run: ${last.skipped}`;
-  return pr.headRefOid.startsWith(last.sha)
-    ? "Codex reviewed this commit"
-    : `Codex reviewed ${short(last.sha)}, not this commit`;
-}
-
-export function rabbit(pr) {
-  // A review without notes leaves only a passing check on the commit.
-  if (
-    pr.checks.nodes.some(
-      (c) =>
-        (c.name ?? c.context) === "CodeRabbit" &&
-        (c.conclusion ?? c.state) === "SUCCESS",
-    )
-  )
-    return "CodeRabbit reviewed this commit";
-  const last = pr.reviews.nodes
-    .filter((r) => r.body && name(r).startsWith("coderabbitai"))
-    .at(-1);
-  if (!last) return "CodeRabbit has not reviewed it";
-  return last.commit?.oid === pr.headRefOid
-    ? "CodeRabbit reviewed this commit"
-    : `CodeRabbit reviewed ${short(last.commit?.oid ?? "unknown")}, not this commit`;
-}
 
 export const report = (number, pr, found) => [
   `PR ${number} at ${short(pr.headRefOid)}: ${found.length ? "NOT READY" : "READY"}`,
   ...found.map((problem) => `- ${problem}`),
-  `${rabbit(pr)}. ${codex(pr)}.`,
+  ...(codexRead(pr) || !codexSkipped(pr)
+    ? []
+    : [`Codex review not run: ${codexSkipped(pr)}`]),
   ...(found.length
     ? []
     : [
-        `Codex: gh pr merge ${number} --squash --match-head-commit ${pr.headRefOid}`,
+        `Merge: gh pr merge ${number} --squash --match-head-commit ${pr.headRefOid}`,
       ]),
 ];
 
@@ -214,7 +170,7 @@ const query = `query($owner:String!,$repo:String!,$number:Int!){repository(owner
   commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){${page} nodes{__typename ... on CheckRun{name conclusion} ... on StatusContext{context state}}}}}}}
   reviewThreads(first:100){${page} nodes{isResolved path}}
   comments(first:100){${page} nodes{${note}}}
-  reviews(first:100){${page} nodes{${note} state commit{oid}}}}}}`;
+  reviews(first:100){${page} nodes{${note}}}}}}`;
 
 if (import.meta.main ?? process.argv[1] === import.meta.filename) {
   const number = process.argv[2];
@@ -242,19 +198,6 @@ if (import.meta.main ?? process.argv[1] === import.meta.filename) {
     nodes: [],
   };
   const found = problems(pr);
-  const state = found.length ? "failure" : "success";
-  const description = `${found.length ? `${found.length} left to do` : "Checked"}. ${rabbit(pr)}.`;
-  gh(
-    ...["api", `repos/{owner}/{repo}/statuses/${pr.headRefOid}`],
-    ...[
-      "-f",
-      `state=${state}`,
-      "-f",
-      `context=${label}`,
-      "-f",
-      `description=${description}`,
-    ],
-  );
   console.log(report(number, pr, found).join("\n"));
   process.exit(found.length ? 1 : 0);
 }

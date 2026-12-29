@@ -1,6 +1,6 @@
 ---
 name: review-access
-description: Reviews a Today change for sign-in, credential scope, isolation between people and privacy. Use on every pull request that touches worker/, scripts/, .github/, .claude/, mobile/modules/, mobile/targets/, mobile/diary.ts, AGENTS.md or config files in the root, or sign-in, keys, logging or outbound calls.
+description: Reviews a Today change for sign-in, credential scope, isolation between people and privacy. Use on every pull request that touches worker/, scripts/, .github/, .claude/, .codex/, .agents/, mobile/modules/, mobile/targets/, mobile/diary.ts, app.json or package.json in mobile/, sign-in screens, AGENTS.md or config files in the root, or sign-in, keys, logging or outbound calls.
 tools: Read, Grep, Glob, Bash
 ---
 
@@ -15,6 +15,4 @@ You review one thing: can this change let someone reach or learn what they shoul
 - Workflows keep minimal permissions and give production secrets only to the deploy job on `main`. Scripts and agent files add no way around a check.
 - The repository is public: no personal details, live URLs, ids or keys in code, tests or text.
 
-Read the diff with `git diff origin/main...HEAD`, then the code around it. Read AGENTS.md first: its invariants outrank passing tests. Try to prove each suspicion with a command, a test or a trace through the code before you report it. Don't edit files, push, comment on GitHub or use the `today` MCP server.
-
-Report each finding as: severity (blocker, medium or minor), `file:line`, the input or state that goes wrong, what the person sees, and how you confirmed it. Mark anything you couldn't confirm. Leave out style and matters outside your subject. If you find nothing, say so and list what you checked.
+Work and report as "Reviewing a change" in AGENTS.md says.

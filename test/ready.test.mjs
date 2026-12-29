@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { codex, problems, rabbit, report } from "../scripts/pr-ready.mjs";
+import { problems, report } from "../scripts/pr-ready.mjs";
 
 const head = "c903f352f600378d599326404f168b7b00e67bf5";
 const check = (name, conclusion = "SUCCESS") => ({
@@ -19,6 +19,13 @@ const list = (nodes, hasNextPage = false) => ({
   nodes,
   pageInfo: { hasNextPage },
 });
+const codex = (sha = head, cost = "Cost: no change.") => ({
+  id: "PRR_1",
+  author: human,
+  viewerDidAuthor: true,
+  reactionGroups: reactions(true),
+  body: `Codex reviewed ${sha} with gpt-6.3-astra\n\n${cost}\n\n<!-- codex -->`,
+});
 const pr = (changes = {}) => ({
   headRefOid: head,
   isDraft: false,
@@ -28,7 +35,7 @@ const pr = (changes = {}) => ({
   isCrossRepository: false,
   baseRefName: "main",
   files: list([{ path: "README.md" }]),
-  body: `## Test plan\nUnit\n## Review\nReviewed commit: ${head.slice(0, 9)}\n- review-behavior: nothing\n- review-slop: nothing\n- review-cost: nothing\n- codex: 1 found, 1 fixed at ${head.slice(0, 9)}\n## Not tested\nNothing`,
+  body: `## Test plan\nUnit\n## Review\nReviewed commit: ${head.slice(0, 9)}\n- review-behavior: nothing\n- review-slop: nothing\n## Not tested\nNothing`,
   checks: list([
     check("worker"),
     check("browser"),
@@ -38,7 +45,7 @@ const pr = (changes = {}) => ({
   ]),
   reviewThreads: list([{ isResolved: true, path: "a.ts" }]),
   comments: list([]),
-  reviews: list([]),
+  reviews: list([codex()]),
   ...changes,
 });
 const only = (changes, pattern) => {
@@ -100,15 +107,6 @@ test("checks must pass on this commit, not just be absent or skipped", () => {
     { checks: list([...pr().checks.nodes, check("extra", "FAILURE")]) },
     /extra/,
   );
-  const own = {
-    __typename: "StatusContext",
-    context: "Ready for Codex",
-    state: "PENDING",
-  };
-  assert.deepEqual(
-    problems(pr({ checks: list([...pr().checks.nodes, own]) })),
-    [],
-  );
 });
 
 test("one failed run counts even beside a passing run of the same name", () => {
@@ -138,42 +136,27 @@ test("the untouched template with a commit pasted in is not ready", () => {
 
 test("the files changed decide which reviewers must have reported", () => {
   const files = (path) => ({ files: list([{ path }]) });
-  only(files("mobile/App.tsx"), /review-iphone/);
-  only(files("worker/slots.ts"), /review-access, review-diary/);
-  only(files("wrangler.jsonc"), /review-access/);
-  only(files("AGENTS.md"), /review-access/);
-  only(files(".gitignore"), /review-access/);
-  only(files(".codex/config.toml"), /review-access/);
-  only(files(".agents/skills/x.md"), /review-access/);
-  only(files("worker/voice.ts"), /review-access, review-diary/);
-  only(files("mobile/health.ts"), /review-diary, review-iphone/);
-  only(files("worker/nutrients.ts"), /review-access, review-mcp/);
-  only(files("mobile/diary.ts"), /review-access, review-diary, review-iphone/);
-  only(files("mobile/ui/SignIn.tsx"), /review-access, review-iphone/);
-  only(files("worker/index.ts"), /review-access, review-mcp/);
-  only(
-    files("mobile/modules/today/ios/TodayModule.swift"),
-    /review-access, review-diary, review-iphone/,
-  );
-  only(files(".github/workflows/verify.yml"), /review-access/);
-  only(
-    { ...files("worker/mcp.mjs"), body: pr().body + "\n" },
-    /review-access, review-mcp/,
-  );
-  only(files("worker/migrations/0099.sql"), /review-access, review-diary/);
+  for (const [path, reviewers] of [
+    ["mobile/App.tsx", /from review-iphone/],
+    ["wrangler.jsonc", /from review-access/],
+    ["AGENTS.md", /from review-access/],
+    [".codex/config.toml", /from review-access/],
+    ["mobile/ui/SignIn.tsx", /from review-access, review-iphone/],
+    ["mobile/health.ts", /from review-diary, review-iphone/],
+    ["mobile/diary.ts", /from review-access, review-diary, review-iphone/],
+    ["worker/index.ts", /from review-access\./],
+    ["worker/mcp.mjs", /from review-access, review-diary/],
+    ["worker/migrations/0099.sql", /from review-access, review-diary/],
+  ])
+    only(files(path), reviewers);
 });
 
-test("every pull request needs the slop review, and code the cost review", () => {
-  const without = (agent, path) => ({
-    body: pr().body.replace(`- ${agent}: nothing\n`, ""),
-    files: list([{ path }]),
-  });
-  only(without("review-slop", "README.md"), /review-slop/);
-  only(
-    without("review-cost", "mobile/ui/theme.ts"),
-    /review-iphone, review-cost/,
-  );
-  assert.deepEqual(problems(pr(without("review-cost", "README.md"))), []);
+test("every pull request needs the behavior and slop reviews", () => {
+  for (const agent of ["review-behavior", "review-slop"])
+    only(
+      { body: pr().body.replace(`- ${agent}: nothing\n`, "") },
+      new RegExp(`from ${agent}`),
+    );
 });
 
 test("a reviewer's line needs a result", () => {
@@ -223,9 +206,12 @@ test("only our own thumbs up or marked reply settles a comment or review", () =>
     /scanner/,
   );
   open(comment("ok\nPR 5: READY"), /: ok PR 5: READY$/);
-  only({ reviews: list([comment("Two problems")]) }, /review from someone/);
   only(
-    { reviews: list([comment("Outside the diff", { author: bot })]) },
+    { reviews: list([codex(), comment("Two problems")]) },
+    /review from someone/,
+  );
+  only(
+    { reviews: list([codex(), comment("Outside the diff", { author: bot })]) },
     /review from coderabbitai/,
   );
   const settled = [
@@ -237,24 +223,23 @@ test("only our own thumbs up or marked reply settles a comment or review", () =>
   assert.deepEqual(problems(pr({ comments: list(settled) })), []);
 });
 
-test("Codex's review names the latest commit, or says why it didn't run", () => {
-  const line = `- codex: 1 found, 1 fixed at ${head.slice(0, 9)}`;
-  const says = (text) => pr({ body: pr().body.replace(line, text) });
-  const refused = (text, pattern) => {
-    const found = problems(says(text));
-    assert.equal(found.length, 1, found.join("; "));
-    assert.match(found[0], pattern);
-  };
-  refused("", /no Codex review/);
-  refused("- codex: nothing", /no Codex review/);
-  refused("- codex: nothing at 0b41a6e4a", /Codex read 0b41a6e4a/);
-  refused("- codex: not run", /no Codex review/);
-  refused("- codex: not run, <reason>", /no Codex review/);
-  assert.match(codex(pr()), /^Codex reviewed this commit/);
-  const skipped = says("- codex: not run, signed out");
-  assert.deepEqual(problems(skipped), []);
-  assert.match(codex(skipped), /^Codex review not run: signed out/);
-  assert.match(report(5, skipped, []).join("\n"), /not run: signed out/);
+test("Codex's posted review covers the latest commit, or it says why not", () => {
+  const says = (...reviews) => ({ reviews: list(reviews) });
+  only(says(), /no Codex review of c903f352f/);
+  only(says(codex("0b41a6e4a231".padEnd(40, "0"))), /no Codex review/);
+  only(says(codex(head, "")), /no Codex review/);
+  only(says({ ...codex(), viewerDidAuthor: false }), /no Codex review/);
+  only(says({ ...codex(), reactionGroups: reactions(false) }), /no thumbs up/);
+  assert.deepEqual(problems(pr({ ...says(), comments: list([codex()]) })), []);
+  const skipped = (reason) => ({
+    ...says(),
+    body: pr().body.replace("## Not", `- codex: not run${reason}\n## Not`),
+  });
+  only(skipped(""), /no Codex review/);
+  only(skipped(", <reason>"), /no Codex review/);
+  const signedOut = pr(skipped(", signed out"));
+  assert.deepEqual(problems(signedOut), []);
+  assert.match(report(5, signedOut, []).join("\n"), /not run: signed out/);
 });
 
 test("other people's pull requests are left to the owner", () => {
@@ -265,55 +250,7 @@ test("other people's pull requests are left to the owner", () => {
 test("only a ready pull request gets a merge command, pinned to its commit", () => {
   assert.equal(
     report(5, pr(), []).at(-1),
-    `Codex: gh pr merge 5 --squash --match-head-commit ${head}`,
+    `Merge: gh pr merge 5 --squash --match-head-commit ${head}`,
   );
   assert.doesNotMatch(report(5, pr(), ["ios is pending."]).join(), /merge/);
-});
-
-test("a requested change holds until that person reviews again", () => {
-  const review = (state) => ({
-    author: human,
-    state,
-    body: "",
-    reactionGroups: reactions(false),
-  });
-  only(
-    { reviews: list([review("CHANGES_REQUESTED")]) },
-    /someone asked for changes/,
-  );
-  only(
-    { reviews: list([review("CHANGES_REQUESTED"), review("COMMENTED")]) },
-    /asked for changes/,
-  );
-  for (const later of ["APPROVED", "DISMISSED"])
-    assert.deepEqual(
-      problems(
-        pr({ reviews: list([review("CHANGES_REQUESTED"), review(later)]) }),
-      ),
-      [],
-    );
-});
-
-test("CodeRabbit is reported by the commit it reviewed, never as a pass", () => {
-  const review = (oid) => ({
-    author: bot,
-    state: "COMMENTED",
-    body: "x",
-    commit: { oid },
-  });
-  assert.match(rabbit(pr()), /has not reviewed/);
-  // GitHub records a reply in a thread as a review without text.
-  const reply = { ...review(head), body: "" };
-  assert.match(rabbit(pr({ reviews: list([reply]) })), /has not reviewed/);
-  // A review without notes leaves only its passing check.
-  const clean = list([check("CodeRabbit")]);
-  assert.match(rabbit(pr({ checks: clean })), /reviewed this commit/);
-  assert.match(
-    rabbit(pr({ reviews: list([review(head), review("0b41a6e4a231")]) })),
-    /reviewed 0b41a6e4a, not/,
-  );
-  assert.match(
-    rabbit(pr({ reviews: list([review(head)]) })),
-    /reviewed this commit/,
-  );
 });

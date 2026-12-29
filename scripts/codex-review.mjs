@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const model = "gpt-6.3-astra";
+const effort = "medium";
 // Connected tools and saved command rules work outside Codex's sandbox, and the
 // tools include the owner's real diary. They come from the user's config, rules
 // and ChatGPT account, so all three are off.
@@ -22,7 +23,8 @@ export const options = (folder, report) => [
   ...["--sandbox", "read-only", "--config", 'approval_policy="never"'],
   ...["--config", 'web_search="disabled"'],
   ...off.flatMap((feature) => ["--disable", feature]),
-  ...["--model", model, "--cd", folder, "--output-last-message", report, "-"],
+  ...["--model", model, "--config", `model_reasoning_effort="${effort}"`],
+  ...["--cd", folder, "--output-last-message", report, "-"],
 ];
 
 // The request and the test plan, without what earlier reviewers concluded.
@@ -47,7 +49,7 @@ ${issues.map((issue) => `# Ticket ${issue.number}: ${issue.title}\n\n${issue.bod
 `;
 }
 
-async function review(number, branch, temp) {
+async function review(number, branch, temp, stop) {
   const run = (command, ...args) =>
     execFileSync(command, args, { encoding: "utf8" }).trim();
   const fields = "title,body,headRefOid,isCrossRepository,author";
@@ -73,9 +75,10 @@ async function review(number, branch, temp) {
     stdio: ["pipe", "ignore", "inherit"],
     env: { HOME, PATH, TMPDIR, USER },
     timeout: 45 * 60 * 1000,
+    signal: stop.signal,
   });
-  for (const signal of ["SIGINT", "SIGTERM"])
-    process.once(signal, () => child.kill());
+  // Codex can stop before it reads this. Its exit status tells.
+  child.stdin.on("error", () => {});
   child.stdin.end(brief(pr, issues, base));
   const status = await new Promise((done, fail) =>
     child.on("error", fail).on("exit", done),
@@ -92,9 +95,13 @@ if (import.meta.main ?? process.argv[1] === import.meta.filename) {
     );
     process.exit(2);
   }
+  // Without these, stopping the script would leave Codex running.
+  const stop = new AbortController();
+  for (const signal of ["SIGINT", "SIGTERM"])
+    process.once(signal, () => stop.abort());
   const temp = mkdtempSync(join(tmpdir(), "codex-review-"));
   try {
-    console.log(await review(number, branch, temp));
+    console.log(await review(number, branch, temp, stop));
   } catch (error) {
     console.log(`Codex review: NOT RUN. ${error.message}`);
     process.exitCode = 2;

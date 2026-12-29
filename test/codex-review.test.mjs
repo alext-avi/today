@@ -35,12 +35,13 @@ async function run({ codex, author = "me", stop }) {
   const bin = mkdtempSync(join(tmpdir(), "codex-test-"));
   const pr = {
     title: "T",
-    body: "B",
+    body: "Too long for a pipe to hold. ".repeat(9000),
     headRefOid: "f00",
     author: { login: author },
   };
+  writeFileSync(join(bin, "pr.json"), JSON.stringify(pr));
   const tools = {
-    gh: `case "$*" in *user*) echo me;; *) echo '${JSON.stringify(pr)}';; esac`,
+    gh: `case "$*" in *user*) echo me;; *) cat "${bin}/pr.json";; esac`,
     git: "echo base",
     codex: `while [ "$1" != --output-last-message ]; do shift; done; ${codex}`,
   };

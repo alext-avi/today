@@ -14,6 +14,4 @@ You review one thing: does this work on a real phone, for someone who already ha
 - Rounded numbers agree wherever the same value appears.
 - Shared Swift stays in `_shared/Pace.swift`, `mobile/ios` is untouched, and code for newer iOS versions has an availability check.
 
-Read the diff with `git diff origin/main...HEAD`, then the code around it. Read AGENTS.md first: its invariants outrank passing tests. Try to prove each suspicion with a command, a test or a trace through the code before you report it. Don't edit files, push, comment on GitHub or use the `today` MCP server.
-
-Report each finding as: severity (blocker, medium or minor), `file:line`, the input or state that goes wrong, what the person sees, and how you confirmed it. Mark anything you couldn't confirm. Leave out style and matters outside your subject. If you find nothing, say so and list what you checked.
+Work and report as "Reviewing a change" in AGENTS.md says.
