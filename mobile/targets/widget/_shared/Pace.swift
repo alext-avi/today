@@ -55,6 +55,16 @@ extension NutrientKey: AppEnum {
   ]
 }
 #endif
+extension NutrientKey {
+  var spokenUnit: String {
+    switch unit {
+    case "kcal": return "calories"
+    case "mg": return "milligrams"
+    case "µg": return "micrograms"
+    default: return "grams"
+    }
+  }
+}
 func quantity(_ value: Double) -> String {
   value.formatted(.number.precision(.fractionLength(0...3)))
 }
@@ -71,14 +81,18 @@ struct DailyTarget: Codable {
     quantity(total) + (unknown > 0 ? "+" : "") + " / " + quantity(amount) + " " + unit
   }
   var missing: String { unknown > 0 ? " · " + String(unknown) + " unknown" : "" }
+  // Distance from the pace marker, without the noise of decimal arithmetic.
+  func gap(_ fraction: Double) -> Double {
+    ((total - amount * fraction) * 1_000_000).rounded() / 1_000_000
+  }
   func state(_ fraction: Double) -> String {
     if direction == "min" {
       if total >= amount { return "✓ Met" }
       if unknown > 0 { return "Incomplete" }
-      return total < amount * fraction ? "Behind" : "On pace"
+      return gap(fraction) < 0 ? "Behind" : "On pace"
     }
     if total > amount { return "Over" }
-    if total >= amount * 0.8 || total > amount * fraction { return "Nearing" }
+    if total >= amount * 0.8 || gap(fraction) > 0 { return "Nearing" }
     return unknown > 0 ? "Incomplete" : "Within"
   }
   func detail(_ fraction: Double) -> String {
@@ -89,6 +103,65 @@ struct DailyTarget: Codable {
     return state(fraction) + missing + remaining
   }
 }
+// How far one metric is from its pace marker, such as "Protein pace · 13 g behind".
+struct HeaderPace {
+  let label, gap, spoken: String
+  static func label(_ key: String) -> String? {
+    NutrientKey(rawValue: key).map { ($0 == .calories ? "Calorie" : $0.label) + " pace" }
+  }
+  init(label: String, gap: String, spoken: String? = nil) {
+    self.label = label
+    self.gap = gap
+    self.spoken = label + ", " + (spoken ?? gap)
+  }
+  init(_ t: DailyTarget, label: String, fraction: Double) {
+    let least = t.direction == "min"
+    let over = !least && t.total > t.amount
+    let diff = over ? t.total - t.amount : t.gap(fraction)
+    let size = abs(diff)
+    // Over the limit, match the row. With unknown amounts, "up to" rounds up, the rest down.
+    let scale: Double = over ? 1000 : t.key == "calories" || size >= 10 ? 1 : 10
+    let rule: FloatingPointRoundingRule =
+      over || t.unknown == 0 ? .toNearestOrAwayFromZero : least && diff < 0 ? .up : .down
+    let amount = ((size * scale * 10000).rounded() / 10000).rounded(rule) / scale
+    // Foods with an unknown amount can only raise the total.
+    let rest = " under, \(t.unknown) unknown"
+    let mayRise = !least && diff < 0 && t.unknown > 0
+    guard amount > 0 else {
+      self.init(
+        label: label,
+        gap: over
+          ? "over limit"
+          : mayRise
+            ? "just" + rest
+            // Too small to show, but the row says which side it is on.
+            : !least && diff > 0
+              ? "just over pace"
+              : t.unknown > 0
+                ? (least ? "on pace or ahead" : "on pace or over")
+                : least && diff < 0 ? "just behind" : "on pace")
+      return
+    }
+    let place =
+      over
+      ? "over limit"
+      : least ? (diff < 0 ? "behind" : "ahead") : (diff < 0 ? "under pace" : "over pace")
+    var unit = t.nutrient?.spokenUnit ?? t.unit
+    if amount == 1 { unit = String(unit.dropLast()) }
+    if mayRise {
+      self.init(
+        label: label, gap: quantity(amount) + " " + t.unit + rest,
+        spoken: quantity(amount) + " " + unit + rest)
+      return
+    }
+    let limit = t.unknown == 0 ? "" : diff < 0 ? "up to " : "at least "
+    self.init(
+      label: label,
+      gap: (diff < 0 ? limit : "") + quantity(amount) + (diff > 0 && t.unknown > 0 ? "+ " : " ")
+        + t.unit + " " + place,
+      spoken: limit + quantity(amount) + " " + unit + " " + place)
+  }
+}
 struct Goals: Codable {
   let calories: Int
   let protein: Double
@@ -96,6 +169,22 @@ struct Goals: Codable {
   var wake: String? = nil
   var sleep: String? = nil
 }
+// WidgetKit persists configuration after sign-out. Only opaque choices from
+// the current sign-in may resolve to nutrients.
+struct WidgetChoices {
+  static let storageKey = "widgetChoiceIDs"
+  static func fresh() -> [String: String] {
+    Dictionary(uniqueKeysWithValues: NutrientKey.allCases.map { ($0.rawValue, UUID().uuidString) })
+  }
+  static var current: WidgetChoices {
+    WidgetChoices(ids: UserDefaults(suiteName: group)?.dictionary(forKey: storageKey) as? [String: String] ?? [:])
+  }
+  let ids: [String: String]
+  func key(_ id: String) -> NutrientKey? {
+    ids.first { $0.value == id }.flatMap { NutrientKey(rawValue: $0.key) }
+  }
+}
+
 struct Summary: Codable {
   let day, zone, asOf: String
   let calories: Int
@@ -118,8 +207,45 @@ struct Summary: Codable {
     }
     return list
   }
+  // Calories, then the nutrients a widget asks for, or else the first pinned ones.
+  // `hidden` counts the ones that didn't fit.
+  func shown(_ chosen: [String], limit: Int) -> (rows: [DailyTarget], hidden: Int) {
+    let calories = metrics.filter { $0.key == "calories" }
+    let pinned = metrics.filter { $0.pinned && $0.key != "calories" }
+    var picked: [DailyTarget] = []
+    for key in chosen {
+      if let t = pinned.first(where: { $0.key == key }), !picked.contains(where: { $0.key == key }) {
+        picked.append(t)
+      }
+    }
+    // Unpinned or removed goals can't leave the widget empty.
+    let list = picked.isEmpty ? pinned : picked
+    return (calories + list.prefix(limit), max(0, list.count - limit))
+  }
   func marker(_ t: DailyTarget, _ date: Date) -> Double {
     t.key == "calories" ? elapsed(date) : proteinFraction
+  }
+  // Missing and unpinned choices both fall back to calories. The push
+  // digest deliberately excludes unpinned goals, including their removal.
+  func pace(_ chosen: String?, _ date: Date) -> HeaderPace? {
+    guard day.isEmpty || valid(date), goals != nil else { return nil }
+    let list = metrics.filter { $0.pinned }
+    let selected = chosen.flatMap { NutrientKey(rawValue: $0) }
+    let key = selected ?? .protein
+    guard let t = list.first(where: { $0.nutrient == key }) ?? list.first(where: { $0.nutrient == .calories }),
+      let label = HeaderPace.label(t.key) else { return nil }
+    return HeaderPace(t, label: label, fraction: marker(t, date))
+  }
+  // When these totals were fetched, if that was long enough ago to matter. Widgets
+  // normally refresh about every 20 minutes. The last entry of a timeline is an hour
+  // on, so a little under that still shows it when the phone and server clocks differ.
+  func staleSince(_ date: Date) -> Date? {
+    guard
+      let time = try? Date(
+        asOf, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)),
+      date.timeIntervalSince(time) >= 55 * 60
+    else { return nil }
+    return time
   }
   var calendar: Calendar {
     var c = Calendar(identifier: .gregorian)
@@ -215,6 +341,39 @@ struct SummaryStore {
   }
 }
 
+// The app icon's sunrise, from scripts/icon.swift, cropped to the drawing.
+struct SunriseMark: View {
+  let sun, horizon: Color
+  var body: some View {
+    Canvas { ctx, size in
+      let k = size.width / 734
+      func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: (x - 145) * k, y: (818 - y) * k) }
+      func line(_ a: CGPoint, _ b: CGPoint, _ width: Double, _ color: Color) {
+        let path = Path {
+          $0.move(to: a)
+          $0.addLine(to: b)
+        }
+        ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width * k, lineCap: .round))
+      }
+      for i in 0...6 {
+        let angle = Double(i) * .pi / 6
+        line(
+          at(512 + 277 * cos(angle), 451 + 277 * sin(angle)),
+          at(512 + 341 * cos(angle), 451 + 341 * sin(angle)), 51, sun)
+      }
+      let disc = Path {
+        $0.addArc(
+          center: at(512, 451), radius: 204 * k, startAngle: .degrees(180), endAngle: .degrees(0),
+          clockwise: false)
+        $0.closeSubpath()
+      }
+      ctx.fill(disc, with: .color(sun))
+      for (y, w) in [(355.0, 322.0), (226.0, 185.0)] {
+        line(at(512 - w, y), at(512 + w, y), 67, horizon)
+      }
+    }.aspectRatio(734 / 626, contentMode: .fit).accessibilityHidden(true)
+  }
+}
 struct PaceBar: View {
   let fraction, marker: Double
   let tint: Color
