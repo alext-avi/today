@@ -169,3 +169,22 @@ test("a search for an unknown reference is bounded", async () => {
   assert.equal(result.length, 0);
   assert.ok(rows < 5000, "read " + rows);
 });
+
+test("matching a client receipt uses the request index even with a full event history", async () => {
+  const requestId = crypto.randomUUID();
+  await diagnostics(db).record(requestId, "widget", "register", 200, 25, "one");
+  const { rows } = await reads((d) =>
+    diagnostics(d).receive("one", {
+      events: [
+        {
+          source: "widget",
+          requestId,
+          result: "timeline",
+          at: Date.now(),
+          ms: 412,
+        },
+      ],
+    }),
+  );
+  assert.ok(rows < 10, "read " + rows);
+});
