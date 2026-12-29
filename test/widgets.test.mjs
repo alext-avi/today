@@ -226,7 +226,7 @@ test("every write is noticed with all its arguments, reads and refusals aren't",
   await store.welcomeGoals({ calories: 1900 });
   assert.equal(count, 1);
   const { day } = await diary().today();
-  await store.saveActivity({ day, calories: 100 });
+  await store.saveActivity({ day, reading: null });
   assert.equal(count, 2);
   count = 1;
   // Committed, but the result couldn't be read back.

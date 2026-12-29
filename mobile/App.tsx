@@ -7,7 +7,7 @@ import {
   type Amounts,
 } from "./ui/Targets";
 import { toSend, type Level, type Reading } from "./activity";
-import { ActivityChoice, activityText } from "./ui/ActivityChoice";
+import { ActivityChoice } from "./ui/ActivityChoice";
 import { catalog, keys, type Direction, type Nutrient } from "./nutrients";
 import { MealSlots, SlotPicker, SlotReminders } from "./ui/MealSlots";
 import { ResponseError } from "./outcomes";
@@ -395,19 +395,19 @@ function Dashboard() {
       const last = counting.current;
       // Around midnight, the phone may have read a different day than the server's.
       const sameDay = early === d.day && day(d.zone) === d.day;
-      const calories =
+      const send =
         last && sameDay && reading !== undefined
           ? toSend(reading, d.activity, {
               mine: last.day === d.day,
               minutes: (Date.now() - last.at) / 60000,
             })
           : undefined;
-      if (calories !== undefined)
+      if (send !== undefined)
         try {
           // Noted first. The server may store it even if its answer gets lost.
           counting.current = { day: d.day, at: last!.at };
           await Storage.setItem("counting", d.day);
-          d = await api(k, "activity", { day: d.day, calories });
+          d = await api(k, "activity", { day: d.day, reading: send });
           setData(d);
           counting.current.at = Date.now();
           await store();
@@ -833,7 +833,7 @@ function Dashboard() {
               value={current.calories}
               goal={dayGoal}
               direction={current.goals.calorieDirection}
-              note={current.activity ? activityText(current.activity) : ""}
+              activity={current.activity}
             />
             {(
               current.targets ?? [
@@ -1323,8 +1323,7 @@ function Dashboard() {
                 <Text style={s.bold}>Daily goals</Text>
                 {!!current?.activity && (
                   <Text style={s.small}>
-                    Calories are your goal for a day you barely move. Activity
-                    is added on top.
+                    Calories are your base. Activity is added on top.
                   </Text>
                 )}
                 <View style={s.group}>{calField}</View>

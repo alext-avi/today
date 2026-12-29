@@ -1,17 +1,90 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Platform, Text, View } from "react-native";
-import { levels, percent, type Activity, type Level } from "../activity";
+import {
+  AccessibilityInfo,
+  Platform,
+  Pressable,
+  Text,
+  View,
+} from "react-native";
+import { levels, share, type Activity, type Level } from "../activity";
 import { validCalories } from "../welcome";
 import { Button, Field } from "./Controls";
 import { useTheme } from "./Theme";
 
-const names = { lower: "Lower", standard: "Standard", higher: "Higher" };
-// What a day's activity adds, for beside the calorie goal.
-export function activityText({ calories, goal }: Activity) {
-  if (calories === null) return "Activity isn’t included yet";
-  const n = (v: number) => v.toLocaleString("en-US");
-  const added = calories < 10 ? "less than 10" : `about ${n(calories)}`;
-  return `${n(goal - calories)} base + ${added} from activity`;
+const names = {
+  lower: ["Lower", "Losing weight"],
+  standard: ["Standard", "Maintaining"],
+  higher: ["Higher", "Full fuel"],
+};
+const n = (v: number) => v.toLocaleString("en-US");
+// How the day's calorie goal is made up.
+export const activityText = ({ calories, goal }: Activity) =>
+  calories === null
+    ? "Activity isn’t included yet"
+    : `${n(goal - calories)} base + ${n(calories)} activity`;
+
+// The base and the activity as parts of one bar. null draws the activity as an outline.
+function DayBar({ base, added }: { base: number; added: number | null }) {
+  const { s, green, mint, dim } = useTheme();
+  const parts = [
+    { color: green, text: `${n(base)} base`, size: base },
+    {
+      color: mint,
+      text: added === null ? "+ activity" : `${n(added)} activity`,
+      size: added ?? base / 4,
+    },
+  ];
+  const look = (i: number) =>
+    i && added === null
+      ? { borderWidth: 2, borderStyle: "dashed" as const, borderColor: dim }
+      : { backgroundColor: parts[i].color };
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${n(base)} base + ${added === null ? "" : n(added) + " "}activity`}
+      style={{ gap: 10 }}
+    >
+      <View style={{ flexDirection: "row", gap: 4, height: 28 }}>
+        {parts.map((p, i) => (
+          <View key={i} style={[{ flex: p.size, borderRadius: 8 }, look(i)]} />
+        ))}
+      </View>
+      <View style={s.row}>
+        {parts.map((p, i) => (
+          <View
+            key={i}
+            style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+          >
+            <View
+              style={[{ width: 12, height: 12, borderRadius: 6 }, look(i)]}
+            />
+            <Text style={s.bold}>{p.text}</Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+// An explanation that stays out of the way until someone wants it.
+function More({ title, children }: { title: string; children: string }) {
+  const { s } = useTheme();
+  const [open, setOpen] = useState(false);
+  return (
+    <View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        aria-expanded={open}
+        onPress={() => setOpen(!open)}
+        style={{ minHeight: 44, justifyContent: "center" }}
+      >
+        <Text style={s.bold}>
+          {title} {open ? "−" : "+"}
+        </Text>
+      </Pressable>
+      {open && <Text style={s.body}>{children}</Text>}
+    </View>
+  );
 }
 
 // Whether this iPhone reads Apple Health for it. A chat app or another phone may have
@@ -25,6 +98,7 @@ export function ActivityChoice({
   reading,
   busy,
   save,
+  skip,
 }: {
   // The base goal, or null when none is set.
   goal: number | null;
@@ -33,8 +107,10 @@ export function ActivityChoice({
   busy: boolean;
   // Asks for Health access first when turning it on.
   save: (level: Level | "off", calories?: number) => void;
+  // Says no and moves on, in setup.
+  skip?: () => void;
 }) {
-  const { s } = useTheme();
+  const { s, ink, soft, green, stack } = useTheme();
   const [base, setBase] = useState(goal ? String(goal) : "");
   const [level, setLevel] = useState<Level>("standard");
   const [from, setFrom] = useState(goal);
@@ -60,79 +136,107 @@ export function ActivityChoice({
       </Text>
     );
   const chosen = activity?.level ?? level;
-  const [moving, other] = percent(chosen);
+  const { moving, other } = share[chosen];
+  const problem = !activity
+    ? ""
+    : reading === "off"
+      ? "This iPhone isn’t sending your activity."
+      : activity.calories !== null
+        ? ""
+        : reading === "failed"
+          ? "Couldn’t read Apple Health. Today will try again."
+          : "No activity found in Apple Health yet.";
   return (
     <>
-      {!activity && (
-        <>
-          <Field
-            label="Goal for a day you barely move · kcal"
-            numeric
-            value={base}
-            set={setBase}
-          />
-          <Text style={s.small}>
-            Don’t use a maintenance number. It usually includes normal movement,
-            which would then count twice.
-          </Text>
-        </>
+      <DayBar
+        base={validCalories(base) && !activity ? Number(base) : goal}
+        added={activity?.calories ?? null}
+      />
+      {!!problem && (
+        <Text accessibilityLiveRegion="polite" style={s.bold}>
+          {problem}
+        </Text>
       )}
-      <View accessibilityRole="radiogroup" style={{ gap: 8 }}>
-        {levels.map((l) => (
-          <Button
-            key={l}
-            text={(l === chosen ? "✓ " : "") + names[l]}
-            checked={l === chosen}
-            muted={l !== chosen}
-            disabled={busy}
-            press={() => (activity ? l !== chosen && save(l) : setLevel(l))}
-          />
-        ))}
-      </View>
-      <Text style={s.small}>
-        {`Adds ${moving}% of active calories from runs, walks, rides and other workouts with distance, and ${other}% of everything else.`}
-      </Text>
-      {activity ? (
-        <>
-          <Text accessibilityLiveRegion="polite" style={s.bold}>
-            {result}
-          </Text>
-          <Text style={s.small}>
-            {reading === "off"
-              ? "This iPhone isn’t sending your activity."
-              : activity.calories === null && reading === "failed"
-                ? "Today couldn’t read Apple Health just now. It tries again when you open the app."
-                : activity.calories === null
-                  ? "Today found no activity in Apple Health. iOS doesn’t say why. To check, open the Health app, tap your picture, then Apps, then Today, and allow Active Energy and Workouts."
-                  : "Missing a workout? Open the Health app, tap your picture, then Apps, then Today, and allow Active Energy and Workouts."}
-          </Text>
-          {reading === "off" && (
-            <Button
-              text="Read activity on this iPhone"
+      {activity && reading === "off" && (
+        <Button
+          text="Read activity on this iPhone"
+          disabled={busy}
+          press={() => save(activity.level)}
+        />
+      )}
+      {!activity && (
+        <Field
+          label="Base for a day you barely move · kcal"
+          numeric
+          value={base}
+          set={setBase}
+        />
+      )}
+      <View
+        accessibilityRole="radiogroup"
+        style={{ flexDirection: stack ? "column" : "row", gap: 8 }}
+      >
+        {levels.map((l) => {
+          const on = l === chosen;
+          const color = on ? "white" : ink;
+          return (
+            <Pressable
+              key={l}
+              accessibilityRole="radio"
+              accessibilityLabel={names[l].join(", ")}
+              accessibilityState={{ checked: on, disabled: busy }}
+              aria-checked={on}
               disabled={busy}
-              press={() => save(activity.level)}
-            />
-          )}
-          <Button
-            muted
-            text="Stop counting activity"
-            disabled={busy}
-            press={() => save("off")}
-          />
-        </>
+              onPress={() => (activity ? !on && save(l) : setLevel(l))}
+              style={{
+                flex: stack ? undefined : 1,
+                minHeight: 60,
+                padding: 8,
+                borderRadius: 14,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: on ? green : soft,
+              }}
+            >
+              <Text style={[s.bold, { color }]}>
+                {(on ? "✓ " : "") + names[l][0]}
+              </Text>
+              <Text style={[s.small, { color, fontSize: 13 }]}>
+                {names[l][1]}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {activity ? (
+        <Button
+          muted
+          text="Stop counting activity"
+          disabled={busy}
+          press={() => save("off")}
+        />
       ) : (
         <>
-          <Text style={s.small}>
-            iOS may ask to share your active energy and workouts next. Today’s
-            server gets one total for the day, never your workouts.
-          </Text>
+          <Text style={s.small}>Next: allow Active Energy and Workouts.</Text>
           <Button
             text="Count my activity"
             disabled={busy || !validCalories(base)}
             press={() => save(level, Number(base))}
           />
+          {skip && (
+            <Button muted text="No thanks" disabled={busy} press={skip} />
+          )}
         </>
       )}
+      {activity && reading !== "off" && (
+        <More title="Missing a workout?">
+          In the Health app, tap your picture, then Apps, then Today. Allow
+          Active Energy and Workouts. iOS doesn’t tell Today if they’re off.
+        </More>
+      )}
+      <More title="How it works">
+        {`${names[chosen][0]} adds ${moving * 100}% of the active calories from runs, walks, rides and other distance workouts, and ${other * 100}% of everything else.\n\nThis is a starting point. How your weight changes over a few weeks is the better guide.\n\nYour base shouldn’t be a maintenance number, which already includes normal movement.\n\nToday’s server gets two totals for the day, never your workouts.`}
+      </More>
     </>
   );
 }

@@ -791,7 +791,7 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     const tool = tools.find((t) => t.name === "set_activity");
     assert.equal(tool.annotations.destructiveHint, true);
     const { day } = await read("/v1/today", { headers: bobAuth });
-    const total = { day, calories: 640 };
+    const total = { day, reading: { moving: 600, other: 200 } };
     for (const token of [bob.widget, bob.targets, bob.log, writer.key])
       await request("/v1/activity", json(total, as(token)), 401);
     const sent = await read("/v1/activity", json(total, bobAuth));

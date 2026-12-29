@@ -63,9 +63,10 @@ const welcomeGoals = z
   })
   .refine((p) => Object.keys(p).length > 0);
 // From the phone only. Not in schemas, which would make it a chat tool.
+const kcal = z.int().nonnegative().max(20000);
 const activityTotal = z.strictObject({
   day: z.iso.date(),
-  calories: z.int().nonnegative().max(20000).nullable(),
+  reading: z.strictObject({ moving: kcal, other: kcal }).nullable(),
 });
 const existing = z.object({ id, revision: z.int().positive() });
 export const schemas = {
@@ -310,7 +311,7 @@ export function diary(
   }
   const goalsQuery = () =>
     sql(
-      "SELECT calories,direction AS calorieDirection,wake,sleep,activity,iif(activity_day=?,activity_calories,NULL) AS measured FROM settings WHERE user_id=?",
+      "SELECT calories,direction AS calorieDirection,wake,sleep,activity,iif(activity_day=?,activity_moving,NULL) AS moving,activity_other AS other FROM settings WHERE user_id=?",
       day,
       user,
     );
@@ -336,11 +337,20 @@ export function diary(
           wake: string;
           sleep: string;
           activity: Level | null;
-          measured: number | null;
+          moving: number | null;
+          other: number | null;
         }
       | undefined;
-    const { activity: level = null, measured = null, ...goal } = row ?? {};
-    const added = level && measured !== null ? credit(measured, level) : null;
+    const {
+      activity: level = null,
+      moving = null,
+      other = null,
+      ...goal
+    } = row ?? {};
+    const added =
+      level && moving !== null && other !== null
+        ? credit({ moving, other }, level)
+        : null;
     const total = row ? row.calories + (added ?? 0) : 0;
     const activity: Activity | null = level && {
       level,
@@ -366,7 +376,7 @@ export function diary(
       activity,
       goals: row
         ? {
-            ...(goal as Omit<typeof row, "activity" | "measured">),
+            ...(goal as Omit<typeof row, "activity" | "moving" | "other">),
             protein: proteinTarget?.amount ?? 0,
             proteinEnabled: !!proteinTarget,
           }
@@ -636,7 +646,7 @@ export function diary(
         // it without a base goal given for this.
         const { meta } = await sql(
           level === "off"
-            ? "UPDATE settings SET calories=coalesce(?2,calories),activity=NULL,activity_day=NULL,activity_calories=NULL WHERE user_id=?1"
+            ? "UPDATE settings SET calories=coalesce(?2,calories),activity=NULL,activity_day=NULL,activity_moving=NULL,activity_other=NULL WHERE user_id=?1"
             : "UPDATE settings SET calories=coalesce(?2,calories),activity=?3 WHERE user_id=?1 AND (activity IS NOT NULL OR ?2 IS NOT NULL)",
           user,
           calories ?? null,
@@ -971,10 +981,11 @@ export function diary(
       const total = activityTotal.parse(raw);
       if (total.day === day)
         await sql(
-          "UPDATE settings SET activity_day=?2,activity_calories=?3 WHERE user_id=?1 AND activity IS NOT NULL",
+          "UPDATE settings SET activity_day=?2,activity_moving=?3,activity_other=?4 WHERE user_id=?1 AND activity IS NOT NULL",
           user,
           day,
-          total.calories,
+          total.reading?.moving ?? null,
+          total.reading?.other ?? null,
         ).run();
       return today();
     },

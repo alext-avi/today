@@ -50,6 +50,9 @@ test.beforeEach(async ({ request }) => {
 test.afterEach(async ({ request }) => {
   await request.post("/v1/set_activity", { headers, data: { level: "off" } });
 });
+// The bar says both parts as one label. The day's card has them as text.
+const parts = (page: Page, text: string | RegExp) =>
+  page.getByLabel(text).or(page.getByText(text)).first();
 const today = async (page: Page) =>
   (await page.request.get("/v1/today", { headers })).json();
 async function turnOn(page: Page) {
@@ -70,9 +73,27 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   await page.getByLabel("Settings", { exact: true }).click();
   await button(page, "Review setup").click();
   await button(page, "Skip for now").click();
-  const base = page.getByLabel("Goal for a day you barely move · kcal");
+  const base = page.getByLabel("Base for a day you barely move · kcal");
   await expect(base).toHaveValue("1800");
-  await expect(page.getByText(/90% of active calories/)).toBeVisible();
+  // Explanations wait for a tap, and saying no needs no scrolling on a small iPhone
+  // with its status bar.
+  await expect(page.getByText(/90% of the active calories/)).toHaveCount(0);
+  const full = page.viewportSize()!;
+  await page.setViewportSize({ width: 375, height: 640 });
+  for (const name of ["Count my activity", "No thanks"])
+    await expect(button(page, name)).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath("activity-small.png") });
+  await page.setViewportSize(full);
+  await button(page, "How it works +").click();
+  for (const [level, text] of [
+    ["Lower", /adds 70% of .* and 40% of/],
+    ["Higher", /adds 100% of .* and 60% of/],
+    ["Standard", /adds 90% of .* and 50% of/],
+  ] as const) {
+    await page.getByRole("radio", { name: level }).click();
+    await expect(page.getByText(text)).toBeVisible();
+  }
+  await button(page, "How it works −").click();
   // Nothing is asked or changed before the person chooses.
   expect(await page.evaluate("asked")).toBe(0);
   expect((await today(page)).activity).toBeNull();
@@ -81,20 +102,18 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   await expect(button(page, "Count my activity")).toBeDisabled();
   await base.fill("1700");
   await button(page, "Count my activity").click();
-  const parts = page.getByText("1,700 base + about 640 from activity");
-  await expect(parts).toBeVisible();
+  const added = parts(page, "1,700 base + 640 activity");
+  await expect(added).toBeVisible();
   expect(await page.evaluate("asked")).toBe(1);
   await shot("activity-setup-on");
   await page.getByRole("radio", { name: "Lower" }).click();
-  await expect(
-    page.getByText("1,700 base + about 480 from activity"),
-  ).toBeVisible();
+  await expect(parts(page, "1,700 base + 500 activity")).toBeVisible();
   await page.getByRole("radio", { name: "Standard" }).click();
-  await expect(parts).toBeVisible();
+  await expect(added).toBeVisible();
   await button(page, "Back").click();
   await expect(page.getByLabel("Calories · kcal")).toHaveValue("1700");
   await button(page, "Close setup").click();
-  await expect(parts).toBeVisible();
+  await expect(added).toBeVisible();
   await expect(page.getByText("/ 2340 kcal")).toBeVisible();
   await shot("activity-day");
   expect(JSON.parse(await page.evaluate("saved")).goals.calories).toBe(2340);
@@ -108,25 +127,34 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   // Changing the level keeps Settings and its unsaved edits open.
   await page.getByLabel("Protein · g").fill("99");
   await page.getByRole("radio", { name: "Lower" }).click();
-  await expect(page.getByText(/about 480 from/).first()).toBeVisible();
+  await expect(parts(page, /base \+ 500 activity/)).toBeVisible();
   await expect(page.getByLabel("Protein · g")).toHaveValue("99");
   await button(page, "Stop counting activity").click();
   await expect(page.getByText("/ 1700 kcal")).toBeVisible();
-  await expect(parts).toHaveCount(0);
+  await expect(added).toHaveCount(0);
 });
 
 for (const [name, reading, text] of [
-  ["energy without workouts", { moving: 0, other: 800 }, "about 400 from"],
-  ["workouts without energy", { moving: 500, other: 0 }, "about 450 from"],
-  ["nothing readable", null, "Activity isn’t included yet"],
-  ["a locked phone", "locked", /couldn’t read Apple Health just now/],
+  [
+    "energy without workouts",
+    { moving: 0, other: 800 },
+    /base \+ 400 activity/,
+  ],
+  [
+    "workouts without energy",
+    { moving: 500, other: 0 },
+    /base \+ 450 activity/,
+  ],
+  ["nothing readable", null, "No activity found in Apple Health yet."],
+  ["a locked phone", "locked", /Couldn’t read Apple Health/],
 ] as const)
   test("the day is true with " + name, async ({ page }, info) => {
     await phone(page, reading);
     await turnOn(page);
-    await expect(page.getByText(text)).toBeVisible();
+    await expect(parts(page, text)).toBeVisible();
     if (reading === null) {
-      await expect(page.getByText(/iOS doesn’t say why/)).toBeVisible();
+      await button(page, "Missing a workout? +").click();
+      await expect(page.getByText(/iOS doesn’t tell Today/)).toBeVisible();
       await page.screenshot({
         path: info.outputPath("activity-no-data.png"),
         fullPage: true,
@@ -142,11 +170,11 @@ test("only a real change is sent, and a locked phone keeps the last total", asyn
 }) => {
   const sent: unknown[] = [];
   page.on("request", (r) => {
-    if (r.url().endsWith("/v1/activity")) sent.push(r.postDataJSON().calories);
+    if (r.url().endsWith("/v1/activity")) sent.push(r.postDataJSON().reading);
   });
   await phone(page, { moving: 600, other: 200 });
   await turnOn(page);
-  await expect(page.getByText(/about 640 from/)).toBeVisible();
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
   await button(page, "Close setup").click();
   const again = async (reading: Reading | null | "locked") => {
     const done = page.waitForResponse((r) => r.url().endsWith("/v1/today"));
@@ -156,15 +184,19 @@ test("only a real change is sent, and a locked phone keeps the last total", asyn
   await again({ moving: 600, other: 200 });
   for (const reading of [{ moving: 600, other: 230 }, "locked"] as const) {
     await again(reading);
-    await expect(page.getByText(/about 640 from/)).toBeVisible();
+    await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
   }
-  expect(sent).toEqual([640]);
+  expect(sent).toEqual([{ moving: 600, other: 200 }]);
   // The workout was deleted in Health.
   await again({ moving: 0, other: 200 });
-  await expect(page.getByText(/about 100 from/)).toBeVisible();
+  await expect(parts(page, /base \+ 100 activity/)).toBeVisible();
   await again(null);
   await expect(page.getByText("Activity isn’t included yet")).toBeVisible();
-  expect(sent).toEqual([640, 100, null]);
+  expect(sent).toEqual([
+    { moving: 600, other: 200 },
+    { moving: 0, other: 200 },
+    null,
+  ]);
 });
 
 test("a phone sends nothing until its owner chooses that here", async ({
@@ -184,7 +216,7 @@ test("a phone sends nothing until its owner chooses that here", async ({
   await expect(page.getByText("Activity isn’t included yet")).toBeVisible();
   await page.getByLabel("Settings", { exact: true }).click();
   await button(page, "Read activity on this iPhone").click();
-  await expect(page.getByText(/about 270 from/).first()).toBeVisible();
+  await expect(parts(page, /base \+ 270 activity/)).toBeVisible();
   expect(await page.evaluate("asked")).toBe(1);
   // Showing the number is this phone's choice, and doesn't change counting.
   await page.getByLabel("Show active energy").click();
@@ -201,11 +233,14 @@ test("another phone's total stays when this one can't read Health", async ({
     data: { level: "standard", calories: 1800 },
   });
   const { day } = await today(page);
-  await request.post("/v1/activity", { headers, data: { day, calories: 500 } });
+  await request.post("/v1/activity", {
+    headers,
+    data: { day, reading: { moving: 0, other: 1000 } },
+  });
   await phone(page, null);
   await page.addInitScript(() => localStorage.setItem("counting", ""));
   await page.goto("/");
-  await expect(page.getByText(/about 500 from/)).toBeVisible();
+  await expect(parts(page, /base \+ 500 activity/)).toBeVisible();
   await readAgain(page, null);
   expect((await today(page)).activity.calories).toBe(500);
 });
@@ -215,10 +250,10 @@ test("a saved diary whose total doesn't add up isn't shown", async ({
 }) => {
   await phone(page, { moving: 600, other: 200 });
   await turnOn(page);
-  await expect(page.getByText(/about 640 from/)).toBeVisible();
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
   await page.route("**/v1/today", (route) => route.abort());
   await page.reload();
-  await expect(page.getByText(/about 640 from/)).toBeVisible();
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
   await page.evaluate(() => {
     const saved = JSON.parse(localStorage.getItem("today")!);
     saved.activity.goal = 9000;
@@ -226,7 +261,7 @@ test("a saved diary whose total doesn't add up isn't shown", async ({
   });
   await page.reload();
   await expect(page.getByText("Food diary")).toBeVisible();
-  await expect(page.getByText(/from activity/)).toHaveCount(0);
+  await expect(page.getByText(/ base \+ /)).toHaveCount(0);
 });
 
 test("saving other goals in Settings keeps a base goal set there", async ({
@@ -235,9 +270,9 @@ test("saving other goals in Settings keeps a base goal set there", async ({
   await phone(page, { moving: 600, other: 200 });
   await page.goto("/");
   await page.getByLabel("Settings", { exact: true }).click();
-  await page.getByLabel("Goal for a day you barely move · kcal").fill("1500");
+  await page.getByLabel("Base for a day you barely move · kcal").fill("1500");
   await button(page, "Count my activity").click();
-  await expect(page.getByText(/1,500 base/).first()).toBeVisible();
+  await expect(parts(page, /1,500 base/)).toBeVisible();
   await page.getByLabel("Protein · g").fill("99");
   await button(page, "Save goals").click();
   await expect(page.getByText(/ \/ 99 g$/)).toBeVisible();
@@ -271,7 +306,7 @@ test("nothing is sent when the day changes during the reading", async ({
   await page.evaluate("midnight = false; shift = 0");
   await expect(async () => {
     await readAgain(page, { moving: 100, other: 0 });
-    expect(sent.at(-1)).toMatchObject({ calories: 90 });
+    expect(sent.at(-1)).toMatchObject({ reading: { moving: 100, other: 0 } });
   }).toPass();
   expect(sent).toHaveLength(1);
 });
@@ -282,7 +317,7 @@ for (const how of ["stopping", "a chat app stopping it"])
     async ({ page, request }) => {
       await phone(page, { moving: 600, other: 200 });
       await turnOn(page);
-      await expect(page.getByText(/about 640 from/)).toBeVisible();
+      await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
       if (how === "stopping") {
         await button(page, "Stop counting activity").click();
         await expect(button(page, "Count my activity")).toBeVisible();

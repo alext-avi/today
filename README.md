@@ -149,13 +149,13 @@ Off by default. In setup, or in Settings → Count activity, enter your calorie 
 
 | Choice | Runs, walks, rides and other workouts with distance | Everything else, strength included |
 | --- | --- | --- |
-| Lower | 68% of active calories | 38% |
-| Standard | 90% | 50% |
-| Higher | 99% | 55% |
+| Lower, for losing weight | 70% of active calories | 40% |
+| Standard, for maintaining | 90% | 50% |
+| Higher, for full fuel or gaining | 100% | 60% |
 
-These are starting points, not findings from research, and a Watch's calories are often far off. Your weight over a few weeks is the better check. The app rounds what activity adds to 10 kcal.
+Only the 70% has research behind it: in [a study of 1,754 adults](https://pmc.ncbi.nlm.nih.gov/articles/PMC8551017/), about 72% of the extra calories from activity showed up as extra calories burned that day. The rest are judgment, and a Watch's calories are often far off. Your weight over a few weeks is the better check. The app rounds what activity adds to 10 kcal.
 
-The iPhone sends one total for the day while Today is open, and only when it has changed by about 30 kcal, or 100 within ten minutes. Use one iPhone for this: with two, the last one to send wins. After a workout, open Today to update widgets, the Watch and chat apps. If Health shows Today nothing, the base goal applies and the app says so. iOS doesn't tell apps whether you refused access. To check, open the Health app, tap your picture, then Apps, then Today.
+The iPhone sends two totals for the day, one for workouts with distance and one for everything else, while Today is open, and only when what counts has changed by about 30 kcal, or 100 within ten minutes. Use one iPhone for this: with two, the last one to send wins. After a workout, open Today to update widgets, the Watch and chat apps. If Health shows Today nothing, the base goal applies and the app says so. iOS doesn't tell apps whether you refused access. To check, open the Health app, tap your picture, then Apps, then Today.
 
 ### Log with Siri on iPhone
 
