@@ -191,7 +191,11 @@ console.log(JSON.stringify({ status: "SUCCESS", response }));`);
   }
   review.html_url = "LINK";
   review.body = report.replaceAll("\n", "\r\n");
+  review.commit_id = "f00";
   assert.deepEqual(post("add();"), posted, "already there");
+  assert.equal(readFileSync(file("calls"), "utf8"), "");
+  review.state = "APPROVED";
+  assert.match(post("add();").out, /^CHECK THE PULL REQUEST\./);
   assert.equal(readFileSync(file("calls"), "utf8"), "");
   writeFileSync(file("report.md"), "Codex reviewed f00");
   assert.match(run("--post", file("report.md")).out, /isn't a finished report/);

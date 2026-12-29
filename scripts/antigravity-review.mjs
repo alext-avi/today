@@ -181,10 +181,22 @@ async function publish(number, temp, stop) {
   const same = (review) =>
     review.user?.login === pr.user.login &&
     review.body.replaceAll("\r\n", "\n").trim() === body;
+  const result = (review) => {
+    if (
+      same(review) &&
+      review.state === "COMMENTED" &&
+      review.commit_id === commit
+    ) {
+      process.exitCode = 0;
+      return `Posted as ${review.user.login}: ${review.html_url}`;
+    }
+    process.exitCode = 2;
+    return `CHECK THE PULL REQUEST. This review isn't the approved one: ${review.html_url}`;
+  };
   const earlier = reviews();
   // For example when an earlier try posted it, but GitHub couldn't be read after.
   const done = earlier.find(same);
-  if (done) return `Posted as ${done.user.login}: ${done.html_url}`;
+  if (done) return result(done);
   const before = earlier.map(({ id }) => id);
   const said = await ask(temp, stop, "post", "Post the review.", poster).catch(
     (error) => error.message,
@@ -192,26 +204,19 @@ async function publish(number, temp, stop) {
   // Whatever it says, or if it was stopped, GitHub shows what it did.
   process.exitCode = 2;
   if (existsSync(join(temp, ".agents/call.json"))) return `NOT POSTED. ${said}`;
-  let posted;
+  let mine = [];
   try {
-    const mine = reviews().filter(
+    mine = reviews().filter(
       ({ id, user, state, body }) =>
         !before.includes(id) &&
         user?.login === pr.user.login &&
         // An answer in a thread counts as a review without text.
         (body || state !== "COMMENTED"),
     );
-    posted =
-      mine.length === 1 &&
-      same(mine[0]) &&
-      mine[0].state === "COMMENTED" &&
-      mine[0].commit_id === commit &&
-      mine[0];
   } catch {}
-  if (!posted)
-    return `CHECK THE PULL REQUEST. It made its call, but exactly that one new review isn't there. ${said}`;
-  process.exitCode = 0;
-  return `Posted as ${posted.user.login}: ${posted.html_url}`;
+  if (mine.length !== 1)
+    return `CHECK THE PULL REQUEST. It made its call, but there isn't exactly one new review. ${said}`;
+  return result(mine[0]);
 }
 
 if (import.meta.main ?? process.argv[1] === import.meta.filename)
