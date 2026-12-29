@@ -958,10 +958,8 @@ export function diary(
     changes: async (after: number) =>
       (
         await sql(
-          // Each event references current values. Paginate by the last change per meal
-          // so intermediate revisions don't export the same sample repeatedly. Looking
-          // that up in the index keeps a page from reading every change after it.
-          "WITH latest AS (SELECT entry,seq FROM entry_changes AS c INDEXED BY change_feed WHERE user_id=?1 AND seq>?2 AND NOT EXISTS (SELECT 1 FROM entry_changes WHERE user_id=?1 AND entry=c.entry AND seq>c.seq) ORDER BY seq LIMIT 100) SELECT latest.seq," +
+          // Each meal has only its newest change here, so a page reads no others.
+          "WITH latest AS (SELECT entry,seq FROM entry_changes INDEXED BY change_feed WHERE user_id=?1 AND seq>?2 ORDER BY seq LIMIT 100) SELECT latest.seq," +
             fields +
             ",deleted FROM latest JOIN entries ON entries.user_id=?1 AND latest.entry=entries.id ORDER BY latest.seq",
           user,

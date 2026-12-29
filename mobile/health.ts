@@ -36,11 +36,20 @@ export async function exportChanges<T extends { seq: number }>(
   };
   const save = () =>
     persist(JSON.stringify({ through, pending: [...pending, ...failed] }));
-  for (;;) {
-    const page = await read(through);
-    for (const item of page) {
-      if (!Number.isSafeInteger(item.seq) || item.seq <= through)
+  // Changes come in order, after the one the phone asked for.
+  const next = async (after: number) => {
+    const page = await read(after);
+    let last = after;
+    for (const { seq } of page) {
+      if (!Number.isSafeInteger(seq) || seq <= last)
         throw Error("Invalid change order");
+      last = seq;
+    }
+    return page;
+  };
+  for (;;) {
+    const page = await next(through);
+    for (const item of page) {
       through = item.seq;
       await attempt(item);
     }
@@ -52,7 +61,7 @@ export async function exportChanges<T extends { seq: number }>(
   while (pending.length) {
     const before = failed.length;
     const first = pending[0];
-    const page = await read(first - 1);
+    const page = await next(first - 1);
     const last = page.length < 100 ? through : page[page.length - 1].seq;
     const covered = new Set(pending.filter((n) => n >= first && n <= last));
     const due = page.filter((item) => covered.has(item.seq));
@@ -60,7 +69,6 @@ export async function exportChanges<T extends { seq: number }>(
     // One that the feed no longer has was replaced by a newer change.
     pending = pending.filter((n) => !covered.has(n));
     await save();
-    if (!covered.size) break;
     if (due.length && failed.length - before === due.length) break;
   }
   return pending.length + failed.length;

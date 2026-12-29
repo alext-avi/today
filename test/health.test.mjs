@@ -114,20 +114,26 @@ test("a page with only replaced changes doesn't hold up the ones behind it", asy
   assert.deepEqual(p.written, [250]);
 });
 
-test("a feed that doesn't move forward can't keep the phone asking", async () => {
-  const page = Array.from({ length: 100 }, (_, i) => ({ seq: i + 1 }));
-  let requests = 0;
-  const left = await exportChanges(
-    JSON.stringify({ through: 300, pending: [250] }),
-    async (after) => {
-      if (++requests > 5) throw Error("still asking");
-      return after === 300 ? [] : page;
-    },
-    async () => {},
-    async () => {},
-  );
-  assert.equal(left, 1);
-  assert.equal(requests, 2);
+test("a page that isn't what the phone asked for loses nothing", async () => {
+  const saved = JSON.stringify({ through: 300, pending: [250] });
+  for (const count of [1, 100]) {
+    let kept = saved;
+    await assert.rejects(
+      exportChanges(
+        saved,
+        async (after) =>
+          after === 300
+            ? []
+            : Array.from({ length: count }, (_, i) => ({ seq: i + 1 })),
+        async () => {},
+        async (json) => {
+          kept = json;
+        },
+      ),
+      /Invalid change order/,
+    );
+    assert.equal(kept, saved);
+  }
 });
 
 test("a failed request loses nothing", async () => {

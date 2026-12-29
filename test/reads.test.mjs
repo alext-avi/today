@@ -169,6 +169,34 @@ test("a page of the Health feed does not read the ones after it", async () => {
   assert.equal(page.result.length, 100);
   assert.ok(page.rows < 600, "read " + page.rows);
 });
+test("edits don't make a page of the Health feed cost more", async () => {
+  const page = () =>
+    reads((d) => diary(d, "one", zone, now).changes(first - 1));
+  const { first } = (
+    await db
+      .prepare(
+        "SELECT min(seq) AS first FROM entry_changes WHERE user_id='one'",
+      )
+      .all()
+  ).results[0];
+  const before = await page();
+  // A few recent meals, corrected over and over.
+  const edit = db.prepare(
+    "UPDATE entries SET calories=calories+1 WHERE user_id='one' AND id IN (SELECT id FROM entries WHERE user_id='one' ORDER BY day DESC LIMIT 5)",
+  );
+  for (let i = 0; i < 20; i++) await db.batch(Array(20).fill(edit));
+  const after = await page();
+  assert.equal(after.result.length, 100);
+  assert.ok(after.rows <= before.rows, `read ${before.rows}, ${after.rows}`);
+  const { changes, entries } = (
+    await db
+      .prepare(
+        "SELECT (SELECT count(*) FROM entry_changes) AS changes,(SELECT count(*) FROM entries) AS entries",
+      )
+      .all()
+  ).results[0];
+  assert.equal(changes, entries);
+});
 test("hourly event cleanup reads nothing when nothing expired", async () => {
   const { rows } = await reads((d) => diagnostics(d).prune(Date.now()));
   assert.ok(rows < 5, "read " + rows);
