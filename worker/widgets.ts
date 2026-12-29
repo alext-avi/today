@@ -60,7 +60,7 @@ export async function registerWidget(
     // Widgets fetch every 20 minutes or so. Write only when something changed.
     db
       .prepare(
-        "INSERT INTO widget_devices(session_id,user_id,token,seen) VALUES(?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET token=excluded.token,seen=excluded.seen,tries=0 WHERE token!=excluded.token OR seen!=excluded.seen",
+        "INSERT INTO widget_devices(session_id,user_id,token,seen) VALUES(?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET token=excluded.token,seen=excluded.seen,tries=0,pushed=NULL,attempt=NULL WHERE token!=excluded.token OR seen!=excluded.seen OR pushed IS NOT NULL OR attempt IS NOT NULL",
       )
       .bind(who.session, who.userId, token, digest(totals)),
   ]);
@@ -121,9 +121,13 @@ export async function widgetsChanged(
   if (!configured(env)) return;
   const at = now();
   // Only the first change of a burst claims the check, and later ones ride along.
+  // Coalesced edits can leave and return to an accepted but unfetched
+  // snapshot. Compare those bursts against the actual fetch again.
   const { results } = await env.DB.prepare(
     `WITH next AS (SELECT session_id AS id,max(?1+iif(session_id IS ?4,?5,0),pushed_at+?2) AS at FROM widget_devices WHERE user_id=?3)
-    UPDATE widget_devices SET due=min(coalesce(due,next.at),next.at),tries=0 FROM next WHERE session_id=next.id AND (due IS NULL OR due>next.at OR tries>0) RETURNING due`,
+    UPDATE widget_devices SET due=min(coalesce(due,next.at),next.at),tries=0,attempt=NULL,
+      pushed=iif(due IS NOT NULL AND tries=0,NULL,pushed)
+    FROM next WHERE session_id=next.id AND (due IS NULL OR due>next.at OR tries>0 OR pushed IS NOT NULL) RETURNING due`,
   )
     .bind(at + SETTLE, GAP, userId, from ?? null, OWN)
     .all<{ due: number }>();
@@ -144,21 +148,22 @@ export async function refreshWidgets(
   const { DB: db } = env;
   // Reserve the next attempt before reading totals. Cron can recover even if
   // the Worker stops mid-batch. A later change resets tries and owns its check.
+  const attempt = crypto.randomUUID();
   const { results } = await db
     .prepare(
-      "UPDATE widget_devices SET tries=tries+1,due=iif(tries+1<?3,?1+?4,NULL) WHERE session_id IN (SELECT session_id FROM widget_devices WHERE due<=?1 AND (?2 IS NULL OR user_id=?2) ORDER BY due LIMIT 20) RETURNING session_id,user_id,token,seen,tries,(SELECT zone FROM users WHERE id=user_id) AS zone",
+      "UPDATE widget_devices SET attempt=?5,tries=tries+1,due=iif(tries+1<?3,?1+?4,NULL) WHERE session_id IN (SELECT session_id FROM widget_devices WHERE due<=?1 AND (?2 IS NULL OR user_id=?2) ORDER BY due LIMIT 20) RETURNING session_id,user_id,token,seen,pushed,(SELECT zone FROM users WHERE id=user_id) AS zone",
     )
-    .bind(now, userId ?? null, TRIES, GAP)
+    .bind(now, userId ?? null, TRIES, GAP, attempt)
     .all<{
       session_id: string;
       user_id: string;
       token: string;
       seen: string;
-      tries: number;
+      pushed: string | null;
       zone: string;
     }>();
   const current = new Map<string, string>();
-  for (const { session_id, user_id, token, seen, tries, zone } of results)
+  for (const { session_id, user_id, token, seen, pushed, zone } of results)
     // One person's failure must not stop everyone after them.
     try {
       let next = current.get(user_id);
@@ -166,12 +171,13 @@ export async function refreshWidgets(
         next = digest(await diary(db, user_id, zone, new Date(now)).totals());
         current.set(user_id, next);
       }
-      if (next !== seen) {
+      let accepted = pushed;
+      if (next !== (pushed ?? seen)) {
         const claim = await db
           .prepare(
-            "UPDATE widget_devices SET pushed_at=? WHERE session_id=? AND token=? AND tries=?",
+            "UPDATE widget_devices SET pushed_at=?1 WHERE session_id=?2 AND token=?3 AND attempt=?4 AND pushed_at+?5<=?1",
           )
-          .bind(now, session_id, token, tries)
+          .bind(now, session_id, token, attempt, GAP)
           .run();
         if (!claim.meta.changes) continue;
         const status = await deliver(env, token).catch(() => 503);
@@ -179,21 +185,21 @@ export async function refreshWidgets(
         if (status === 410) {
           await db
             .prepare(
-              "DELETE FROM widget_devices WHERE session_id=? AND token=?",
+              "DELETE FROM widget_devices WHERE session_id=? AND token=? AND attempt=?",
             )
-            .bind(session_id, token)
+            .bind(session_id, token, attempt)
             .run();
           continue;
         }
         if (status === 429 || status >= 500) continue;
-        if (status !== 200) next = seen;
+        if (status === 200) accepted = next;
       }
       // Keep any newer widget fetch and any check queued during delivery.
       await db
         .prepare(
-          "UPDATE widget_devices SET seen=iif(seen=?1,?2,seen),due=iif(tries=?5,NULL,due),tries=iif(tries=?5,0,tries) WHERE session_id=?3 AND token=?4",
+          "UPDATE widget_devices SET pushed=?,due=NULL,tries=0,attempt=NULL WHERE session_id=? AND token=? AND attempt=?",
         )
-        .bind(seen, next, session_id, token, tries)
+        .bind(accepted, session_id, token, attempt)
         .run();
     } catch {
       console.warn("Widget refresh skipped");

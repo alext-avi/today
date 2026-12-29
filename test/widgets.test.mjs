@@ -405,3 +405,66 @@ for (const caughtUp of [true, false]) {
     assert.equal(t.sent.length, 5);
   });
 }
+
+test("an old delivery cannot cancel the next change's retry", async () => {
+  const { env, t, diary, changed, cron } = await setup();
+  await diary().apply("log_meal", meal(crypto.randomUUID()));
+  await widgetsChanged(env, "person-one", undefined, {
+    now: () => t.now,
+    wait: async (ms) => {
+      t.now += ms;
+    },
+    deliver: async () => {
+      t.now += 65000;
+      t.status = 503;
+      await diary().apply("log_meal", meal(crypto.randomUUID()));
+      await changed();
+      return 200;
+    },
+  });
+  t.status = 200;
+  t.now += 60000;
+  await cron();
+  assert.deepEqual(t.sent, [phone, phone]);
+});
+
+test("acceptance is not a fetch when edits return to the pushed totals", async () => {
+  const { t, diary, changed, cron, rows } = await setup();
+  const original = rows()[0].seen;
+  await diary().apply("log_meal", meal(crypto.randomUUID()));
+  await changed();
+  assert.equal(rows()[0].seen, original);
+  const id = crypto.randomUUID();
+  await diary().apply("log_meal", meal(id));
+  await changed();
+  await diary().apply("remove_meal", { id, revision: 1 });
+  await changed();
+  t.now += 60000;
+  await cron();
+  assert.deepEqual(t.sent, [phone, phone]);
+});
+
+test("a fetch and undo during delivery preserve the latest registration", async () => {
+  const { env, t, diary, changed, cron, fetch, rows } = await setup();
+  const original = rows()[0].seen;
+  const id = crypto.randomUUID();
+  await diary().apply("log_meal", meal(id));
+  await widgetsChanged(env, "person-one", undefined, {
+    now: () => t.now,
+    wait: async (ms) => {
+      t.now += ms;
+    },
+    deliver: async () => {
+      await fetch("one", phone);
+      await diary().apply("remove_meal", { id, revision: 1 });
+      await fetch("one", phone);
+      return 200;
+    },
+  });
+  assert.equal(rows()[0].seen, original);
+  await diary().apply("log_meal", meal(crypto.randomUUID()));
+  await changed();
+  t.now += 60000;
+  await cron();
+  assert.deepEqual(t.sent, [phone]);
+});
