@@ -138,10 +138,12 @@ struct HeaderPace {
           ? "over limit"
           : mayRise
             ? "just" + rest
-            : t.unknown > 0
-              ? (least ? "on pace or ahead" : "on pace or over")
-              // Too small to show, but the row says which side it is on.
-              : least && diff < 0 ? "just behind" : !least && diff > 0 ? "just over pace" : "on pace")
+            // Too small to show, but the row says which side it is on.
+            : !least && diff > 0
+              ? "just over pace"
+              : t.unknown > 0
+                ? (least ? "on pace or ahead" : "on pace or over")
+                : least && diff < 0 ? "just behind" : "on pace")
       return
     }
     let place =
