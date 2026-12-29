@@ -145,7 +145,7 @@ Open Today on iPhone to sync the read-only Watch app. Add Daily target and selec
 
 ### Count activity
 
-Off by default. In setup, or in Settings → Count activity, enter your calorie goal for a day you barely move and choose Count my activity. A maintenance number usually includes normal movement, which would count twice. If you turn it on from a chat app, or off and on again, the iPhone sends nothing until you open that setting and choose Read activity on this iPhone.
+Off by default. In setup, or in Settings → Count activity, enter your calorie goal for a day you barely move and choose Count my activity. A maintenance number usually includes normal movement, which would count twice. If you turn it on from a chat app, the iPhone sends nothing until you open that setting and choose Read activity on this iPhone.
 
 | Choice | Runs, walks, rides and other workouts with distance | Everything else, strength included |
 | --- | --- | --- |
