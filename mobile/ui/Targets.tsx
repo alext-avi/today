@@ -157,7 +157,8 @@ export function TargetEditor({
         ))}
       <Text style={s.small}>
         Blank amounts remove optional goals. Beside calories, the small widget
-        shows the first pinned nutrient and the medium shows two.
+        shows the first pinned nutrient and the medium up to two, fewer with
+        larger text.
         {waiting.length > 0 &&
           " In neither: " +
             waiting.map((t) => catalog[t.key][0]).join(", ") +

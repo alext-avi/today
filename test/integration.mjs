@@ -396,10 +396,9 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   });
   assert.equal(vitamin.targets.find((t) => t.key === "vitaminD").amount, 20);
   assert.deepEqual(kept(vitamin), before);
-  assert.deepEqual(
-    kept(await call("remove_target", { key: "vitaminD" })),
-    before,
-  );
+  const removed = await call("remove_target", { key: "vitaminD" });
+  assert.ok(!removed.targets.some((t) => t.key === "vitaminD"));
+  assert.deepEqual(kept(removed), before);
   const checkId = randomUUID();
   const check = await call("log_meal", {
     id: checkId,
