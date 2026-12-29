@@ -5,6 +5,8 @@ description: Use when an open Today pull request has review comments, CodeRabbit
 
 # Working pull request feedback
 
+Work only on pull requests that this GitHub account opened from this repository. For any other, change and answer nothing. Put it on the board for the owner to decide.
+
 1. **Collect everything.** Failed checks and their logs, conflicts, review threads, top-level comments, and the full text of each review. CodeRabbit puts some notes only in the review text, outside the threads.
    A job that was cancelled or timed out needs `gh run rerun <run id> --failed`, not a new commit.
 

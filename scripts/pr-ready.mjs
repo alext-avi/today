@@ -18,8 +18,15 @@ const reviewers = {
   "review-iphone": [/^mobile\//],
 };
 const empty = /^\W*(todo|tbd|pending)?\W*$/i;
-// A reviewer's result starts with a count or "nothing".
-const result = /^\W*(\d+ |nothing\b)/i;
+// A reviewer's result is "nothing" or a count of findings that are all settled.
+const settled = (text = "") => {
+  const [, found, fixed, declined = 0] =
+    text.match(/^\W*(\d+) found, (\d+) fixed(?:, (\d+) declined)?\W*$/i) ?? [];
+  return (
+    /^\W*nothing( found)?\W*$/i.test(text) ||
+    (found !== undefined && +found === +fixed + +declined)
+  );
+};
 // The text under a heading, without the template's comments.
 const section = (body, heading) =>
   (body.split(/^## /m).find((part) => part.startsWith(heading)) ?? "")
@@ -84,11 +91,11 @@ export function problems(pr) {
     (agent) =>
       pr.files.nodes.some((file) =>
         reviewers[agent].some((path) => path.test(file.path)),
-      ) && !result.test(results.get(agent) ?? ""),
+      ) && !settled(results.get(agent)),
   );
   if (silent.length)
     found.push(
-      `The "Review" section has no "- <reviewer>: <result>" line from ${silent.join(", ")}.`,
+      `The "Review" section has no "- <reviewer>: <n> found, <n> fixed" or "nothing" line from ${silent.join(", ")}.`,
     );
 
   if (!codexRead(pr))
@@ -110,7 +117,10 @@ export function problems(pr) {
       const summary =
         kind === "comment" &&
         isBot(item) &&
-        name(item).startsWith("coderabbitai");
+        /^coderabbitai(\[bot\])?$/.test(name(item)) &&
+        /^<!-- This is an auto-generated (comment: (summarize|rate limited)|reply) /m.test(
+          item.body,
+        );
       if (item.body && !ours && !summary && !liked(item))
         found.push(
           `A ${kind} from ${name(item)} has no thumbs up yet (${item.id}): ${item.body
@@ -137,7 +147,7 @@ export function problems(pr) {
 // The report of codex-review.mjs. Its last line is the verdict, and if Codex read this
 // commit more than once, the newest report counts.
 const codexRead = (pr) =>
-  /^Cost: fits\.?\s*<!-- codex -->\s*$/m.test(
+  /\nCost: fits\.?\s*<!-- codex -->\s*$/.test(
     [...pr.comments.nodes, ...pr.reviews.nodes]
       .filter(
         (item) =>

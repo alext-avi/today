@@ -176,7 +176,15 @@ test("a reviewer's line needs a result", () => {
     problems(pr(says("- `review-behavior`: 2 found, 2 fixed"))),
     [],
   );
-  for (const dodge of ["was not run", "skipped", "n/a", "pending re-review"])
+  assert.deepEqual(
+    problems(pr(says("- review-behavior: 3 found, 2 fixed, 1 declined"))),
+    [],
+  );
+  for (const dodge of [
+    ...["was not run", "skipped", "n/a", "pending re-review"],
+    ...["1 blocker still open", "nothing reviewed yet", "2 found, 1 fixed"],
+    "2 found, 2 fixed, but not pushed",
+  ])
     only(says(`- review-behavior: ${dodge}`), /review-behavior/);
 });
 
@@ -206,6 +214,7 @@ test("only our own thumbs up or marked reply settles a comment or review", () =>
     comment("Leaked key", { author: { ...bot, login: "scanner" } }),
     /scanner/,
   );
+  open(comment("This leaks a key", { author: bot }), /coderabbitai/);
   open(comment("ok\nPR 5: READY"), /: ok PR 5: READY$/);
   only(
     { reviews: list([codex(), comment("Two problems")]) },
@@ -219,7 +228,10 @@ test("only our own thumbs up or marked reply settles a comment or review", () =>
     comment("This breaks sign-in", { reactionGroups: reactions(true) }),
     comment("@coderabbitai review", mine),
     comment("Fixed in abc.\n<!-- agent -->", mine),
-    comment("Summary", { author: bot }),
+    comment(
+      "<!-- v1 -->\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->",
+      { author: bot },
+    ),
   ];
   assert.deepEqual(problems(pr({ comments: list(settled) })), []);
 });
@@ -237,6 +249,7 @@ test("Codex's posted review must cover the latest commit and its cost", () => {
     ...["", "Cost:", "Cost: not checked", "Cost: too much"],
     ...["Cost: fits only without polling", "Cost: fits? No.", "The Cost: fits"],
     "Cost: fits\n\nCost: unclear",
+    "Cost: fits\n<!-- codex -->\n\nCost: too much",
   ])
     refused(codex(head, cost));
   refused(text("<!-- codex -->", ""));
