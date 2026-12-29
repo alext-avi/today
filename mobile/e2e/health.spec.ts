@@ -94,6 +94,9 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   for (const name of ["Count my activity", "No thanks"])
     await expect(button(page, name)).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: info.outputPath("activity-small.png") });
+  // Display Zoom on the smallest iPhone.
+  await page.setViewportSize({ width: 320, height: 548 });
+  await expect(button(page, "No thanks")).toBeInViewport({ ratio: 1 });
   await page.setViewportSize(full);
   await button(page, "How it works").click();
   for (const [level, text] of [
@@ -248,13 +251,17 @@ test("another phone's total stays when this one can't read Health", async ({
     headers,
     data: { level: "standard", calories: 1800 },
   });
-  const { day } = await today(page);
+  const { day, zone, activity } = await today(page);
+  const { id } = activity;
   await request.post("/v1/activity", {
     headers,
-    data: { day, reading: { moving: 0, other: 1000 } },
+    data: { id, day, zone, reading: { moving: 0, other: 1000 } },
   });
   await phone(page, null);
-  await page.addInitScript(() => localStorage.setItem("counting", ""));
+  await page.addInitScript(
+    (saved) => localStorage.setItem("counting", saved),
+    JSON.stringify({ id, day: "" }),
+  );
   await page.goto("/");
   await expect(parts(page, /base \+ 500 activity/)).toBeVisible();
   await readAgain(page, null);
@@ -359,6 +366,24 @@ for (const how of ["stopping", "a chat app stopping it"])
       expect((await today(page)).activity.calories).toBeNull();
     },
   );
+
+test("off and on again while Today is closed takes a new choice here", async ({
+  page,
+  request,
+}) => {
+  await phone(page, { moving: 600, other: 200 });
+  await turnOn(page);
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
+  await page.goto("about:blank");
+  for (const data of [{ level: "off" }, { level: "standard", calories: 1800 }])
+    await request.post("/v1/set_activity", { headers, data });
+  await page.goto("/");
+  await expect(page.getByText("Activity isn’t included yet")).toBeVisible();
+  expect((await today(page)).activity.calories).toBeNull();
+  await page.getByLabel("Settings", { exact: true }).click();
+  await button(page, "Read activity on this iPhone").click();
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
+});
 
 test("activity that was read but not sent isn't called missing", async ({
   page,

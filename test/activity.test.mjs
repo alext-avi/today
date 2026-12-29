@@ -20,6 +20,14 @@ const setup = async (level = "standard") => {
   return { db, d };
 };
 
+// As a phone that was asked about the current choice.
+const send = async (d, total) =>
+  d.saveActivity({
+    id: (await d.today()).activity?.id ?? crypto.randomUUID(),
+    zone: "UTC",
+    ...total,
+  });
+
 // Counts for exactly n at Standard.
 const adds = (n) => ({ moving: 0, other: n * 2 });
 
@@ -42,7 +50,7 @@ test("off is the default and changes nothing", async () => {
   const { d } = await setup(null);
   const before = await d.today();
   assert.equal(before.activity, null);
-  const after = await d.saveActivity({ day, reading: adds(500) });
+  const after = await send(d, { day, reading: adds(500) });
   assert.deepEqual(after, before);
   assert.equal(after.goals.calories, 1800);
 });
@@ -59,6 +67,7 @@ test("turning it on needs a base goal, so an old one is never reinterpreted", as
   });
   assert.equal(on.goals.calories, 1600);
   assert.deepEqual(on.activity, {
+    id: on.activity.id,
     level: "standard",
     calories: null,
     goal: 1600,
@@ -78,9 +87,10 @@ test("the day's activity raises calories left, pace and what widgets get", async
     description: "Soup",
     calories: 600,
   });
-  const t = await d.saveActivity({ day, reading: adds(600) });
+  const t = await send(d, { day, reading: adds(600) });
   assert.equal(t.goals.calories, 1800);
   assert.deepEqual(t.activity, {
+    id: t.activity.id,
     level: "standard",
     calories: 600,
     goal: 2400,
@@ -99,7 +109,7 @@ test("the day's activity raises calories left, pace and what widgets get", async
 
 test("changing the level applies at once to what was already sent", async () => {
   const { d } = await setup();
-  await d.saveActivity({ day, reading: adds(600) });
+  await send(d, { day, reading: adds(600) });
   const lower = await d.apply("set_activity", { level: "lower" });
   assert.deepEqual(
     [lower.goals.calories, lower.activity.calories],
@@ -117,30 +127,30 @@ test("changing the level applies at once to what was already sent", async () => 
 
 test("editing goals keeps activity on, and editing the base never adds it in", async () => {
   const { d } = await setup();
-  await d.saveActivity({ day, reading: adds(300) });
+  await send(d, { day, reading: adds(300) });
   const t = await d.apply("set_goals", { calories: 1700 });
   assert.deepEqual([t.goals.calories, t.activity.goal], [1700, 2000]);
 });
 
 test("a day's activity ends with that day", async () => {
   const { db, d } = await setup();
-  await d.saveActivity({ day, reading: adds(600) });
+  await send(d, { day, reading: adds(600) });
   const tomorrow = person(db, "UTC", new Date("2026-05-05T00:01:00Z"));
   const t = await tomorrow.today();
   assert.deepEqual([t.activity.calories, t.activity.goal], [null, 1800]);
   // A total read just before midnight must not count for the new day.
-  const late = await tomorrow.saveActivity({ day, reading: adds(700) });
+  const late = await send(tomorrow, { day, reading: adds(700) });
   assert.equal(late.activity.calories, null);
 });
 
 test("a corrected or withdrawn total replaces the old one", async () => {
   const { d } = await setup();
-  await d.saveActivity({ day, reading: adds(600) });
+  await send(d, { day, reading: adds(600) });
   assert.equal(
-    (await d.saveActivity({ day, reading: adds(200) })).activity.calories,
+    (await send(d, { day, reading: adds(200) })).activity.calories,
     200,
   );
-  const none = await d.saveActivity({ day, reading: null });
+  const none = await send(d, { day, reading: null });
   assert.deepEqual([none.activity.calories, none.activity.goal], [null, 1800]);
 });
 
@@ -154,41 +164,43 @@ test("only the phone's two totals are accepted, and it isn't a chat tool", async
     { day, reading: { moving: 100 } },
     { day, reading: { ...reading, workouts: [] } },
     { day, calories: 100 },
+    { day, reading, id: "" },
+    { day, reading, zone: undefined },
     { reading },
   ])
-    await assert.rejects(d.saveActivity(bad));
+    await assert.rejects(send(d, bad));
   assert.ok(!("activity" in schemas) && !("save_activity" in schemas));
 });
 
 test("the phone sends a total only when it matters", () => {
   const at = (calories, level = "standard") => ({ level, calories, goal: 0 });
   const run = { moving: 600, other: 200 };
-  const send = (reading, now, minutes = 60, mine = true) =>
+  const sends = (reading, now, minutes = 60, mine = true) =>
     toSend(reading, now, { mine, minutes });
-  assert.equal(send(run, null), undefined);
-  assert.deepEqual(send(run, at(null), 0), run);
-  assert.deepEqual(send(run, at(640)), undefined);
-  assert.deepEqual(send(run, at(620)), undefined);
-  assert.deepEqual(send(run, at(610)), run);
+  assert.equal(sends(run, null), undefined);
+  assert.deepEqual(sends(run, at(null), 0), run);
+  assert.deepEqual(sends(run, at(640)), undefined);
+  assert.deepEqual(sends(run, at(620)), undefined);
+  assert.deepEqual(sends(run, at(610)), run);
   // During a workout, small steps wait so widgets keep their refreshes.
-  assert.deepEqual(send(run, at(610), 9), undefined);
-  assert.deepEqual(send(run, at(540), 9), run);
+  assert.deepEqual(sends(run, at(610), 9), undefined);
+  assert.deepEqual(sends(run, at(540), 9), run);
   // A deleted workout lowers it again.
   const deleted = { moving: 0, other: 200 };
-  assert.deepEqual(send(deleted, at(640)), deleted);
+  assert.deepEqual(sends(deleted, at(640)), deleted);
   // Whole numbers leave the phone.
-  assert.deepEqual(send({ moving: 599.6, other: 200.4 }, at(null)), run);
+  assert.deepEqual(sends({ moving: 599.6, other: 200.4 }, at(null)), run);
   // Nothing readable is not zero. Withdraw only a number this phone sent.
-  assert.equal(send(null, at(null)), undefined);
-  assert.equal(send(null, at(640)), null);
-  assert.equal(send(null, at(640), 60, false), undefined);
+  assert.equal(sends(null, at(null)), undefined);
+  assert.equal(sends(null, at(640)), null);
+  assert.equal(sends(null, at(640), 60, false), undefined);
   // Compare at the chosen level, as that is what the server shows.
-  assert.deepEqual(send(run, at(500, "lower")), undefined);
+  assert.deepEqual(sends(run, at(500, "lower")), undefined);
 });
 
 test("setup keeps activity on, and pantry ideas and the goal's state use the total", async () => {
   const { d } = await setup();
-  await d.saveActivity({ day, reading: adds(600) });
+  await send(d, { day, reading: adds(600) });
   const t = await d.welcomeGoals({ calories: 1500 });
   assert.deepEqual([t.goals.calories, t.activity.goal], [1500, 2100]);
   const logged = await d.apply("log_meal", {
@@ -205,10 +217,25 @@ test("setup keeps activity on, and pantry ideas and the goal's state use the tot
 
 test("a total sent while activity is off is not kept for later", async () => {
   const { d } = await setup(null);
-  await d.saveActivity({ day, reading: adds(500) });
+  await send(d, { day, reading: adds(500) });
   const on = await d.apply("set_activity", {
     level: "standard",
     calories: 1800,
   });
   assert.equal(on.activity.calories, null);
+});
+
+test("a total counts only for the choice and time zone it was read for", async () => {
+  const { d } = await setup();
+  const { id } = (await d.today()).activity;
+  const total = { id, zone: "UTC", day, reading: adds(500) };
+  const elsewhere = await d.saveActivity({ ...total, zone: "Europe/London" });
+  assert.equal(elsewhere.activity.calories, null);
+  // Another level is the same choice.
+  await d.apply("set_activity", { level: "standard" });
+  assert.equal((await d.saveActivity(total)).activity.calories, 500);
+  // A chat app turns it off and on. A phone that missed that isn't asked again.
+  await d.apply("set_activity", { level: "off" });
+  await d.apply("set_activity", { level: "standard", calories: 1800 });
+  assert.equal((await d.saveActivity(total)).activity.calories, null);
 });

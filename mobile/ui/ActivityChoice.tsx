@@ -155,8 +155,13 @@ export function ActivityChoice({
           : reading === "found"
             ? "Couldn’t update your activity. Today will try again."
             : "No activity found in Apple Health yet.";
+  const no = skip && !activity && (
+    <Button muted text="No thanks" disabled={busy} press={skip} />
+  );
   return (
     <>
+      {/* With narrow screens or large text, the end of the step is a scroll away. */}
+      {stack && no}
       <DayBar
         base={validCalories(base) && !activity ? Number(base) : goal}
         added={activity?.calories ?? null}
@@ -234,9 +239,7 @@ export function ActivityChoice({
             disabled={busy || !validCalories(base)}
             press={() => save(level, Number(base))}
           />
-          {skip && (
-            <Button muted text="No thanks" disabled={busy} press={skip} />
-          )}
+          {!stack && no}
         </>
       )}
       {activity && reading !== "off" && (

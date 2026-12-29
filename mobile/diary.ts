@@ -382,6 +382,7 @@ export function cachedToday(raw: string | null): Today | null {
           !clock(d.goals.sleep))) ||
       (d.activity != null &&
         (!d.goals ||
+          typeof d.activity.id !== "string" ||
           !levels.includes(d.activity.level) ||
           (d.activity.calories !== null &&
             !(

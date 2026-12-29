@@ -790,12 +790,15 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     assert.ok(!tools.some((t) => t.name === "activity"));
     const tool = tools.find((t) => t.name === "set_activity");
     assert.equal(tool.annotations.destructiveHint, true);
-    const { day } = await read("/v1/today", { headers: bobAuth });
-    const total = { day, reading: { moving: 600, other: 200 } };
+    const now = await read("/v1/today", { headers: bobAuth });
+    const { id } = now.activity;
+    const reading = { moving: 600, other: 200 };
+    const total = { id, day: now.day, zone: now.zone, reading };
     for (const token of [bob.widget, bob.targets, bob.log, writer.key])
       await request("/v1/activity", json(total, as(token)), 401);
     const sent = await read("/v1/activity", json(total, bobAuth));
     assert.deepEqual(sent.activity, {
+      id,
       level: "standard",
       calories: 640,
       goal: 2440,

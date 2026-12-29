@@ -2,6 +2,8 @@
 export const levels = ["lower", "standard", "higher"] as const;
 export type Level = (typeof levels)[number];
 export type Activity = {
+  // New each time it's turned on. A phone sends only for the one it was asked about.
+  id: string;
   level: Level;
   // What activity adds today. null means no reading yet, which isn't zero.
   calories: number | null;
