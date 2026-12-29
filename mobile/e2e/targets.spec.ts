@@ -37,6 +37,19 @@ test("calorie minimum with optional fiber and saturated fat, including unknown",
       await click(name);
       await field(name + " · g").fill(value);
     }
+    await expect(page.getByText(/In neither/)).toHaveCount(0);
+    await click("Add nutrient");
+    await click("Vitamin D");
+    await field("Vitamin D · µg").fill("20");
+    await expect(page.getByText(/In neither: Vitamin D\./)).toBeVisible();
+    await field("Pin fiber to widget").click();
+    await expect(page.getByText(/In neither/)).toHaveCount(0);
+    await field("Pin fiber to widget").click();
+    // A blank goal isn't saved, so it doesn't take a place.
+    await field("Fiber · g").fill("");
+    await expect(page.getByText(/In neither/)).toHaveCount(0);
+    await field("Fiber · g").fill("25");
+    await click("Remove vitamin d");
     await click("Save goals");
     await expect(page.getByText("Calories · min")).toBeVisible();
     await page.getByRole("button", { name: /Quick add/ }).click();

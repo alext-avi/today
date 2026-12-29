@@ -120,6 +120,24 @@ struct Goals: Codable {
   var wake: String? = nil
   var sleep: String? = nil
 }
+// WidgetKit persists configuration after sign-out. Only opaque choices from
+// the current sign-in may resolve to nutrients.
+struct WidgetChoices {
+  static let storageKey = "widgetChoiceIDs"
+  // A refresh keeps the choices and adds any new nutrient. Signing out ends them.
+  static func next(_ ids: [String: String], signedIn: Bool) -> [String: String] {
+    guard signedIn else { return [:] }
+    return NutrientKey.allCases.reduce(into: ids) { $0[$1.rawValue] = $0[$1.rawValue] ?? UUID().uuidString }
+  }
+  static var current: WidgetChoices {
+    WidgetChoices(ids: UserDefaults(suiteName: group)?.dictionary(forKey: storageKey) as? [String: String] ?? [:])
+  }
+  let ids: [String: String]
+  func key(_ id: String) -> NutrientKey? {
+    ids.first { $0.value == id }.flatMap { NutrientKey(rawValue: $0.key) }
+  }
+}
+
 struct Summary: Codable {
   let day, zone, asOf: String
   let calories: Int
@@ -141,6 +159,21 @@ struct Summary: Codable {
           total: Double(calories), unknown: 0, pinned: true), at: 0)
     }
     return list
+  }
+  // Calories, then the nutrients a widget asks for, or else the first pinned ones.
+  // `hidden` counts the ones that didn't fit.
+  func shown(_ chosen: [String], limit: Int) -> (rows: [DailyTarget], hidden: Int) {
+    let calories = metrics.filter { $0.key == "calories" }
+    let pinned = metrics.filter { $0.pinned && $0.key != "calories" }
+    var picked: [DailyTarget] = []
+    for key in chosen {
+      if let t = pinned.first(where: { $0.key == key }), !picked.contains(where: { $0.key == key }) {
+        picked.append(t)
+      }
+    }
+    // Unpinned or removed goals can't leave the widget empty.
+    let list = picked.isEmpty ? pinned : picked
+    return (calories + list.prefix(limit), max(0, list.count - limit))
   }
   func marker(_ t: DailyTarget, _ date: Date) -> Double {
     t.key == "calories" ? elapsed(date) : proteinFraction
@@ -223,6 +256,11 @@ struct SummaryStore {
     // Only forward decoded totals, even if the server adds other fields.
     defaults?.set(
       String(decoding: try JSONEncoder().encode(summary), as: UTF8.self), forKey: "today")
+    // After an app update, the goal picker works before the app has been opened. Otherwise
+    // leave the ids alone, because the app may be clearing them for a sign-out.
+    let ids = WidgetChoices.current.ids
+    let all = WidgetChoices.next(ids, signedIn: true)
+    if all != ids { defaults?.set(all, forKey: WidgetChoices.storageKey) }
     return summary
   }
 }

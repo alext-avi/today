@@ -62,9 +62,31 @@ struct TodayView: View {
   @Environment(\.colorScheme) private var scheme
   private var palette: TodayPalette { TodayPalette(name: appearance, systemDark: scheme == .dark) }
   let entry: Entry
+  var chosen: [String] = []
   @Environment(\.widgetFamily) var family
+  // How many nutrients fit beside calories.
+  private var limit: Int { family == .systemLarge ? 5 : family == .systemMedium ? 2 : 1 }
+  private var ready: Summary? {
+    entry.summary.flatMap {
+      ($0.day.isEmpty || $0.valid(entry.date)) && $0.goals != nil ? $0 : nil
+    }
+  }
   var body: some View {
-    VStack(alignment: .leading, spacing: 5) {
+    // Tighten rows first. Then larger text shows fewer goals and counts the rest,
+    // instead of cutting rows off.
+    ViewThatFits(in: .vertical) {
+      ForEach((0...limit).reversed(), id: \.self) { count in
+        content(count, spacing: 5, inner: 3)
+        content(count, spacing: 2, inner: 1)
+      }
+    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+      // Three rows need a little of the system margin on the medium size.
+      .padding(.vertical, -8)
+      .foregroundStyle(.white).privacySensitive().containerBackground(
+        palette.background, for: .widget)
+  }
+  private func content(_ count: Int, spacing: CGFloat, inner: CGFloat) -> some View {
+    VStack(alignment: .leading, spacing: spacing) {
       HStack(spacing: 2) {
         HStack(spacing: 4) {
           Image(systemName: palette.night ? "moon.fill" : "sun.max.fill").foregroundStyle(
@@ -75,6 +97,10 @@ struct TodayView: View {
           }
         }.font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.75)
         Spacer(minLength: 2)
+        if let hidden = ready?.shown(chosen, limit: count).hidden, hidden > 0 {
+          Text("+\(hidden)").font(.caption2.bold()).fixedSize().padding(.trailing, 3)
+            .accessibilityLabel("\(hidden) more pinned in Today")
+        }
         if let iso = entry.summary?.asOf,
           let time = try? Date(
             iso, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
@@ -82,12 +108,10 @@ struct TodayView: View {
           Text(time, style: .time).font(.caption2).lineLimit(1).layoutPriority(1)
         }
       }
-      if let s = entry.summary, s.day.isEmpty || s.valid(entry.date), s.goals != nil {
-        ForEach(
-          Array(s.metrics.filter { $0.pinned }.prefix(family == .systemMedium ? 3 : 2)), id: \.key
-        ) { t in
+      if let s = ready {
+        ForEach(s.shown(chosen, limit: count).rows, id: \.key) { t in
           let marker = s.marker(t, entry.date)
-          VStack(alignment: .leading, spacing: 3) {
+          VStack(alignment: .leading, spacing: inner) {
             HStack(spacing: 3) {
               Text(t.label).bold()
               Spacer(minLength: 0)
@@ -105,11 +129,16 @@ struct TodayView: View {
       } else {
         Text("Open Today to refresh your goals.").font(.subheadline)
       }
-    }.foregroundStyle(.white).privacySensitive().containerBackground(
-      palette.background, for: .widget)
+    }
   }
 }
-@main struct TodayWidget: Widget {
+@main struct TodayWidgets: WidgetBundle {
+  var body: some Widget {
+    TodayWidget()
+    GoalsWidget()
+  }
+}
+struct TodayWidget: Widget {
   var body: some WidgetConfiguration {
     if #available(iOS 26.0, *) {
       return configuration.pushHandler(RefreshPush.self)
