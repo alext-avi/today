@@ -81,7 +81,7 @@ After a server update, a client can keep using the tool list it saved earlier. I
 - **ChatGPT:** open the Today connection under Plugins, choose Refresh and check that the tools changed. Then start a new conversation. Signing in again does not refresh the list. If your workspace manages the plugin, an admin may need to refresh it. OpenAI describes this under [Refresh metadata](https://developers.openai.com/apps-sdk/deploy/testing/).
 - **Claude Code:** reconnect through /mcp or start a new session.
 
-A read-only connection only ever lists `get_today` and `suggest_pantry`, and refreshing won't add more. Older tool lists keep working. A meal they log without `slotId` stays unassigned.
+Older tool lists keep working. A meal they log without `slotId` stays unassigned.
 
 For a client that can't use OAuth, open Settings → Account and connections on iPhone and create a secret key. It can be read-only and can expire. For Claude Code, use `claude mcp add --transport http today https://YOUR-HOST/mcp --header "Authorization: Bearer YOUR-KEY"`. Each key is shown once unless you save it in the iPhone's Keychain. Keep keys out of conversations. The same screen lists every signed-in phone, connected app and key. Revoking one takes effect on its next request.
 
@@ -98,8 +98,6 @@ In the app, choose Regulars → Review foods to pick a slot and log them. Change
 Pantry tracks portions you keep on hand. Use save_pantry to add or replace an item and set its available flag, or remove_pantry to forget it. Each list supports 100 items. Logging a meal does not change stock. Try “I have yogurt and blueberries. Save a serving of each in my pantry” then “I’m hungry. What fits under 300 calories with at least 15 g of protein?”
 
 The read-only suggest_pantry tool ranks single portions and pairs by the fraction of remaining minimums covered per calorie. It excludes known excesses and flags unknown maximums in `risks`. Optional filters include `minimums`, `maximums`, `maxCalories` and legacy `minProtein`. It returns up to five ideas. Once all minimums are met it favors single portions. Without goals it uses only explicit limits. In the app, choose I’m hungry and review a portion before logging. The widget and HealthKit export exclude unlogged ideas.
-
-After signing out, sign in and choose your widget goals again. Previous choices are ignored.
 
 ### Widgets after a change elsewhere
 
@@ -136,7 +134,7 @@ In Settings → Color palette, choose Coast (default), Forest or Midnight. The p
 In Settings choose Minimum or Maximum for calories and enter whole kcal. Calories stay required and default to a maximum. Choose Add nutrient for optional targets. Existing protein goals become minimums. Pin the nutrients you want on widgets. Two Home Screen widgets show them alongside calories:
 
 - **Today** follows the order in which you added your goals. To move one to the end, remove it and add it again. The small size shows the first pinned nutrient and the medium up to two. Larger text can leave room for fewer.
-- **Today goals** lets you choose. Touch and hold it, choose Edit Widget and pick from your pinned nutrients: one in small, two in medium and up to five in large. Until you choose, it follows the same order as Today. Pace at top sets what its top line follows.
+- **Today goals** lets you choose. Touch and hold it, choose Edit Widget and pick from your pinned nutrients: one in small, two in medium and up to five in large. Until you choose, it follows the same order as Today. Pace at top sets what its top line follows. Signing out clears your choices.
 
 The top line compares one metric with its pace marker, such as “Protein pace · 13 g behind”. It follows protein if that is pinned, otherwise calories. In a Today goals widget you can pick calories or any pinned nutrient, whatever the bars below show. Automatic goes back to the default. Calories follow your waking hours. Nutrients follow the share of your calorie budget eaten so far: at 1,000 of 2,000 kcal, 60 g of a 140 g protein goal is 10 g behind. Maximums read as under pace, over pace or over limit. When some foods have unknown amounts, a minimum reads “up to 10 g behind” or “5+ g ahead”, and a maximum reads “250 mg under, 1 unknown”. If you remove or unpin the goal you picked, the line follows calories until you pin it again.
 
