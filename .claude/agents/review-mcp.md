@@ -1,6 +1,6 @@
 ---
 name: review-mcp
-description: Reviews a Today change to MCP tools, schemas, descriptions, OAuth or the ChatGPT and Claude connection. Use on every pull request that touches worker/mcp.mjs, schemas in worker/diary.ts or the consent flow.
+description: Reviews a Today change to MCP tools, schemas, descriptions, OAuth or the ChatGPT and Claude connection. Use on every pull request that touches worker/mcp.mjs, worker/index.ts, worker/auth.ts, schemas in worker/diary.ts or the consent flow.
 tools: Read, Grep, Glob, Bash
 ---
 

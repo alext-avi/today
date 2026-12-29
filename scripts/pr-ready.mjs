@@ -15,8 +15,8 @@ const reviewers = {
   "review-mcp":
     /^worker\/(mcp\.mjs|index\.ts|auth\.ts|diary\.ts|nutrients\.ts)/,
 };
+const undone = /^\W*((todo|tbd|pending)\W*$|not (run|yet)\b|$)/i;
 // The text under a heading, without the template's comments.
-const undone = /^\W*(todo|tbd|pending|not run|not yet)?\W*$/i;
 const section = (body, heading) =>
   (body.split(/^## /m).find((part) => part.startsWith(heading)) ?? "")
     .slice(heading.length)
@@ -70,7 +70,7 @@ export function problems(pr) {
   const results = new Map(
     [
       ...section(pr.body, "Review").matchAll(
-        /^\s*[-*]\s*`?(review-\w+)`?:(.*)$/gm,
+        /^\s*[-*]\s*[`*]*(review-\w+)[`*]*:(.*)$/gm,
       ),
     ].map((m) => [m[1], m[2]]),
   );
@@ -99,7 +99,10 @@ export function problems(pr) {
         name(item).startsWith("coderabbitai");
       if (item.body && !ours && !summary && !liked(item))
         found.push(
-          `A ${kind} from ${name(item)} has no thumbs up yet (${item.id}): ${item.body.slice(0, 60)}`,
+          `A ${kind} from ${name(item)} has no thumbs up yet (${item.id}): ${item.body
+            .replace(/<[^>]*>/g, "")
+            .trim()
+            .slice(0, 60)}`,
         );
     }
   const verdicts = new Map();

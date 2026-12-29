@@ -1,6 +1,6 @@
 ---
 name: review-access
-description: Reviews a Today change for sign-in, credential scope, isolation between people, privacy and cost per use. Use on every pull request that touches worker/, scripts/, .github/ or .claude/, or sign-in, keys, logging or outbound calls.
+description: Reviews a Today change for sign-in, credential scope, isolation between people, privacy and cost per use. Use on every pull request that touches worker/, scripts/, .github/, .claude/, AGENTS.md or config files in the root, or sign-in, keys, logging or outbound calls.
 tools: Read, Grep, Glob, Bash
 ---
 

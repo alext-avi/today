@@ -151,6 +151,11 @@ test("a reviewer's line needs a result", () => {
   only(says("review-behavior was used"), /review-behavior/);
   only(says("- review-behavior: not run"), /review-behavior/);
   only(says("- review-behavior:"), /review-behavior/);
+  only(says("- review-behavior: not run, no time"), /review-behavior/);
+  assert.deepEqual(
+    problems(pr(says("- **review-behavior**: nothing found"))),
+    [],
+  );
   assert.deepEqual(
     problems(pr(says("- `review-behavior`: 2 found, 2 fixed"))),
     [],
