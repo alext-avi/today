@@ -55,10 +55,13 @@ extension NutrientKey: AppEnum {
   ]
 }
 #endif
+private func thousandths(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }
+// Rounded twice, because a computed 14.5 can be 14.499999999999998.
+private func whole(_ value: Double) -> Double { thousandths(value).rounded() }
 // An amount as people read it. Grams are whole. mg and µg stay exact, because 1.4 mg of
 // iron isn't 1. `shown` in nutrients.ts matches it.
 func quantity(_ value: Double, _ unit: String) -> String {
-  let v = unit == "g" ? value.rounded() : (value * 1000).rounded() / 1000
+  let v = unit == "g" ? whole(value) : thousandths(value)
   return value > 0 && v == 0 ? "<1" : v.formatted()
 }
 // The same for Siri, which says so when that isn't exactly the amount.
@@ -70,14 +73,14 @@ func spokenQuantity(_ value: Double, _ unit: String) -> String {
 // A total. With unknown amounts it's at least that, such as 12+, so it rounds down.
 func quantityTotal(_ value: Double, _ unit: String, unknown: Int) -> String {
   guard unknown > 0 else { return quantity(value, unit) }
-  return quantity(unit == "g" ? value.rounded(.down) : value, unit) + "+"
+  return quantity(unit == "g" ? thousandths(value).rounded(.down) : value, unit) + "+"
 }
 // What's left or over. From 1 g up it adds up with the two amounts shown beside it.
 func quantityGap(_ goal: Double, _ value: Double, _ unit: String) -> String {
   guard unit == "g" else { return quantity(abs(goal - value), unit) }
-  let exact = (abs(goal - value) * 1000).rounded() / 1000
+  let exact = thousandths(abs(goal - value))
   if exact < 1 { return exact > 0 ? "<1" : "0" }
-  return quantity(abs(goal.rounded() - value.rounded()), unit)
+  return quantity(abs(whole(goal) - whole(value)), unit)
 }
 struct DailyTarget: Codable {
   let key: String

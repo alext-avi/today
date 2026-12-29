@@ -32,6 +32,10 @@ struct SummarySmoke {
     precondition(detail(30, 29.5) == ("30 / 30 g", "Nearing · <1 g left"))
     precondition(detail(10.49, 10.5) == ("11 / 10 g", "Over · <1 g over"), "not 1 over")
     precondition(quantityGap(10.1, 9.1, "g") == "1", "without the noise of decimals")
+    // Multiplied, 14.5 comes out as 14.499999999999998.
+    let pace = 580.0 / 2000 * 50
+    precondition(quantity(pace, "g") == "15" && quantityGap(20, pace, "g") == "5")
+    precondition(quantityTotal((0.1 + 0.7) * 10, "g", unknown: 1) == "8+")
     precondition(quantityTotal(0.3, "g", unknown: 1) == "0+")
     precondition(quantityTotal(29.6, "g", unknown: 1) == "29+")
     // With the phone's own decimal sign.

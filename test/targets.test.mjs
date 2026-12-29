@@ -249,6 +249,11 @@ test("grams are shown whole", () => {
   assert.equal(shownGap(10.49, 10.5, "g"), "<1", "not 1 over");
   assert.equal(shownGap(10.1, 9.1, "g"), "1", "without the noise of decimals");
   assert.equal(shownGap(30, 30, "g"), "0");
+  // Multiplied, 14.5 comes out as 14.499999999999998.
+  assert.equal(shown((580 / 2000) * 50, "g"), "15");
+  assert.equal(shownGap(20, (580 / 2000) * 50, "g"), "5");
+  assert.equal(shownTotal(0.7 * 10 + 0.1 * 30, "g", 1), "10+");
+  assert.equal(shownTotal((0.1 + 0.7) * 10, "g", 1), "8+");
   // At least 29 is known, not 30.
   assert.equal(shownTotal(29.6, "g", 1), "29+");
   assert.equal(shownTotal(29.6, "g", 0), "30");
