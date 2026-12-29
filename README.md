@@ -145,7 +145,7 @@ Open Today on iPhone to sync the read-only Watch app. Add Daily target and selec
 
 ### Count activity
 
-Off by default. In setup, or in Settings → Count activity, enter your calorie goal for a day you barely move and choose Count my activity. A maintenance number usually includes normal movement, which would count twice.
+Off by default. In setup, or in Settings → Count activity, enter your calorie goal for a day you barely move and choose Count my activity. A maintenance number usually includes normal movement, which would count twice. If you turn it on from a chat app, or off and on again, the iPhone sends nothing until you open that setting and choose Read activity on this iPhone.
 
 | Choice | Runs, walks, rides and other workouts with distance | Everything else, strength included |
 | --- | --- | --- |
@@ -192,7 +192,7 @@ Food, times, goals, saved meals and revisions are private to each person's accou
 
 Delete account removes your diary, goals, keys, connections and diagnostics from the database and revokes the app's access at Apple. If Apple is unreachable, that step retries hourly for up to 30 days. Samples already in Apple Health stay there. Remove them in the Health app.
 
-Changing time zone under Account and connections moves the current day's meals to the day they fall on in the new zone. Days already finished in the old zone don't change, even if you switch back.
+Changing time zone under Account and connections moves the current day's meals to the day they fall on in the new zone. Days already finished in the old zone don't change, even if you switch back. If you count activity, today's total goes back to the base goal until the iPhone sends it again.
 
 Revoke a lost phone, app or key from another signed-in iPhone. Do not publish deployment config, credentials, health records or screenshots of personal data.
 
