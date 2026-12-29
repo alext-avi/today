@@ -28,7 +28,7 @@ Work only on pull requests that this GitHub account opened from this repository.
 `node scripts/antigravity-review.mjs <number> [screenshot.png ...] > <file>` runs once per pull request, on the commit that is otherwise ready. Pass the browser tests' screenshots of the screens that changed, from `mobile/artifacts/<date>/<build>/web`. They must hold only made-up data. Read the report. If it holds anything private, don't post it, and tell the owner. Otherwise `node scripts/antigravity-review.mjs <number> --post <file>` has Antigravity post it unchanged. Work its findings like any others.
 
 - NOT RUN or NOT POSTED: say so on the board and go on.
-- CHECK THE PULL REQUEST: it posted something else. Open the links, and tell the owner before anything merges.
+- CHECK THE PULL REQUEST: it made its call, but the review isn't there as approved. Look before running it again, and tell the owner about anything unexpected.
 
 ## CodeRabbit
 

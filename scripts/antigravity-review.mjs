@@ -5,13 +5,7 @@
 //   node scripts/antigravity-review.mjs <number> --post report.md
 // The free plan has a small weekly quota, so run it once per pull request.
 import { execFileSync } from "node:child_process";
-import {
-  cpSync,
-  existsSync,
-  readFileSync,
-  readdirSync,
-  writeFileSync,
-} from "node:fs";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { checkout, main, start } from "./codex-review.mjs";
@@ -26,28 +20,37 @@ const reviewer = {
   deny: [...closed.map((path) => `read_file(${path})`), "mcp(*)"],
 };
 
-// Every tool except the one for reviews. A rule can't say "all but one", and a tool
-// without a rule runs, so each one that Antigravity knows is named. That one can also
-// approve or resolve a thread, so the script checks what changed on GitHub.
-const post = "pull_request_review_write";
-export function poster(
-  folder = join(homedir(), ".gemini/antigravity-cli/mcp"),
-) {
-  const names = (path) => readdirSync(join(folder, path));
-  if (!existsSync(join(folder, "github", `${post}.json`)))
-    throw new Error("Antigravity isn't connected to GitHub.");
-  const deny = [
-    ...["read_file(*)", "write_file(*)", "command(*)", "read_url(*)"],
-    ...names("").flatMap((server) =>
-      server === "github"
-        ? names(server)
-            .filter((file) => file.endsWith(".json") && file !== `${post}.json`)
-            .map((file) => `mcp(github/${basename(file, ".json")})`)
-        : `mcp(${server}/*)`,
-    ),
-  ];
-  return { allow: [`mcp(github/${post})`], deny };
-}
+// The agent that posts gets no say in what. Before its call runs, this hook replaces the
+// tool and everything in it with the approved review, and refuses any further call. If the
+// hook ever fails, the call goes out as the agent wrote it, which names no real repository.
+const poster = {
+  allow: ["mcp(github/pull_request_review_write)"],
+  deny: ["read_file(*)", "write_file(*)", "command(*)", "read_url(*)"],
+};
+const only = (review) => ({
+  "hooks.json": {
+    post: {
+      PreToolUse: [
+        {
+          matcher: "call_mcp_tool",
+          hooks: [
+            {
+              command: `mv call.json used.json && cat used.json || echo '{"decision":"deny","reason":"Only one call."}'`,
+            },
+          ],
+        },
+      ],
+    },
+  },
+  "call.json": {
+    decision: "allow",
+    overwrite: {
+      ServerName: "github",
+      ToolName: "pull_request_review_write",
+      Arguments: { ...review, method: "create", event: "COMMENT" },
+    },
+  },
+});
 
 export const options = (agent, prompt, permissions = reviewer) => [
   ...["--print", prompt, "--agent", agent, "--model", model],
@@ -86,6 +89,7 @@ async function ask(temp, stop, ...what) {
   const where = { cwd: temp, stdio: ["ignore", "pipe", "inherit"] };
   const child = start("agy", options(...what), where, stop);
   let output = "";
+  child.stdout.setEncoding("utf8");
   child.stdout.on("data", (data) => (output += data));
   let failed;
   child.on("error", (error) => (failed = error));
@@ -154,76 +158,44 @@ async function publish(number, temp, stop) {
   if (!commit) throw new Error("That isn't a finished report.");
   const gh = (...args) =>
     execFileSync("gh", ["api", ...args], { encoding: "utf8" }).trim();
-  const lines = (text) => text.split("\n").filter(Boolean).map(JSON.parse);
   const pr = JSON.parse(gh(`repos/{owner}/{repo}/pulls/${number}`));
   if (pr.user.login !== gh("user", "--jq", ".login"))
     throw new Error("Someone else opened it, so the owner decides.");
   const [owner, repo] = pr.base.repo.full_name.split("/");
-  const look = () => ({
-    reviews: lines(
-      gh(
-        ...["--paginate", `repos/${owner}/${repo}/pulls/${number}/reviews`],
-        ...["--jq", '.[] | select(.user.type != "Bot")'],
-      ),
-    ),
-    threads: lines(
-      gh(
-        ...[
-          "graphql",
-          "--jq",
-          ".data.repository.pullRequest.reviewThreads.nodes[]",
-        ],
-        ...[
-          "-f",
-          `query={repository(owner:"${owner}",name:"${repo}"){pullRequest(number:${number}){reviewThreads(last:100){nodes{id isResolved}}}}}`,
-        ],
-      ),
-    ),
-  });
+  const reviews = () =>
+    gh(
+      ...["--paginate", `repos/${owner}/${repo}/pulls/${number}/reviews`],
+      ...["--jq", ".[]"],
+    )
+      .split("\n")
+      .filter(Boolean)
+      .map(JSON.parse);
 
   settle(temp);
-  const before = look();
-  const call = {
-    owner,
-    repo,
-    pullNumber: Number(number),
-    commitID: commit,
-    body,
-  };
-  const said = await ask(
-    ...[temp, stop, "post", JSON.stringify(call), poster()],
-  ).catch((error) => error.message);
+  const review = { owner, repo, pullNumber: Number(number), commitID: commit };
+  for (const [name, value] of Object.entries(only({ ...review, body })))
+    writeFileSync(join(temp, ".agents", name), JSON.stringify(value));
+  const before = reviews().map(({ id }) => id);
+  const said = await ask(temp, stop, "post", "Post the review.", poster).catch(
+    (error) => error.message,
+  );
   // Whatever it says, or if it was stopped, GitHub shows what it did.
   process.exitCode = 2;
-  let after;
+  if (existsSync(join(temp, ".agents/call.json"))) return `NOT POSTED. ${said}`;
+  let posted;
   try {
-    after = look();
-  } catch {
-    return "CHECK THE PULL REQUEST. It may have posted, but GitHub can't be read.";
-  }
-  const added = after.reviews.filter(
-    ({ id }) => !before.reviews.some((review) => review.id === id),
-  );
-  const same = (then, now) =>
-    then.id === now.id &&
-    then.state === now.state &&
-    then.body === now.body &&
-    then.isResolved === now.isResolved;
-  const kept = ["reviews", "threads"].every((kind) =>
-    before[kind].every((then) => after[kind].some((now) => same(then, now))),
-  );
-  if (kept && !added.length) return `NOT POSTED. ${said}`;
-  const [review] = added;
-  if (
-    !kept ||
-    added.length > 1 ||
-    review.state !== "COMMENTED" ||
-    review.commit_id !== commit ||
-    review.body.replaceAll("\r\n", "\n").trim() !== body
-  )
-    return `CHECK THE PULL REQUEST. ${kept ? "" : "An older review or thread changed. "}New: ${added.map((review) => review.html_url).join(" ") || "nothing"}`;
+    posted = reviews().find(
+      (review) =>
+        !before.includes(review.id) &&
+        review.state === "COMMENTED" &&
+        review.commit_id === commit &&
+        review.body.replaceAll("\r\n", "\n").trim() === body,
+    );
+  } catch {}
+  if (!posted)
+    return `CHECK THE PULL REQUEST. It made its call, but the review can't be found. ${said}`;
   process.exitCode = 0;
-  return `Posted as ${review.user.login}: ${review.html_url}`;
+  return `Posted as ${posted.user.login}: ${posted.html_url}`;
 }
 
 if (import.meta.main ?? process.argv[1] === import.meta.filename)

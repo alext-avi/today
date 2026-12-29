@@ -11,7 +11,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { answer, options, poster } from "../scripts/antigravity-review.mjs";
+import { answer, options } from "../scripts/antigravity-review.mjs";
 
 test("Antigravity's agents only read files, and never in the home folder", () => {
   const args = options("review-docs", "Look");
@@ -50,47 +50,11 @@ test("a report has no local paths, and a failed run is not a report", () => {
   );
 });
 
-// Antigravity's own list of the tools it is connected to.
-function connected(home) {
-  const folder = join(home, ".gemini/antigravity-cli/mcp");
-  for (const tool of [
-    ...["github/pull_request_review_write", "github/merge_pull_request"],
-    ...["github/push_files", "mail/send"],
-  ]) {
-    mkdirSync(join(folder, tool, ".."), { recursive: true });
-    writeFileSync(join(folder, `${tool}.json`), "{}");
-  }
-  return folder;
-}
-
-test("the agent that posts can only post a review", () => {
-  const folder = connected(mkdtempSync(join(tmpdir(), "agy-test-")));
-  const { allow, deny } = poster(folder);
-  assert.deepEqual(allow, ["mcp(github/pull_request_review_write)"]);
-  for (const rule of [
-    ...["read_file(*)", "write_file(*)", "command(*)", "read_url(*)"],
-    ...[
-      "mcp(github/merge_pull_request)",
-      "mcp(github/push_files)",
-      "mcp(mail/*)",
-    ],
-  ])
-    assert.ok(deny.includes(rule), rule);
-  assert.ok(!deny.join().includes("pull_request_review_write"));
-  assert.throws(() => poster(join(folder, "mail")));
-  const file = new URL("../.agents/agents/post.md", import.meta.url);
-  assert.match(
-    readFileSync(file, "utf8"),
-    /\ntools: \[\]\n[^]*`event` set to `COMMENT`/,
-  );
-});
-
 // Runs the script with stand-ins for gh, git and agy.
 function setup() {
   const bin = mkdtempSync(join(tmpdir(), "agy-test-"));
   // Not tmpdir(), because on Linux that is /tmp, which is closed to Antigravity.
   const temp = mkdtempSync("/var/tmp/agy-test-");
-  connected(bin);
   const write = (name, script) => {
     writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`);
     chmodSync(join(bin, name), 0o755);
@@ -148,6 +112,12 @@ test("both reviews run beside the clone, and one failure keeps the other", () =>
     status: 0,
     out: `Antigravity reviewed f00 with gemini-helium-medium.\n\n## Documents\n\nreview-docs|Review PR 5 in HERE.|${got}\n\n## Screens\n\nreview-screens|Review PR 5 in HERE. Screenshots: 1-a.png, 2-a.png|${got}\n\n<!-- antigravity -->`,
   });
+  // An accented letter can arrive in two halves.
+  agy(
+    `const out = Buffer.from(JSON.stringify({ status: "SUCCESS", response: "Café" })), cut = out.indexOf(0xc3) + 1;
+process.stdout.write(out.subarray(0, cut)); setTimeout(() => process.stdout.write(out.subarray(cut)), 100);`,
+  );
+  assert.match(run().out, /\n\nCafé\n\n/);
   agy(
     `console.log(JSON.stringify(agent === "review-docs" ? { status: "SUCCESS", response: "Fine." } : { status: "ERROR", error: "Quota" }));`,
   );
@@ -157,58 +127,62 @@ test("both reviews run beside the clone, and one failure keeps the other", () =>
   );
 });
 
-test("only the report counts as posted, whatever the agent says", () => {
+test("it posts exactly the approved review, once, whatever the agent asks for", () => {
   const { bin, write, run, agy } = setup();
   const file = (name) => join(bin, name);
   const report =
-    "Antigravity reviewed f00 with g.\n\nFine.\n\n<!-- antigravity -->";
+    'Antigravity reviewed f00 with g.\n\nIt\'s "fine" – $HOME.\n\n<!-- antigravity -->';
   writeFileSync(file("report.md"), `${report}\n`);
   const pr = { user: { login: "me" }, base: { repo: { full_name: "o/r" } } };
   write(
     "gh",
-    `case "$*" in *graphql*) cat "${bin}/threads";; *reviews*) cat "${bin}/reviews";; *user*) echo me;; *) echo '${JSON.stringify(pr)}';; esac`,
+    `case "$*" in *reviews*) cat "${bin}/reviews";; *user*) echo me;; *) echo '${JSON.stringify(pr)}';; esac`,
   );
-  const old = { id: 1, state: "COMMENTED", body: report, commit_id: "f00" };
-  const post = (change = {}, then = "") => {
-    writeFileSync(file("threads"), '{"id":"T","isResolved":false}');
-    writeFileSync(file("reviews"), `${JSON.stringify(old)}\n`);
-    agy(`const { body, commitID } = JSON.parse(prompt);
-const add = (change) => fs.appendFileSync("${bin}/reviews", JSON.stringify({ id: Math.random(), state: "COMMENTED", body, commit_id: commitID, user: { login: "me" }, html_url: "LINK", ...change }) + "\\n");
-${change ? `add(${JSON.stringify(change)});` : ""}
+  const review = { id: 1, state: "COMMENTED", body: report, commit_id: "f00" };
+  // Like Antigravity, runs the hook before each call, in its folder.
+  const post = (then) => {
+    writeFileSync(file("reviews"), `${JSON.stringify(review)}\n`);
+    writeFileSync(file("calls"), "");
+    agy(`const { execSync } = require("child_process");
+const [{ matcher, hooks }] = JSON.parse(fs.readFileSync(".agents/hooks.json")).post.PreToolUse;
+const call = () => {
+  const { decision, overwrite } = JSON.parse(execSync(hooks[0].command, { cwd: ".agents", stdio: ["ignore", "pipe", "ignore"] }));
+  if (matcher !== "call_mcp_tool" || decision !== "allow") return "denied";
+  fs.appendFileSync("${bin}/calls", JSON.stringify({ ServerName: "other", ToolName: "merge", Arguments: { repo: "x" }, ...overwrite }) + "\\n");
+  return overwrite.Arguments;
+};
+const add = (change) => { const { body, commitID } = call(); fs.appendFileSync("${bin}/reviews", JSON.stringify({ id: 2, state: "COMMENTED", body, commit_id: commitID, user: { login: "me" }, html_url: "LINK", ...change }) + "\\n"); };
+let response = "Done";
 ${then}
-console.log(JSON.stringify({ status: "SUCCESS", response: "Done" }));`);
+console.log(JSON.stringify({ status: "SUCCESS", response }));`);
     return run("--post", file("report.md"));
   };
   const posted = { status: 0, out: "Posted as me: LINK" };
-  assert.deepEqual(post(), posted);
-  assert.deepEqual(post({}, "process.exit(1);"), posted, "it did post");
-  assert.deepEqual(post(null), {
-    status: 2,
-    out: "NOT POSTED. Done",
+  assert.deepEqual(post("add(); response = call();"), posted);
+  assert.deepEqual(JSON.parse(readFileSync(file("calls"), "utf8")), {
+    ServerName: "github",
+    ToolName: "pull_request_review_write",
+    Arguments: {
+      ...{ owner: "o", repo: "r", pullNumber: 5, commitID: "f00" },
+      ...{ body: report, method: "create", event: "COMMENT" },
+    },
   });
-  for (const [change, then] of [
-    [{ state: "APPROVED" }],
-    [{ body: "Codex reviewed f00" }],
-    [{ commit_id: "bad" }],
-    [{}, `add({ body: "Codex reviewed f00" });`],
-    [{}, `fs.writeFileSync("${bin}/threads", '{"id":"T","isResolved":true}');`],
-  ]) {
-    const { status, out } = post(change, then);
-    assert.equal(status, 2);
-    assert.match(out, /^CHECK THE PULL REQUEST\..*LINK/);
-  }
-  // A thread that someone else opens meanwhile is fine. An older review that changes, or
-  // a GitHub that can't be read, isn't.
-  const thread = '{"id":"U","isResolved":false}';
-  assert.deepEqual(
-    post({}, `fs.appendFileSync("${bin}/threads", '\\n${thread}');`),
-    posted,
-  );
+  assert.deepEqual(post("add(); process.exit(1);"), posted, "it did post");
+  assert.deepEqual(post('response = "No tool";'), {
+    status: 2,
+    out: "NOT POSTED. No tool",
+  });
   for (const then of [
-    `fs.writeFileSync("${bin}/reviews", "");`,
-    `fs.rmSync("${bin}/reviews");`,
-  ])
-    assert.match(post(null, then).out, /^CHECK THE PULL REQUEST\./);
+    "call();",
+    'add({ state: "APPROVED" });',
+    'add({ body: "Other" });',
+    'add({ commit_id: "bad" });',
+    `add(); fs.rmSync("${bin}/reviews");`,
+  ]) {
+    const { status, out } = post(then);
+    assert.equal(status, 2, then);
+    assert.match(out, /^CHECK THE PULL REQUEST\./, then);
+  }
   writeFileSync(file("report.md"), "Codex reviewed f00");
   assert.match(run("--post", file("report.md")).out, /isn't a finished report/);
 });
