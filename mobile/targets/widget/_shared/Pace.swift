@@ -327,9 +327,11 @@ struct SummaryStore {
     // Only forward decoded totals, even if the server adds other fields.
     defaults?.set(
       String(decoding: try JSONEncoder().encode(summary), as: UTF8.self), forKey: "today")
-    // After an app update, the goal picker works before the app has been opened.
-    defaults?.set(
-      WidgetChoices.next(WidgetChoices.current.ids, signedIn: true), forKey: WidgetChoices.storageKey)
+    // After an app update, the goal picker works before the app has been opened. Otherwise
+    // leave the ids alone, because the app may be clearing them for a sign-out.
+    let ids = WidgetChoices.current.ids
+    let all = WidgetChoices.next(ids, signedIn: true)
+    if all != ids { defaults?.set(all, forKey: WidgetChoices.storageKey) }
     return summary
   }
 }
