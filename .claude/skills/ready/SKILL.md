@@ -15,7 +15,7 @@ It checks that the pull request is out of draft without conflicts, that `worker`
 
 If it prints NOT READY, do what it lists and run it again. Until then, call the pull request "not ready" and say what is left. Report checks that are still running as running.
 
-- The script can't tell whether a review happened, only that you say it did. Write a reviewer's line and "Reviewed commit" only after that agent has read that commit, or the difference since the one it read before.
+- The script can't tell whether a review happened, only that you say it did. Write a reviewer's line only after that agent has read the change. "Reviewed commit" is the last commit `review-behavior` read. Another agent's line still stands if nothing in its subject changed after it read.
 - Never set the status by hand.
 - If CodeRabbit hasn't reviewed the latest commit, say so in the handoff and on the board. This doesn't block, because its free reviews run out.
 

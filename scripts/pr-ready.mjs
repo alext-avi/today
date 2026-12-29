@@ -7,13 +7,16 @@ const label = "Ready for Codex";
 const required = ["worker", "browser", "ios"];
 const reviewers = {
   "review-behavior": /./,
-  "review-access": /^(worker|scripts|\.github|\.claude)\//,
+  "review-access":
+    /^(worker|scripts|\.github|\.claude)\/|^mobile\/(connections\.ts|ui\/\w*SignIn)|^[^/]+\.(jsonc?|ya?ml)$|^(AGENTS|CLAUDE)\.md$/,
   "review-diary":
-    /^(worker\/(diary\.ts|migrations\/)|mobile\/(diary|health)\.ts)/,
+    /^(worker\/(diary\.ts|migrations\/)|mobile\/(diary|health)\.ts|mobile\/modules\/today\/ios\/TodayModule)/,
   "review-iphone": /^mobile\//,
-  "review-mcp": /^worker\/(mcp\.mjs|auth\.ts|diary\.ts|nutrients\.ts)/,
+  "review-mcp":
+    /^worker\/(mcp\.mjs|index\.ts|auth\.ts|diary\.ts|nutrients\.ts)/,
 };
-// The text under a heading, without comments and empty table rows.
+// The text under a heading, without the template's comments.
+const undone = /^\W*(todo|tbd|pending|not run|not yet)?\W*$/i;
 const section = (body, heading) =>
   (body.split(/^## /m).find((part) => part.startsWith(heading)) ?? "")
     .slice(heading.length)
@@ -62,15 +65,24 @@ export function problems(pr) {
       `The adversarial review covers ${short(reviewed)}, but the latest commit is ${short(pr.headRefOid)}.`,
     );
   for (const heading of ["Test plan", "Not tested"])
-    if (!section(pr.body, heading))
+    if (undone.test(section(pr.body, heading)))
       found.push(`The "${heading}" section is missing or empty.`);
+  const results = new Map(
+    [
+      ...section(pr.body, "Review").matchAll(
+        /^\s*[-*]\s*`?(review-\w+)`?:(.*)$/gm,
+      ),
+    ].map((m) => [m[1], m[2]]),
+  );
   const silent = Object.keys(reviewers).filter(
     (agent) =>
       pr.files.nodes.some((file) => reviewers[agent].test(file.path)) &&
-      !section(pr.body, "Review").includes(agent),
+      undone.test(results.get(agent) ?? ""),
   );
   if (silent.length)
-    found.push(`The "Review" section has no result from ${silent.join(", ")}.`);
+    found.push(
+      `The "Review" section has no "- <reviewer>: <result>" line from ${silent.join(", ")}.`,
+    );
 
   for (const thread of pr.reviewThreads.nodes)
     if (!thread.isResolved)
@@ -81,10 +93,13 @@ export function problems(pr) {
   ])
     for (const item of items) {
       const ours = /^@coderabbitai review\s*$|<!-- agent -->/.test(item.body);
-      const summary = kind === "comment" && isBot(item);
+      const summary =
+        kind === "comment" &&
+        isBot(item) &&
+        name(item).startsWith("coderabbitai");
       if (item.body && !ours && !summary && !liked(item))
         found.push(
-          `A ${kind} from ${name(item)} has no thumbs up yet: ${item.body.slice(0, 60)}`,
+          `A ${kind} from ${name(item)} has no thumbs up yet (${item.id}): ${item.body.slice(0, 60)}`,
         );
     }
   const verdicts = new Map();
@@ -102,7 +117,9 @@ export function problems(pr) {
     pr.reviews,
   ])
     if (list.pageInfo?.hasNextPage)
-      found.push("It has more than 100 items: check it by hand.");
+      found.push(
+        "It has more than 100 files, checks or comments, so the owner decides.",
+      );
   return found;
 }
 
@@ -118,7 +135,7 @@ export function rabbit(pr) {
 
 const page = "pageInfo{hasNextPage}";
 const note =
-  "author{__typename login} body reactionGroups{content reactors{totalCount}}";
+  "id author{__typename login} body reactionGroups{content reactors{totalCount}}";
 const query = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){
   headRefOid baseRefName state isDraft mergeable body
   files(first:100){${page} nodes{path}}
@@ -145,6 +162,10 @@ if (import.meta.main ?? process.argv[1] === import.meta.filename) {
   ];
   const pr = gh("api", "graphql", "-f", `query=${query}`, ...fields).data
     .repository.pullRequest;
+  if (pr.state !== "OPEN") {
+    console.log(`PR ${number}: NOT READY. ${problems(pr)[0]}`);
+    process.exit(1);
+  }
   pr.checks = pr.commits.nodes[0].commit.statusCheckRollup?.contexts ?? {
     nodes: [],
   };
@@ -167,5 +188,9 @@ if (import.meta.main ?? process.argv[1] === import.meta.filename) {
   );
   for (const problem of found) console.log(`- ${problem}`);
   console.log(`${rabbit(pr)}.`);
+  if (!found.length)
+    console.log(
+      `Codex: gh pr merge ${number} --squash --match-head-commit ${pr.headRefOid}`,
+    );
   process.exit(found.length ? 1 : 0);
 }

@@ -8,7 +8,7 @@ description: Use when starting work on a Today GitHub issue, when asked to pick 
 The owner picks the ticket. Work ends at a pull request that is ready for Codex, which reviews it again and merges. Never merge.
 
 1. **Understand.** Read the issue, its comments and the code as it is today. The ticket states a need. If the code contradicts it, say so on the issue.
-2. **Plan.** Make a worktree and branch from `origin/main` push an empty first commit, and open a **draft** pull request from the template. Fill in the approach in a few lines, and the test plan in plain language: unit tests, integration tests, and what to look at in the browser or simulator. Finish the test plan before you write code. The approach may change as you build. If the test plan changes much, say what and why in the pull request.
+2. **Plan.** Make a worktree and branch from `origin/main`, push an empty first commit, and open a **draft** pull request from the template. Fill in the approach in a few lines, and the test plan in plain language: unit tests, integration tests, and what to look at in the browser or simulator. Finish the test plan before you write code. The approach may change as you build. If the test plan changes much, say what and why in the pull request.
 3. **Decide.** Choose sensible defaults. If a choice about the product belongs to the owner, put it on the board and carry on with whatever doesn't depend on it.
 4. **Build** it, with tests that you have seen fail.
 5. **Look.** Follow the test plan in the running app, in a browser or simulator, and look at the result. Script a UI test only for a core flow that is unlikely to change. When a test fails, find out why before you touch the test.

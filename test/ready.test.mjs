@@ -128,12 +128,34 @@ test("the files changed decide which reviewers must have reported", () => {
   const files = (path) => ({ files: list([{ path }]) });
   only(files("mobile/App.tsx"), /review-iphone/);
   only(files("worker/slots.ts"), /review-access/);
+  only(files("wrangler.jsonc"), /review-access/);
+  only(files("AGENTS.md"), /review-access/);
+  only(files("mobile/ui/SignIn.tsx"), /review-access, review-iphone/);
+  only(files("worker/index.ts"), /review-access, review-mcp/);
+  only(
+    files("mobile/modules/today/ios/TodayModule.swift"),
+    /review-diary, review-iphone/,
+  );
   only(files(".github/workflows/verify.yml"), /review-access/);
   only(
     { ...files("worker/mcp.mjs"), body: pr().body + "\n" },
     /review-access, review-mcp/,
   );
   only(files("worker/migrations/0099.sql"), /review-access, review-diary/);
+});
+
+test("a reviewer's line needs a result", () => {
+  const says = (line) => ({
+    body: pr().body.replace("- review-behavior: nothing", line),
+  });
+  only(says("review-behavior was used"), /review-behavior/);
+  only(says("- review-behavior: not run"), /review-behavior/);
+  only(says("- review-behavior:"), /review-behavior/);
+  assert.deepEqual(
+    problems(pr(says("- `review-behavior`: 2 found, 2 fixed"))),
+    [],
+  );
+  only({ body: pr().body.replace("Unit", "TODO") }, /Test plan/);
 });
 
 test("comments and reviews count as handled once they have a thumbs up", () => {
@@ -149,6 +171,12 @@ test("comments and reviews count as handled once they have a thumbs up", () => {
   only(
     { comments: list([comment("@coderabbitai is right, wait")]) },
     /comment from someone/,
+  );
+  only(
+    {
+      comments: list([comment("Leaked key", 0, { ...bot, login: "scanner" })]),
+    },
+    /scanner/,
   );
   only({ reviews: list([comment("Two problems")]) }, /review from someone/);
   only(

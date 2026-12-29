@@ -97,8 +97,8 @@ Break one of these and the change is wrong even if tests pass.
 1. The owner picks a ticket. An agent builds it on its own branch, following `.claude/skills/ticket/SKILL.md`.
 2. The review agents in `.claude/agents` read the change with fresh context. Each has one subject.
 3. Feedback is worked through `.claude/skills/pr-feedback/SKILL.md`.
-4. `node scripts/pr-ready.mjs <number>` checks that nothing is left to do. It sets "Ready for Codex" on the latest commit to success, or to failure with what is missing.
-5. Codex reviews and merges. Leave findings as review threads, and don't merge while there are any. **Right before merging, run `node scripts/pr-ready.mjs <number>` again.** An earlier success can be out of date. Merge only if it prints READY and exits with 0, in the merge order given in the description, with `gh pr merge <number> --squash --match-head-commit <sha>`. Merging to `main` deploys to production.
+4. `node scripts/pr-ready.mjs <number>` checks that nothing is left to do. It sets "Ready for Codex" on the latest commit to success, or to failure, and prints what is missing.
+5. Codex reviews and merges. Leave findings as review threads, and don't merge while there are any. **Right before merging, run `node scripts/pr-ready.mjs <number>` again, from an up-to-date checkout of `main`.** An earlier success can be out of date, and a branch could carry a changed script. Merge only if it prints READY, with the command it prints, in the merge order given in the description. Merging to `main` deploys to production.
 
 Building agents never merge. Dependabot pull requests are outside these steps, and the owner decides on them. Lessons that should last go in these files, not in an agent's memory: when something slips through, update the agent or skill that should have caught it, and keep the files short.
 
