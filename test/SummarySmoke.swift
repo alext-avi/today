@@ -187,7 +187,6 @@ struct SummarySmoke {
     pace(day(1100, [goal("fat", "max", 100, 55)]), "fat", "Fat pace · on pace")
     // 3 * 0.6 is a hair less than 1.8.
     precondition(goal("iron", "max", 3, 1.8).state(day(1200, []).proteinFraction) == "Within")
-    pace(day(1000, [goal("iron", "max", 18, 9.02, unknown: 1)]), "iron", "Iron pace · over pace, 1 unknown")
     pace(day(2000, [], direction: "min"), "calories", "Calorie pace · " + quantity(1000) + " kcal ahead")
     // Unpinning and removing have identical header output.
     pace(day(1000, [protein]), "iron", "Calorie pace · on pace")

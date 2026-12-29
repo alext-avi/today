@@ -128,10 +128,6 @@ struct HeaderPace {
     let rest = " under, \(t.unknown) unknown"
     let mayRise = !least && diff < 0 && t.unknown > 0
     guard amount > 0 else {
-      if !least && diff > 0 && !over && t.unknown > 0 {
-        self.init(label: label, gap: "over pace, \(t.unknown) unknown")
-        return
-      }
       self.init(
         label: label,
         gap: over
