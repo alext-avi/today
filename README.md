@@ -139,9 +139,13 @@ For MCP, refresh the tool list after updating the server. Try “Set my calorie 
 
 ## Pace, Apple Watch and Siri
 
+Under Settings, set wake time and bedtime in 24-hour HH:MM format on the same calendar day, in the diary time zone. The default is 07:00 to 23:00. The white calorie marker moves linearly from wake time to bedtime. Each nutrient marker tracks the fraction of daily calories eaten, capped at its goal. For example, 1,000 of 2,000 kcal puts the marker at 75 g of a 150 g goal, independent of the clock. If you count activity, both follow the day's total, and nutrient goals keep their amounts. These are visual reference points. The MCP get_today result includes pace and the grams behind protein pace. To change hours through set_goals send both wake and sleep with the goals. Omitting both preserves existing hours.
+
+Open Today on iPhone to sync the read-only Watch app. Add Daily target and select a nutrient, or use the existing Calorie pace and Protein pace complications to rectangular watch-face slots. WatchConnectivity transfers the most recent summary, including the diary zone and waking hours. The Watch never receives the session or food entries. Refresh on the Watch asks the paired phone to fetch fresh totals using its limited widget credential. If the phone or server is unavailable, check the last sync time and open Today on the phone to reconnect. WidgetKit controls complication and widget refresh timing.
+
 ### Count activity
 
-Off by default. In setup, or in Settings → Apple Health with Show active energy on, enter your calorie goal for a day you barely move and choose Count my activity. A maintenance number usually includes normal movement, which would count twice.
+Off by default. In setup, or in Settings → Count activity, enter your calorie goal for a day you barely move and choose Count my activity. A maintenance number usually includes normal movement, which would count twice.
 
 | Choice | Runs, walks, rides and other workouts with distance | Everything else, strength included |
 | --- | --- | --- |
@@ -151,11 +155,7 @@ Off by default. In setup, or in Settings → Apple Health with Show active energ
 
 These are starting points, not findings from research, and a Watch's calories are often far off. Your weight over a few weeks is the better check. The app rounds what activity adds to 10 kcal.
 
-The iPhone sends one total for the day while Today is open, and only when it has changed by about 30 kcal. After a workout, open Today to update widgets, the Watch and chat apps. If Health shows Today nothing, the base goal applies and the app says so. iOS doesn't tell apps whether you refused access. To check, open the Health app, tap your picture, then Apps, then Today.
-
-Under Settings, set wake time and bedtime in 24-hour HH:MM format on the same calendar day, in the diary time zone. The default is 07:00 to 23:00. The white calorie marker moves linearly from wake time to bedtime. Each nutrient marker tracks the fraction of daily calories eaten, capped at its goal. For example, 1,000 of 2,000 kcal puts the marker at 75 g of a 150 g goal, independent of the clock. If you count activity, both follow the day's total, and nutrient goals keep their amounts. These are visual reference points. The MCP get_today result includes pace and the grams behind protein pace. To change hours through set_goals send both wake and sleep with the goals. Omitting both preserves existing hours.
-
-Open Today on iPhone to sync the read-only Watch app. Add Daily target and select a nutrient, or use the existing Calorie pace and Protein pace complications to rectangular watch-face slots. WatchConnectivity transfers the most recent summary, including the diary zone and waking hours. The Watch never receives the session or food entries. Refresh on the Watch asks the paired phone to fetch fresh totals using its limited widget credential. If the phone or server is unavailable, check the last sync time and open Today on the phone to reconnect. WidgetKit controls complication and widget refresh timing.
+The iPhone sends one total for the day while Today is open, and only when it has changed by about 30 kcal, or 100 within ten minutes. Use one iPhone for this: with two, the last one to send wins. After a workout, open Today to update widgets, the Watch and chat apps. If Health shows Today nothing, the base goal applies and the app says so. iOS doesn't tell apps whether you refused access. To check, open the Health app, tap your picture, then Apps, then Today.
 
 ### Log with Siri on iPhone
 
@@ -182,7 +182,7 @@ Deploy the Worker before you install a newer app build. The app can depend on ro
 
 Enter an invite code, choose Continue with Apple and set goals. Signing in again later needs no code. New accounts open a six-step guide for goals, activity, Claude or ChatGPT, Siri, Apple Watch and widgets, with optional Apple Health export. The chat step shows the address to copy, the steps for each app and whether one is connected. Skip any step or close it and return through Settings → Review setup. Saving in the guide updates only the fields you changed in a single transaction. Clearing an existing protein amount removes that target. Apple shares your name only if you allow it, and you can change it under Settings → Account and connections. Enable Health access in Settings if desired. Add the Today widget from the iOS widget gallery. WidgetKit schedules refreshes. Open the app for the latest totals. Pull to refresh after remote edits. The app shows a cached diary offline and requires connectivity for writes.
 
-In-app chat is off. It uses a separate, billable OpenAI API key, and the operator pays for everyone's use. Configuring `OPENAI_API_KEY` does not turn it on. That also needs `CHAT_ENABLED` set to `"true"` in vars. CHAT_MODEL can select a compatible multimodal Chat Completions model. Only sending a message shares the current diary, regulars, pantry, recent chat and an optional photo with OpenAI. Use iOS keyboard dictation for voice. Review meal drafts before logging. Remote MCP logging works without this key.
+In-app chat is off. It uses a separate, billable OpenAI API key, and the operator pays for everyone's use. Configuring `OPENAI_API_KEY` does not turn it on. That also needs `CHAT_ENABLED` set to `"true"` in vars. CHAT_MODEL can select a compatible multimodal Chat Completions model. Only sending a message shares the current diary with any activity total, regulars, pantry, recent chat and an optional photo with OpenAI. Use iOS keyboard dictation for voice. Review meal drafts before logging. Remote MCP logging works without this key.
 
 ## Privacy and sync
 

@@ -149,14 +149,18 @@ test("goals can't be saved before the diary loads", async ({ page }) => {
   await expect(heading(page, "Connect Claude or ChatGPT")).toBeVisible();
 });
 
-test("every screen fits a narrow phone in dark mode", async ({ page }) => {
+test("every screen fits a narrow phone in dark mode", async ({
+  page,
+  request,
+}) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/#welcome");
   await expect(page.getByLabel("Calories · kcal")).toBeVisible();
   for (const next of [
     "Skip for now",
-    "Not now",
+    "Count my activity",
+    "Next",
     "Next",
     "Next",
     "Next",
@@ -179,6 +183,10 @@ test("every screen fits a narrow phone in dark mode", async ({ page }) => {
     expect(Math.min(...color.slice(0, 3))).toBeGreaterThan(150);
     await button(page, next).click();
   }
+  await request.post("/v1/set_activity", {
+    headers: { authorization: "Bearer demo" },
+    data: { level: "off" },
+  });
 });
 
 test("Settings can reopen setup and close without changing goals", async ({

@@ -528,7 +528,7 @@ export async function cache(d: Today) {
   if (!session) return;
   await Storage.setItem("today", JSON.stringify(d));
   await native?.snapshot(
-    JSON.stringify(asShown(d)),
+    JSON.stringify(asShown({ ...d, targets: d.targets })),
     endpoint,
     session.widget,
     session.targets,
@@ -552,6 +552,7 @@ export async function forgetDevice() {
     Storage.multiRemove([
       "today",
       "activity",
+      "counting",
       "export",
       "cursor",
       installationKey,

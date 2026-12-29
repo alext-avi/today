@@ -143,7 +143,7 @@ struct CheckTargetIntent: AppIntent {
         return .result(dialog: "Enter a positive amount. Calories must be whole numbers.")
       }
       let question =
-        "Set your daily \(nutrient.label.lowercased()) \(kind == .min ? "minimum":"maximum") to \(quantity(amount)) \(nutrient.unit)?"
+        "Set your daily \(nutrient.label.lowercased()) \(kind == .min ? "minimum":"maximum") to \(quantity(amount)) \(nutrient.unit)\(nutrient == .calories ? ", before any activity" : "")?"
       let owner = targetsCredential()
       try await requestConfirmation(result: .result(dialog: "\(question)"))
       let reply = await changeGoal(nutrient, owner: owner, amount: amount, direction: kind.rawValue)

@@ -786,7 +786,10 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
       arguments: { level: "standard", calories: 1800 },
     };
     await rpc("tools/call", level, writer.key);
-    assert.ok(!(await names(writer.key)).includes("activity"));
+    const { tools } = await rpc("tools/list", {}, writer.key);
+    assert.ok(!tools.some((t) => t.name === "activity"));
+    const tool = tools.find((t) => t.name === "set_activity");
+    assert.equal(tool.annotations.destructiveHint, true);
     const { day } = await read("/v1/today", { headers: bobAuth });
     const total = { day, calories: 640 };
     for (const token of [bob.widget, bob.targets, bob.log, writer.key])

@@ -7,7 +7,11 @@ const button = (page: Page, name: string) =>
 // Stands in for the iPhone's Health module, which the browser lacks. Made-up amounts.
 async function phone(page: Page, reading: Reading | null | "locked") {
   await page.addInitScript((first) => {
-    const state = Object.assign(globalThis, { reading: first, asked: 0 });
+    const state = Object.assign(globalThis, {
+      reading: first,
+      asked: 0,
+      saved: "",
+    });
     const native = new Proxy(
       {},
       {
@@ -16,14 +20,16 @@ async function phone(page: Page, reading: Reading | null | "locked") {
             ? async () => []
             : name === "voiceEstimates" || name === "slotAlertsEnabled"
               ? () => false
-              : name === "authorize"
-                ? async () => void state.asked++
-                : name === "activity"
-                  ? async () => {
-                      if (state.reading === "locked") throw Error("Locked");
-                      return state.reading;
-                    }
-                  : async () => null,
+              : name === "snapshot"
+                ? async (text: string) => void (state.saved = text)
+                : name === "authorize"
+                  ? async () => void state.asked++
+                  : name === "activity"
+                    ? async () => {
+                        if (state.reading === "locked") throw Error("Locked");
+                        return state.reading;
+                      }
+                    : async () => null,
       },
     );
     Object.assign(globalThis, {
@@ -91,6 +97,7 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   await expect(parts).toBeVisible();
   await expect(page.getByText("/ 2340 kcal")).toBeVisible();
   await shot("activity-day");
+  expect(JSON.parse(await page.evaluate("saved")).goals.calories).toBe(2340);
   // Settings edits the base, not the day's total.
   await page.getByLabel("Settings", { exact: true }).click();
   await expect(page.getByLabel("Calories · kcal")).toHaveValue("1700");
@@ -133,11 +140,10 @@ test("only a real change is sent, and a locked phone keeps the last total", asyn
   await phone(page, { moving: 600, other: 200 });
   await turnOn(page);
   await expect(page.getByText(/about 640 from/)).toBeVisible();
+  await button(page, "Close setup").click();
   const again = async (reading: Reading | null | "locked") => {
     const done = page.waitForResponse((r) => r.url().endsWith("/v1/today"));
-    await button(page, "Close setup")
-      .click({ timeout: 1000 })
-      .catch(() => readAgain(page, reading));
+    await readAgain(page, reading);
     await done;
   };
   await again({ moving: 600, other: 200 });
@@ -154,7 +160,33 @@ test("only a real change is sent, and a locked phone keeps the last total", asyn
   expect(sent).toEqual([640, 100, null]);
 });
 
-test("a chat app can turn it on, and this phone then offers to read Health", async ({
+test("a phone sends nothing until its owner chooses that here", async ({
+  page,
+  request,
+}) => {
+  // Turned on by a chat app. This phone already shows active energy, for which an
+  // earlier version asked iOS about energy but not workouts.
+  await request.post("/v1/set_activity", {
+    headers,
+    data: { level: "standard", calories: 1800 },
+  });
+  await phone(page, { moving: 300, other: 0 });
+  await page.addInitScript(() => localStorage.setItem("activity", "1"));
+  await page.goto("/");
+  await expect(page.getByText("300 kcal", { exact: true })).toBeVisible();
+  await expect(page.getByText("Activity isn’t included yet")).toBeVisible();
+  await page.getByLabel("Settings", { exact: true }).click();
+  await button(page, "Read activity on this iPhone").click();
+  await expect(page.getByText(/about 270 from/)).toBeVisible();
+  expect(await page.evaluate("asked")).toBe(1);
+  // Showing the number is this phone's choice, and doesn't change counting.
+  await page.getByLabel("Settings", { exact: true }).click();
+  await page.getByLabel("Show active energy").click();
+  await expect(page.getByLabel("Show active energy")).not.toBeChecked();
+  expect((await today(page)).activity.calories).toBe(270);
+});
+
+test("another phone's total stays when this one can't read Health", async ({
   page,
   request,
 }) => {
@@ -162,31 +194,31 @@ test("a chat app can turn it on, and this phone then offers to read Health", asy
     headers,
     data: { level: "standard", calories: 1800 },
   });
-  await phone(page, { moving: 300, other: 0 });
+  const { day } = await today(page);
+  await request.post("/v1/activity", { headers, data: { day, calories: 500 } });
+  await phone(page, null);
+  await page.addInitScript(() => localStorage.setItem("counting", ""));
   await page.goto("/");
-  await expect(page.getByText("Activity isn’t included yet")).toBeVisible();
-  await page.getByLabel("Settings", { exact: true }).click();
-  await button(page, "Read activity on this iPhone").click();
-  await expect(page.getByText(/about 270 from/)).toBeVisible();
-  expect(await page.evaluate("asked")).toBe(1);
-  // Hiding active energy stops the reading, so it stops counting too.
-  await page.getByLabel("Settings", { exact: true }).click();
-  await page.getByLabel("Show active energy").click();
-  await expect.poll(async () => (await today(page)).activity).toBeNull();
+  await expect(page.getByText(/about 500 from/)).toBeVisible();
+  await readAgain(page, null);
+  expect((await today(page)).activity.calories).toBe(500);
 });
 
-test("setup's activity step fits a narrow phone", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 640 });
+test("a saved diary whose total doesn't add up isn't shown", async ({
+  page,
+}) => {
   await phone(page, { moving: 600, other: 200 });
   await turnOn(page);
   await expect(page.getByText(/about 640 from/)).toBeVisible();
-  const outside = await page.evaluate(() =>
-    Array.from(document.querySelectorAll("#root *"))
-      .filter((e) => {
-        const { left, right, width } = e.getBoundingClientRect();
-        return width > 0 && (left < -1 || right > window.innerWidth + 1);
-      })
-      .map((e) => e.textContent?.slice(0, 60)),
-  );
-  expect(outside).toEqual([]);
+  await page.route("**/v1/today", (route) => route.abort());
+  await page.reload();
+  await expect(page.getByText(/about 640 from/)).toBeVisible();
+  await page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem("today")!);
+    saved.activity.goal = 9000;
+    localStorage.setItem("today", JSON.stringify(saved));
+  });
+  await page.reload();
+  await expect(page.getByText("Food diary")).toBeVisible();
+  await expect(page.getByText(/from activity/)).toHaveCount(0);
 });

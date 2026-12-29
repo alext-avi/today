@@ -392,10 +392,18 @@ test("changing time zone keeps the current day's meals in view", async () => {
     id: "late-meal-28",
     eaten: "2026-12-28T00:30:00Z",
   });
+  await london.apply("set_goals", { calories: 1800 });
+  await london.apply("set_activity", { level: "standard", calories: 1800 });
+  await london.saveActivity({ day: "2026-12-28", calories: 360 });
   const me = await account(env, ann.who).update(
     { zone: "America/New_York" },
     landed,
   );
+  // Neither the current day nor the next one may show the old zone's total.
+  for (const time of ["2026-12-28T01:00:00Z", "2026-12-28T17:00:00Z"]) {
+    const d = diary(env.DB, ann.who.userId, me.zone, at(time));
+    assert.equal((await d.today()).activity.calories, null);
+  }
   assert.equal(me.zone, "America/New_York");
   const home = diary(env.DB, ann.who.userId, me.zone, landed);
   const today = await home.today();
@@ -434,6 +442,16 @@ test("no action lets one person read or change another's diary", async () => {
     ...meal,
     name: "Secret pantry",
     available: true,
+  });
+  // Both count activity, so a query that forgets the person would hit Ann too.
+  await b.apply("set_goals", { calories: 5 });
+  for (const d of [a, b]) {
+    const calories = d === a ? 1234 : 5;
+    await d.apply("set_activity", { level: "standard", calories });
+  }
+  const { day } = await a.saveActivity({
+    day: (await a.today()).day,
+    calories: 320,
   });
   const strip = ({ asOf, ...rest }) => JSON.stringify(rest);
   const before = strip(await a.today());
@@ -476,6 +494,9 @@ test("no action lets one person read or change another's diary", async () => {
     assert.ok(!/Secret slot|1234/.test(JSON.stringify(seen)), action);
     assert.equal(strip(await a.today()), before, action);
   }
+  await b.saveActivity({ day, calories: 700 });
+  await b.apply("set_activity", { level: "off" });
+  assert.equal(strip(await a.today()), before, "activity");
   assert.deepEqual(refused, [
     "save_slot",
     "remove_slot",

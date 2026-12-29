@@ -29,6 +29,10 @@ test("labels are bounded and request details never enter diagnostics", async () 
     await assert.rejects(d.receive("person-one", { events: [event] }));
   await d.receive("person-one", { events: [{ ...sample, at: 1 }] });
   assert.deepEqual(await d.recent("person-one"), []);
+  assert.equal(
+    begin(new Request("https://test.invalid/v1/activity")).operation,
+    "activity",
+  );
   await d.receive("person-one", { events: [sample] });
   assert.equal((await d.recent("person-one"))[0].operation, "sync");
 });

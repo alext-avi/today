@@ -24,54 +24,44 @@ export const percent = (level: Level) =>
   [share.moving, share.other].map((s) => Math.round(s * scale[level] * 100));
 
 // What to send, or undefined to stay quiet. Every total sent is a database write
-// and perhaps a widget refresh.
+// and perhaps a widget refresh, so small changes wait ten minutes. `last` is this
+// phone's own last send, and `mine` whether that was for this day.
 export function toSend(
   reading: Reading | null,
   now: Pick<Activity, "level" | "calories"> | null | undefined,
+  last: { mine: boolean; minutes: number },
 ) {
   if (!now) return;
-  if (!reading) return now.calories === null ? undefined : null;
+  // Withdraw only what this phone sent. Another phone may be able to read Health.
+  if (!reading) return now.calories !== null && last.mine ? null : undefined;
   const next = measured(reading);
   if (
     now.calories === null ||
-    Math.abs(credit(next, now.level) - now.calories) >= 30
+    Math.abs(credit(next, now.level) - now.calories) >=
+      (last.minutes < 10 ? 100 : 30)
   )
     return next;
 }
 
 // What places that only show the day get: one calorie goal, activity included.
-export function asShown<
-  G extends { calories: number },
-  T extends {
-    day: string;
-    zone: string;
-    asOf: string;
-    goals: G | null;
-    activity?: Activity | null;
-    calories: number;
-    protein: number;
-    targets?: unknown;
+export const asShown = <G extends { calories: number }, T>(d: {
+  day: string;
+  zone: string;
+  asOf: string;
+  goals: G | null;
+  activity?: Activity | null;
+  calories: number;
+  protein: number;
+  targets: T;
+}) => ({
+  day: d.day,
+  zone: d.zone,
+  asOf: d.asOf,
+  goals: d.goals && {
+    ...d.goals,
+    calories: d.activity?.goal ?? d.goals.calories,
   },
->({
-  day,
-  zone,
-  asOf,
-  goals,
-  activity,
-  calories,
-  protein,
-  targets,
-}: T): Pick<
-  T,
-  "day" | "zone" | "asOf" | "goals" | "calories" | "protein" | "targets"
-> {
-  return {
-    day,
-    zone,
-    asOf,
-    goals: goals && { ...goals, calories: activity?.goal ?? goals.calories },
-    calories,
-    protein,
-    targets,
-  };
-}
+  calories: d.calories,
+  protein: d.protein,
+  targets: d.targets,
+});

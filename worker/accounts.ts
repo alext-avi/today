@@ -322,6 +322,12 @@ export function account(env: AccountEnv, who: Principal) {
               "UPDATE entries SET day=json_extract(m.value,'$.day') FROM json_each(?) m WHERE entries.user_id=? AND entries.id=json_extract(m.value,'$.id') AND changes()=1",
             )
             .bind(JSON.stringify(moves), userId),
+          // Activity was counted for the old zone's day. The phone sends it again.
+          db
+            .prepare(
+              "UPDATE settings SET activity_day=NULL,activity_calories=NULL WHERE user_id=? AND EXISTS(SELECT 1 FROM users WHERE id=? AND zone=?)",
+            )
+            .bind(userId, userId, zone),
         );
       }
       if (queries.length) {

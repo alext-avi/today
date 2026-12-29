@@ -168,6 +168,7 @@ function Dashboard() {
     });
   }
   const [panel, setPanel] = useState<Panel>(null),
+    // Shows active energy on this phone. Counting it is a separate choice.
     [activity, setActivity] = useState(false),
     [write, setWrite] = useState(false),
     [active, setActive] = useState<Reading | null>(null);
@@ -318,6 +319,7 @@ function Dashboard() {
     setData(null);
     setWrite(false);
     setActivity(false);
+    counting.current = null;
     setActive(null);
     setMessages([]);
     setPhoto(undefined);
@@ -346,6 +348,8 @@ function Dashboard() {
       await refresh(session.token);
     });
   }
+  // Set once this phone may send the day's activity: the day it last sent, and when.
+  const counting = useRef<{ day: string; at: number } | null>(null);
   async function refresh(
     k: string,
     action = "today",
@@ -364,26 +368,43 @@ function Dashboard() {
           ? "library"
           : null,
       );
-    if (read && native) {
+    const store = () =>
+      cache(d).catch(() => {
+        failure("widget", "snapshot");
+        setNotice("Widget cache unavailable. Check App Groups signing.");
+      });
+    await store();
+    if (native && (read || (counting.current && d.activity))) {
+      const early = day(d.zone);
+      let reading: Reading | null | undefined;
       try {
-        const reading = await native.activity(d.zone);
-        setActive(reading);
-        const calories = toSend(reading, d.activity);
-        if (calories !== undefined) {
-          d = await api(k, "activity", { day: d.day, calories });
-          setData(d);
-        }
+        reading = await native.activity(d.zone);
       } catch {
         // Health can't be read while the phone is locked. Keep what was sent.
         failure("health", "activity");
-        setActive(null);
       }
-    }
-    try {
-      await cache(d);
-    } catch {
-      failure("widget", "snapshot");
-      setNotice("Widget cache unavailable. Check App Groups signing.");
+      setActive(reading ?? null);
+      const last = counting.current;
+      // Around midnight, the phone may have read a different day than the server's.
+      const sameDay = early === d.day && day(d.zone) === d.day;
+      const calories =
+        last && sameDay && reading !== undefined
+          ? toSend(reading, d.activity, {
+              mine: last.day === d.day,
+              minutes: (Date.now() - last.at) / 60000,
+            })
+          : undefined;
+      if (calories !== undefined)
+        try {
+          d = await api(k, "activity", { day: d.day, calories });
+          setData(d);
+          counting.current = { day: d.day, at: Date.now() };
+          await Storage.setItem("counting", d.day);
+          await store();
+        } catch (e) {
+          // The next refresh sends it.
+          if (e instanceof SignedOut) throw e;
+        }
     }
     try {
       await scheduleSlots(d, k);
@@ -424,8 +445,8 @@ function Dashboard() {
       // Until this succeeds, offer Try again instead of the sign-in form.
       setBlocked(true);
       const session = await restore();
-      const [c, r, w] = await Promise.all(
-        ["today", "activity", "export"].map((item) =>
+      const [c, r, w, counted] = await Promise.all(
+        ["today", "activity", "export", "counting"].map((item) =>
           Storage.getItem(item).catch(() => null),
         ),
       );
@@ -435,6 +456,7 @@ function Dashboard() {
         setKey(k);
         setActivity(r === "1");
         setWrite(w === "1");
+        counting.current = counted === null ? null : { day: counted, at: 0 };
         setData(cachedToday(c));
       }
       setReady(true);
@@ -597,17 +619,17 @@ function Dashboard() {
   ) {
     return run(
       async () => {
-        if (level !== "off" && !activity) {
+        // iOS asks only for what it hasn't asked before.
+        if (level !== "off" && !(counting.current && data?.activity)) {
           await authorize(false);
-          await Storage.setItem("activity", "1");
-          setActivity(true);
+          await Storage.setItem("counting", "");
+          counting.current = { day: "", at: 0 };
         }
-        await refresh(
-          key,
-          "set_activity",
-          { level, calories },
-          activity || level !== "off",
-        );
+        await refresh(key, "set_activity", { level, calories });
+        if (level === "off") {
+          await Storage.removeItem("counting");
+          counting.current = null;
+        }
       },
       false,
       setup,
@@ -618,9 +640,6 @@ function Dashboard() {
       async () => {
         noteHealth("");
         if (v) await authorize(exporting);
-        // Without the reading, the last total would stay for the rest of the day.
-        else if (!exporting && data?.activity)
-          setData(await api(key, "set_activity", { level: "off" }));
         await Storage.setItem(exporting ? "export" : "activity", v ? "1" : "0");
         if (exporting) setWrite(v);
         else setActivity(v);
@@ -744,7 +763,7 @@ function Dashboard() {
         health={
           native
             ? {
-                reading: activity,
+                reading: !!counting.current,
                 exporting: write,
                 export: (on) => toggle(on, true, true),
                 count: (level, calories) =>
@@ -1394,30 +1413,24 @@ function Dashboard() {
                       When Apple Intelligence is unavailable or off, Siri asks
                       for calories. Review estimates before saving.
                     </Text>
+                    <Text style={s.section}>Count activity</Text>
+                    <ActivityChoice
+                      // Start again from the saved goal when it changes.
+                      key={current?.goals?.calories}
+                      goal={current?.goals?.calories ?? null}
+                      activity={current?.activity ?? null}
+                      connected={!!counting.current}
+                      busy={busy}
+                      save={(level, calories) =>
+                        void countActivity(level, calories)
+                      }
+                    />
                     <Text style={s.section}>Apple Health</Text>
                     <Toggle
                       text="Show active energy"
                       value={activity}
                       change={(v) => toggle(v, false)}
                     />
-                    {activity || current?.activity ? (
-                      <ActivityChoice
-                        // Start again from the saved goal when it changes.
-                        key={current?.goals?.calories}
-                        goal={current?.goals?.calories ?? null}
-                        activity={current?.activity ?? null}
-                        connected={activity}
-                        busy={busy}
-                        save={(level, calories) =>
-                          void countActivity(level, calories)
-                        }
-                      />
-                    ) : (
-                      <Text style={s.small}>
-                        Active energy stays on your phone unless you choose to
-                        count it toward your calories.
-                      </Text>
-                    )}
                     <Toggle
                       text="Export food diary"
                       value={write}

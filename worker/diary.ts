@@ -646,7 +646,7 @@ export function diary(
           throw new Conflict("Set a calorie goal first.");
         if (!meta.changes)
           throw new Conflict(
-            "Ask for the calorie goal for a day they barely move, then send it as calories.",
+            "Activity needs a calorie goal for a day with almost no movement. Nothing was changed.",
           );
         break;
       }
