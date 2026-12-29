@@ -239,8 +239,8 @@ struct Summary: Codable {
     return HeaderPace(t, label: label, fraction: marker(t, date))
   }
   // When these totals were fetched, if that was long enough ago to matter. Widgets
-  // normally refresh about every 20 minutes. The last entry of a timeline is an hour
-  // on, so a little under that still shows it when the phone and server clocks differ.
+  // normally refresh about every 20 minutes. A timeline has an entry an hour on,
+  // so a little under that still shows it when the phone and server clocks differ.
   func staleSince(_ date: Date) -> Date? {
     guard
       let time = try? Date(
