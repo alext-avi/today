@@ -13,7 +13,7 @@ The owner picks the ticket. Work ends at a pull request that is ready to merge, 
 4. **Build** it, with tests that you have seen fail.
 5. **Look.** Follow the test plan in the running app, in a browser or simulator, and look at the result. Script a UI test only for a core flow that is unlikely to change. When a test fails, find out why before you touch the test.
 6. **Review.** Commit. Run every agent in `.claude/agents` whose description fits the change, `review-behavior` and `review-slop` always, at the same time and with fresh context. Give them the ticket and the worktree, not your opinion. Check each finding yourself. Fix what the product needs. Decline polish it doesn't need, with a reason. Have the agents that found something read the fixes, until no blocker or medium finding is open.
-7. **Hand over.** Complete the pull request description, take it out of draft, and use the `pr-feedback` skill until it is ready.
+7. **Hand over.** Push, complete the pull request description, take it out of draft, and use the `pr-feedback` skill until it is ready.
 
 Pushing to a draft doesn't use up a CodeRabbit review. Leaving draft does, so do it once the work is finished.
 

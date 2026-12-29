@@ -1,5 +1,5 @@
 // Has Codex review a pull request's latest commit, and prints its report.
-//   node scripts/codex-review.mjs <number> [base branch]
+//   node scripts/codex-review.mjs <number>
 // It takes a few minutes, so run it in the background. Without a review it prints
 // "NOT RUN" and exits with 2, which is never a pass.
 import { execFileSync, spawn } from "node:child_process";
@@ -53,10 +53,10 @@ ${issues.map((issue) => `# Ticket ${issue.number}: ${issue.title}\n\n${issue.bod
 `;
 }
 
-async function review(number, branch, temp, stop) {
+async function review(number, temp, stop) {
   const run = (command, ...args) =>
     execFileSync(command, args, { encoding: "utf8" }).trim();
-  const fields = "title,body,headRefOid,isCrossRepository,author";
+  const fields = "title,body,baseRefName,headRefOid,isCrossRepository,author";
   const pr = JSON.parse(run("gh", "pr", "view", number, "--json", fields));
   const me = run("gh", "api", "user", "--jq", ".login");
   if (pr.isCrossRepository || pr.author.login !== me)
@@ -67,8 +67,13 @@ async function review(number, branch, temp, stop) {
     )
     .filter((issue) => !issue.pull_request);
 
-  run("git", "fetch", "-q", "origin", `pull/${number}/head`, branch);
-  const base = run("git", "merge-base", `origin/${branch}`, pr.headRefOid);
+  run("git", "fetch", "-q", "origin", `pull/${number}/head`, pr.baseRefName);
+  const base = run(
+    "git",
+    "merge-base",
+    `origin/${pr.baseRefName}`,
+    pr.headRefOid,
+  );
   const folder = join(temp, "today");
   run("git", "clone", "-q", "--shared", "--no-checkout", ".", folder);
   run("git", "-C", folder, "checkout", "-q", "--detach", pr.headRefOid);
@@ -94,11 +99,9 @@ async function review(number, branch, temp, stop) {
 }
 
 if (import.meta.main ?? process.argv[1] === import.meta.filename) {
-  const [number, branch = "main"] = process.argv.slice(2);
-  if (!/^\d+$/.test(number ?? "") || !/^\w[\w/.-]*$/.test(branch)) {
-    console.error(
-      "Usage: node scripts/codex-review.mjs <number> [base branch]",
-    );
+  const number = process.argv[2];
+  if (!/^\d+$/.test(number ?? "")) {
+    console.error("Usage: node scripts/codex-review.mjs <number>");
     process.exit(2);
   }
   // Without these, stopping the script would leave Codex running.
@@ -107,7 +110,7 @@ if (import.meta.main ?? process.argv[1] === import.meta.filename) {
     process.once(signal, () => stop.abort());
   const temp = mkdtempSync(join(tmpdir(), "codex-review-"));
   try {
-    console.log(await review(number, branch, temp, stop));
+    console.log(await review(number, temp, stop));
   } catch (error) {
     console.log(`Codex review: NOT RUN. ${error.message}`);
     process.exitCode = 2;

@@ -39,7 +39,11 @@ const short = (sha) => sha.slice(0, 9);
 // Agents use the owner's account, so only that account settles anything.
 const liked = (item) =>
   item.reactionGroups?.some(
-    (g) => g.content === "THUMBS_UP" && g.viewerHasReacted,
+    (g) =>
+      g.content === "THUMBS_UP" &&
+      g.viewerHasReacted &&
+      // An edit after the thumbs up can hold something new.
+      !(item.lastEditedAt > g.createdAt),
   );
 const isBot = (item) => item.author?.__typename === "Bot";
 const name = (item) => item.author?.login ?? "a deleted account";
@@ -61,7 +65,8 @@ export function problems(pr) {
     c.conclusion || c.state || "PENDING",
   ]);
   for (const check of required)
-    if (!checks.some(([name]) => name === check))
+    // Only a job counts, not a commit status that has its name.
+    if (!pr.checks.nodes.some((c) => c.name === check))
       found.push(`${check} has not run on the latest commit.`);
   for (const [check, result] of checks) {
     if (check === "CodeRabbit" || result === "SUCCESS") continue;
@@ -70,7 +75,7 @@ export function problems(pr) {
     found.push(`${check} is ${result.toLowerCase()}.`);
   }
 
-  const reviewed = pr.body.match(
+  const reviewed = section(pr.body, "Review").match(
     /Reviewed commit:[\s*`]*([0-9a-f]{7,40})/,
   )?.[1];
   if (!reviewed)
@@ -179,7 +184,7 @@ export const report = (number, pr, found) => [
 
 const page = "pageInfo{hasNextPage}";
 const note =
-  "id createdAt viewerDidAuthor author{__typename login} body reactionGroups{content viewerHasReacted}";
+  "id createdAt lastEditedAt viewerDidAuthor author{__typename login} body reactionGroups{content createdAt viewerHasReacted}";
 const query = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){
   headRefOid baseRefName state viewerDidAuthor isCrossRepository isDraft mergeable body
   files(first:100){${page} nodes{path}}

@@ -324,3 +324,42 @@ test("build date is also required", () => {
     /build-date/,
   );
 });
+test("hidden text, look-alike statuses and later edits don't count", () => {
+  only(
+    {
+      body: pr()
+        .body.replace(head.slice(0, 9), "0b41a6e4a")
+        .replace(
+          "## Review\n",
+          `## Review\n<!-- Reviewed commit: ${head} -->\n`,
+        ),
+    },
+    /review covers 0b41a6e4a/,
+  );
+  only(
+    {
+      checks: list([
+        ...pr().checks.nodes.filter((c) => c.name !== "worker"),
+        { context: "worker", state: "SUCCESS" },
+      ]),
+    },
+    /worker has not run/,
+  );
+  const comment = {
+    id: "C1",
+    author: human,
+    body: "This also loses data",
+    lastEditedAt: "2026-01-02T00:00:00Z",
+    reactionGroups: [
+      {
+        content: "THUMBS_UP",
+        viewerHasReacted: true,
+        createdAt: "2026-01-01T00:00:00Z",
+      },
+    ],
+  };
+  const comments = list([...pr().comments.nodes, comment]);
+  only({ comments }, /no thumbs up yet/);
+  comment.reactionGroups[0].createdAt = "2026-01-03T00:00:00Z";
+  assert.deepEqual(problems(pr({ comments })), []);
+});
