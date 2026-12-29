@@ -171,6 +171,22 @@ struct Goals: Codable {
   var wake: String? = nil
   var sleep: String? = nil
 }
+// WidgetKit persists configuration after sign-out. Only opaque choices from
+// the current sign-in may resolve to nutrients.
+struct WidgetChoices {
+  static let storageKey = "widgetChoiceIDs"
+  static func fresh() -> [String: String] {
+    Dictionary(uniqueKeysWithValues: NutrientKey.allCases.map { ($0.rawValue, UUID().uuidString) })
+  }
+  static var current: WidgetChoices {
+    WidgetChoices(ids: UserDefaults(suiteName: group)?.dictionary(forKey: storageKey) as? [String: String] ?? [:])
+  }
+  let ids: [String: String]
+  func key(_ id: String) -> NutrientKey? {
+    ids.first { $0.value == id }.flatMap { NutrientKey(rawValue: $0.key) }
+  }
+}
+
 struct Summary: Codable {
   let day, zone, asOf: String
   let calories: Int

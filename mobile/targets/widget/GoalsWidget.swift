@@ -7,18 +7,20 @@ import WidgetKit
 struct PinnedGoal: AppEntity {
   static var typeDisplayRepresentation: TypeDisplayRepresentation = "Goal"
   static var defaultQuery = PinnedGoals()
-  let key: NutrientKey
-  var id: String { key.rawValue }
-  var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(key.label)") }
+  let id: String
+  var key: NutrientKey? { WidgetChoices.current.key(id) }
+  var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(key?.label ?? "Choose goal")") }
 }
 struct PinnedGoals: EntityQuery {
   // Keeps a choice whose goal is unpinned for now.
   func entities(for ids: [String]) async throws -> [PinnedGoal] {
-    ids.compactMap { NutrientKey(rawValue: $0).map(PinnedGoal.init) }
+    let choices = WidgetChoices.current
+    return ids.filter { choices.key($0) != nil }.map(PinnedGoal.init)
   }
   func suggestedEntities() async throws -> [PinnedGoal] {
-    SummaryStore().cached()?.metrics.filter { $0.pinned && $0.key != "calories" }
-      .compactMap { $0.nutrient.map(PinnedGoal.init) } ?? []
+    let choices = WidgetChoices.current
+    return SummaryStore().cached()?.metrics.filter { $0.pinned && $0.key != "calories" }
+      .compactMap { choices.ids[$0.key].map(PinnedGoal.init) } ?? []
   }
 }
 // What the header follows: calories, a pinned nutrient, or the default without a choice.
@@ -62,7 +64,7 @@ struct GoalsEntry: TimelineEntry {
   var date: Date { today.date }
 }
 struct GoalsProvider: AppIntentTimelineProvider {
-  private func chosen(_ intent: ChooseGoals) -> [String] { (intent.goals ?? []).map(\.id) }
+  private func chosen(_ intent: ChooseGoals) -> [String] { (intent.goals ?? []).compactMap { $0.key?.rawValue } }
   func placeholder(in context: Context) -> GoalsEntry {
     func goal(_ key: NutrientKey, _ direction: String, _ total: Double, _ amount: Double)
       -> DailyTarget
