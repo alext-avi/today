@@ -60,6 +60,7 @@ export async function exportChanges<T extends { seq: number }>(
     // One that the feed no longer has was replaced by a newer change.
     pending = pending.filter((n) => !covered.has(n));
     await save();
+    if (!covered.size) break;
     if (due.length && failed.length - before === due.length) break;
   }
   return pending.length + failed.length;

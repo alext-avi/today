@@ -105,6 +105,31 @@ test("a replaced change doesn't add a request when the rest are still refused", 
   assert.equal(p.requests, 2);
 });
 
+test("a page with only replaced changes doesn't hold up the ones behind it", async () => {
+  const p = phone(300, (row) => [5, 250].includes(row.seq));
+  await p.next();
+  p.data = p.data.filter((row) => row.seq !== 5);
+  p.refuses = () => false;
+  assert.equal(await p.next(), 0);
+  assert.deepEqual(p.written, [250]);
+});
+
+test("a feed that doesn't move forward can't keep the phone asking", async () => {
+  const page = Array.from({ length: 100 }, (_, i) => ({ seq: i + 1 }));
+  let requests = 0;
+  const left = await exportChanges(
+    JSON.stringify({ through: 300, pending: [250] }),
+    async (after) => {
+      if (++requests > 5) throw Error("still asking");
+      return after === 300 ? [] : page;
+    },
+    async () => {},
+    async () => {},
+  );
+  assert.equal(left, 1);
+  assert.equal(requests, 2);
+});
+
 test("a failed request loses nothing", async () => {
   const p = phone(180, () => true);
   await p.next();
