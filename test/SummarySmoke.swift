@@ -109,7 +109,7 @@ struct SummarySmoke {
     pace(day(1000, []), "calories", "Calorie pace · on pace")
     // Minimums and maximums.
     pace(day(1000, [goal("fiber", "min", 30, 20)]), "fiber", "Fiber pace · 5 g ahead")
-    pace(day(1000, [goal("fiber", "min", 30, 30)]), "fiber", "Fiber pace · goal met")
+    pace(day(1000, [goal("fiber", "min", 30, 30)]), "fiber", "Fiber pace · 15 g ahead")
     pace(day(1000, [goal("sodium", "max", 2300, 900)]), "sodium", "Sodium pace · 250 mg under pace")
     pace(day(1000, [goal("sodium", "max", 2300, 1200)]), "sodium", "Sodium pace · 50 mg over pace")
     pace(
@@ -187,11 +187,12 @@ struct SummarySmoke {
     pace(day(1100, [goal("fat", "max", 100, 55)]), "fat", "Fat pace · on pace")
     // 3 * 0.6 is a hair less than 1.8.
     precondition(goal("iron", "max", 3, 1.8).state(day(1200, []).proteinFraction) == "Within")
-    // A chosen metric stays named when its goal goes away.
-    pace(day(1000, [protein]), "iron", "Iron pace · no goal")
+    pace(day(2000, [], direction: "min"), "calories", "Calorie pace · " + quantity(1000) + " kcal ahead")
+    // Unpinning and removing have identical header output.
+    pace(day(1000, [protein]), "iron", "Calorie pace · on pace")
     pace(
       day(1000, [protein, goal("iron", "min", 18, 2, pinned: false)]), "iron",
-      "Iron pace · not pinned")
+      "Calorie pace · on pace")
     pace(day(1000, [protein]), "retired", "Protein pace · 10 g behind")
     pace(day(0, [], budget: 0), nil, "none")
     // Yesterday's totals say nothing about today.

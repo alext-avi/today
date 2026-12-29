@@ -76,8 +76,6 @@ For Claude Code use `claude mcp add --transport http today https://YOUR-HOST/mcp
 
 A connection lasts 30 days from sign-in, however often it is used. Then connect the client again.
 
-A read-only connection omits all write tools. Reconnect with write access if you want to edit goals or log meals.
-
 After a server update, a client can keep using the tool list it saved earlier. If it lacks `set_target`, `log_items`, `save_items` or a `slotId` field, refresh it:
 
 - **ChatGPT:** open the Today connection under Plugins, choose Refresh and check that the tools changed. Then start a new conversation. Signing in again does not refresh the list. If your workspace manages the plugin, an admin may need to refresh it. OpenAI describes this under [Refresh metadata](https://developers.openai.com/apps-sdk/deploy/testing/).
@@ -140,7 +138,7 @@ In Settings choose Minimum or Maximum for calories and enter whole kcal. Calorie
 - **Today** follows the order in which you added your goals. To move one to the end, remove it and add it again. The small size shows the first pinned nutrient and the medium up to two. Larger text can leave room for fewer.
 - **Today goals** lets you choose. Touch and hold it, choose Edit Widget and pick from your pinned nutrients: one in small, two in medium and up to five in large. Until you choose, it follows the same order as Today. Pace at top sets what its top line follows.
 
-The top line compares one metric with its pace marker, such as “Protein pace · 13 g behind”. It follows protein if that is pinned, otherwise calories. In a Today goals widget you can pick calories or any pinned nutrient, whatever the bars below show. Automatic goes back to the default. Calories follow your waking hours. Nutrients follow the share of your calorie budget eaten so far: at 1,000 of 2,000 kcal, 60 g of a 140 g protein goal is 10 g behind. Maximums read as under pace, over pace or over limit. When some foods have unknown amounts, a minimum reads “up to 10 g behind” or “5+ g ahead”, and a maximum reads “250 mg under, 1 unknown”. If you remove or unpin the goal you picked, the line keeps its name and says so.
+The top line compares one metric with its pace marker, such as “Protein pace · 13 g behind”. It follows protein if that is pinned, otherwise calories. In a Today goals widget you can pick calories or any pinned nutrient, whatever the bars below show. Automatic goes back to the default. Calories follow your waking hours. Nutrients follow the share of your calorie budget eaten so far: at 1,000 of 2,000 kcal, 60 g of a 140 g protein goal is 10 g behind. Maximums read as under pace, over pace or over limit. When some foods have unknown amounts, a minimum reads “up to 10 g behind” or “5+ g ahead”, and a maximum reads “250 mg under, 1 unknown”. If you remove or unpin the goal you picked, the line follows calories until you pin it again.
 
 A number such as +2 at the top of a widget counts the goals that don't fit. With larger text, fewer fit. Settings names the pinned nutrients that neither size of the Today widget has room for. Removing a target keeps the logged amounts.
 

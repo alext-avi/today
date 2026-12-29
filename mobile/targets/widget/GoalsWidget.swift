@@ -29,19 +29,19 @@ struct PaceMetric: AppEntity {
   static var defaultQuery = PaceMetrics()
   static let automatic = PaceMetric(id: "automatic")
   let id: String
-  var key: String? { nutrient?.rawValue }
-  // Like the goals below, a nutrient chosen before signing out no longer counts.
-  private var nutrient: NutrientKey? {
-    id == "calories" ? .calories : WidgetChoices.current.key(id)
-  }
+  var key: String? { WidgetChoices.current.key(id)?.rawValue }
   var displayRepresentation: DisplayRepresentation {
-    DisplayRepresentation(title: "\(nutrient?.label ?? "Automatic")")
+    DisplayRepresentation(title: "\(WidgetChoices.current.key(id)?.label ?? "Automatic")")
   }
 }
 struct PaceMetrics: EntityQuery {
-  func entities(for ids: [String]) async throws -> [PaceMetric] { ids.map(PaceMetric.init) }
+  func entities(for ids: [String]) async throws -> [PaceMetric] {
+    let choices = WidgetChoices.current
+    return ids.filter { $0 == "automatic" || choices.key($0) != nil }.map(PaceMetric.init)
+  }
   func suggestedEntities() async throws -> [PaceMetric] {
-    [.automatic, PaceMetric(id: "calories")]
+    let calories = WidgetChoices.current.ids["calories"].map { [PaceMetric(id: $0)] } ?? []
+    return [.automatic] + calories
       + (try await PinnedGoals().suggestedEntities()).map { PaceMetric(id: $0.id) }
   }
 }
