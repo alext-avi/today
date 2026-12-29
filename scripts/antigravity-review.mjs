@@ -178,7 +178,12 @@ async function publish(number, temp, stop) {
   const review = { owner, repo, pullNumber: Number(number), commitID: commit };
   for (const [name, value] of Object.entries(only({ ...review, body })))
     writeFileSync(join(temp, ".agents", name), JSON.stringify(value));
-  const before = reviews().map(({ id }) => id);
+  const same = (review) =>
+    review.user.login === pr.user.login &&
+    review.body.replaceAll("\r\n", "\n").trim() === body;
+  const earlier = reviews();
+  if (earlier.some(same)) throw new Error("This report is already there.");
+  const before = earlier.map(({ id }) => id);
   const said = await ask(temp, stop, "post", "Post the review.", poster).catch(
     (error) => error.message,
   );
@@ -187,17 +192,18 @@ async function publish(number, temp, stop) {
   if (existsSync(join(temp, ".agents/call.json"))) return `NOT POSTED. ${said}`;
   let posted;
   try {
-    posted = reviews().find(
-      (review) =>
-        !before.includes(review.id) &&
-        review.user.login === pr.user.login &&
-        review.state === "COMMENTED" &&
-        review.commit_id === commit &&
-        review.body.replaceAll("\r\n", "\n").trim() === body,
+    const mine = reviews().filter(
+      ({ id, user }) => !before.includes(id) && user.login === pr.user.login,
     );
+    posted =
+      mine.length === 1 &&
+      same(mine[0]) &&
+      mine[0].state === "COMMENTED" &&
+      mine[0].commit_id === commit &&
+      mine[0];
   } catch {}
   if (!posted)
-    return `CHECK THE PULL REQUEST. It made its call, but the review can't be found. ${said}`;
+    return `CHECK THE PULL REQUEST. It made its call, but exactly that one new review isn't there. ${said}`;
   process.exitCode = 0;
   return `Posted as ${posted.user.login}: ${posted.html_url}`;
 }

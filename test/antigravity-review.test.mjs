@@ -138,7 +138,7 @@ test("it posts exactly the approved review, once, whatever the agent asks for", 
     "gh",
     `case "$*" in *reviews*) cat "${bin}/reviews";; *user*) echo me;; *) echo '${JSON.stringify(pr)}';; esac`,
   );
-  const review = { id: 1, state: "COMMENTED", body: report, commit_id: "f00" };
+  let review = { id: 1, state: "COMMENTED", body: "Old", user: pr.user };
   // Like Antigravity, runs the hook before each call, in its folder.
   const post = (then) => {
     writeFileSync(file("reviews"), `${JSON.stringify(review)}\n`);
@@ -152,7 +152,7 @@ const call = (tool = "call_mcp_tool") => {
   fs.appendFileSync("${bin}/calls", JSON.stringify({ ServerName: "other", ToolName: "merge", Arguments: { repo: "x" }, ...overwrite }) + "\\n");
   return overwrite.Arguments;
 };
-const add = (change) => { const { body, commitID } = call(); fs.appendFileSync("${bin}/reviews", JSON.stringify({ id: 2, state: "COMMENTED", body, commit_id: commitID, user: { login: "me" }, html_url: "LINK", ...change }) + "\\n"); };
+const add = (change) => { const { body, commitID } = change?.id === 3 ? {} : call(); fs.appendFileSync("${bin}/reviews", JSON.stringify({ id: 2, state: "COMMENTED", body, commit_id: commitID, user: { login: "me" }, html_url: "LINK", ...change }) + "\\n"); };
 let response = "Done";
 ${then}
 console.log(JSON.stringify({ status: "SUCCESS", response }));`);
@@ -180,11 +180,15 @@ console.log(JSON.stringify({ status: "SUCCESS", response }));`);
     'add({ body: "Other" });',
     'add({ commit_id: "bad" });',
     `add(); fs.rmSync("${bin}/reviews");`,
+    'add(); add({ id: 3, state: "APPROVED" });',
   ]) {
     const { status, out } = post(then);
     assert.equal(status, 2, then);
     assert.match(out, /^CHECK THE PULL REQUEST\./, then);
   }
+  review = { ...review, body: report.replaceAll("\n", "\r\n") };
+  assert.match(post("add();").out, /already there/);
+  assert.equal(readFileSync(file("calls"), "utf8"), "");
   writeFileSync(file("report.md"), "Codex reviewed f00");
   assert.match(run("--post", file("report.md")).out, /isn't a finished report/);
 });
