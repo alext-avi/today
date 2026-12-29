@@ -373,6 +373,51 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
       })
     ).targets.some((t) => t.key === "saturatedFat"),
   );
+  const input = (name) =>
+    listing.find((tool) => tool.name === name).inputSchema;
+  const goalSchema = input("set_goals");
+  assert.deepEqual(goalSchema.required, ["calories"]);
+  const target = goalSchema.properties.targets.items;
+  assert.deepEqual(Object.keys(target.properties).sort(), [
+    "amount",
+    "direction",
+    "key",
+    "pinned",
+  ]);
+  assert.ok(target.properties.key.enum.includes("vitaminD"));
+  assert.deepEqual(input("remove_target").required, ["key"]);
+  assert.deepEqual(
+    input("remove_target").properties.key.enum,
+    target.properties.key.enum,
+  );
+  assert.ok(!target.properties.key.enum.includes("calories"));
+  const units = listing.find((t) => t.name === "set_target").inputSchema
+    .properties;
+  assert.ok(
+    units.key.enum.includes("vitaminD") &&
+      ["ug", "\u03bcg"].every((unit) => units.unit.enum.includes(unit)),
+  );
+  assert.ok(
+    "vitaminD" in
+      listing.find((t) => t.name === "log_meal").inputSchema.properties
+        .nutrients.properties,
+  );
+  const kept = (d) => [
+    d.goals.calories,
+    d.targets.filter((t) => t.key !== "vitaminD").map((t) => [t.key, t.amount]),
+  ];
+  const before = kept(await call("get_today"));
+  const vitamin = await call("set_target", {
+    key: "vitaminD",
+    direction: "min",
+    amount: 20,
+    unit: "\u03bcg",
+  });
+  assert.equal(vitamin.targets.find((t) => t.key === "vitaminD").amount, 20);
+  assert.deepEqual(kept(vitamin), before);
+  const removed = await call("remove_target", { key: "vitaminD" });
+  assert.ok(!removed.targets.some((t) => t.key === "vitaminD"));
+  assert.deepEqual(kept(removed), before);
   const checkId = randomUUID();
   const check = await call("log_meal", {
     id: checkId,
@@ -574,9 +619,14 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     slotId: null,
     items: wide.map((f) => ({ ...f, description: label, serving: label })),
   };
-  const { logged: filled } = await (await post("log_items", large)).json();
+  // Bob, because Ann is close to the limit of 120 requests a minute.
+  const { logged: filled } = await read("/v1/log_items", json(large, bobAuth));
   assert.equal(filled.length, 20);
-  await undo(filled);
+  for (const e of filled)
+    await read(
+      "/v1/remove_meal",
+      json({ id: e.id, revision: e.revision }, bobAuth),
+    );
   await post("log_items", { ...large, padding: "x".repeat(64000) }, 413);
   assert.equal((await call("get_today")).calories, initial.calories);
   // A client with an older tool list omits slotId.

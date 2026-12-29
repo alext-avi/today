@@ -25,7 +25,7 @@ public final class ConnectionsModule: Module {
     AsyncFunction("widgets") { () async -> Int? in
       await withCheckedContinuation { done in
         WidgetCenter.shared.getCurrentConfigurations { result in
-          done.resume(returning: try? result.get().filter { $0.kind == "TodayWidget" }.count)
+          done.resume(returning: try? result.get().filter { ["TodayWidget", "TodayGoals"].contains($0.kind) }.count)
         }
       }
     }

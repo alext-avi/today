@@ -226,6 +226,10 @@ public final class TodayModule: Module {
         credentials.map { service, _ in
           [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
         } + [query]
+      // Signing in or out always sends an empty snapshot first.
+      defaults.set(
+        WidgetChoices.next(WidgetChoices.current.ids, signedIn: !json.isEmpty),
+        forKey: WidgetChoices.storageKey)
       defaults.removeObject(forKey: "today")
       defaults.removeObject(forKey: "endpoint")
       defer {
