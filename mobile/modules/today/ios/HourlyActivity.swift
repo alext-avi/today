@@ -46,6 +46,8 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
       }
       var next =
         plan.flatMap { $0.id == id ? $0 : nil } ?? HourlyPlan(id: id, zone: zone, share: share)
+      // The server forgets the day's totals when the time zone changes.
+      if next.zone != zone { (next.day, next.sent) = (nil, nil) }
       (next.zone, next.share) = (zone, share)
       if let day { (next.day, next.sent) = (day, sent) }
       plan = next
