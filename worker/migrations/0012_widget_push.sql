@@ -4,7 +4,7 @@ CREATE TABLE widget_devices (
   session_id TEXT PRIMARY KEY REFERENCES credentials(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   token TEXT NOT NULL UNIQUE,
-  -- Digest of the totals the widgets last fetched or were last told to fetch.
+  -- Digest of the totals the widgets last fetched.
   seen TEXT NOT NULL,
   -- When to compare totals again. NULL when nothing has changed.
   due INTEGER,

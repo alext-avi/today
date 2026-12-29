@@ -12,6 +12,8 @@ const GAP = 60000;
 const OWN = 30000;
 // After that, the widget's own schedule has to do.
 const TRIES = 3;
+// Send this many at once, so 20 slow pushes still finish before the next cron run.
+const AT_ONCE = 5;
 type Totals = Awaited<ReturnType<ReturnType<typeof diary>["totals"]>>;
 export const widgetInput = z.strictObject({ token: pushToken.nullable() });
 
@@ -36,6 +38,7 @@ export async function registerWidget(
   who: { userId: string; session: string },
   { token }: z.infer<typeof widgetInput>,
   totals: Totals,
+  now = Date.now(),
 ) {
   const { DB: db } = env;
   if (!token) {
@@ -58,11 +61,12 @@ export async function registerWidget(
       )
       .bind(who.userId, who.session),
     // Widgets fetch every 20 minutes or so. Write only when something changed.
+    // The diary may have changed since these totals were read, so check them later.
     db
       .prepare(
-        "INSERT INTO widget_devices(session_id,user_id,token,seen) VALUES(?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET token=excluded.token,seen=excluded.seen,tries=0,pushed=NULL,attempt=NULL WHERE token!=excluded.token OR seen!=excluded.seen OR pushed IS NOT NULL OR attempt IS NOT NULL",
+        "INSERT INTO widget_devices(session_id,user_id,token,seen,due) VALUES(?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET token=excluded.token,seen=excluded.seen,pushed=NULL,tries=0,attempt=NULL,due=coalesce(due,excluded.due) WHERE token!=excluded.token OR seen!=excluded.seen OR pushed IS NOT NULL",
       )
-      .bind(who.session, who.userId, token, digest(totals)),
+      .bind(who.session, who.userId, token, digest(totals), now + GAP),
   ]);
 }
 
@@ -111,6 +115,37 @@ export function watched(
   };
 }
 
+// Apple accepting a push doesn't mean the widget fetched. Once totals have left the
+// ones it was told about, coming back to them is news again. Repeated requests leave
+// totals as they are, so they change nothing here.
+async function forgetPushed(db: D1Database, userId: string, now: number) {
+  const { results } = await db
+    .prepare(
+      "SELECT session_id,pushed,zone FROM widget_devices JOIN users ON users.id=user_id WHERE user_id=? AND pushed IS NOT NULL",
+    )
+    .bind(userId)
+    .all<{ session_id: string; pushed: string; zone: string }>();
+  if (!results.length) return;
+  const next = digest(
+    await diary(db, userId, results[0].zone, new Date(now)).totals(),
+  );
+  // Compare the digest alone, as Apple may answer meanwhile. Check again too, in case
+  // this write is slow and an undo has already been checked.
+  const left = results
+    .map((r) => ({ ...r, told: r.pushed.split(":").pop()! }))
+    .filter((r) => r.told !== next);
+  if (left.length)
+    await db.batch(
+      left.map(({ session_id, told }) =>
+        db
+          .prepare(
+            "UPDATE widget_devices SET pushed=NULL,tries=0,attempt=NULL,due=coalesce(due,?3) WHERE session_id=?1 AND substr(pushed,-length(?2))=?2",
+          )
+          .bind(session_id, told, now),
+      ),
+    );
+}
+
 // Call after a committed change. `from` is the session of the phone that made it.
 export async function widgetsChanged(
   env: PushEnv,
@@ -121,16 +156,17 @@ export async function widgetsChanged(
   if (!configured(env)) return;
   const at = now();
   // Only the first change of a burst claims the check, and later ones ride along.
-  // Coalesced edits can leave and return to an accepted but unfetched
-  // snapshot. Compare those bursts against the actual fetch again.
+  // Nobody is waiting on an overdue one until the cron runs, so claim that too.
   const { results } = await env.DB.prepare(
     `WITH next AS (SELECT session_id AS id,max(?1+iif(session_id IS ?4,?5,0),pushed_at+?2) AS at FROM widget_devices WHERE user_id=?3)
-    UPDATE widget_devices SET due=min(coalesce(due,next.at),next.at),tries=0,attempt=NULL,
-      pushed=iif(due IS NOT NULL AND tries=0,NULL,pushed)
-    FROM next WHERE session_id=next.id AND (due IS NULL OR due>next.at OR tries>0 OR pushed IS NOT NULL) RETURNING due`,
+    UPDATE widget_devices SET due=min(coalesce(due,next.at),next.at),tries=0,attempt=NULL FROM next WHERE session_id=next.id AND (due IS NULL OR due<=?6 OR due>next.at OR attempt IS NOT NULL) RETURNING due`,
   )
-    .bind(at + SETTLE, GAP, userId, from ?? null, OWN)
+    .bind(at + SETTLE, GAP, userId, from ?? null, OWN, at)
     .all<{ due: number }>();
+  // The check is saved, so failing here can only cost a refresh.
+  await forgetPushed(env.DB, userId, at).catch(() =>
+    console.warn("Widget refresh skipped"),
+  );
   // The cron takes the ones that must wait longer.
   if (!results.some((r) => r.due <= at + SETTLE)) return;
   await wait(SETTLE);
@@ -147,11 +183,11 @@ export async function refreshWidgets(
   if (!configured(env)) return;
   const { DB: db } = env;
   // Reserve the next attempt before reading totals. Cron can recover even if
-  // the Worker stops mid-batch. A later change resets tries and owns its check.
+  // the Worker stops mid-batch. A later change takes the check away from this one.
   const attempt = crypto.randomUUID();
   const { results } = await db
     .prepare(
-      "UPDATE widget_devices SET attempt=?5,tries=tries+1,due=iif(tries+1<?3,?1+?4,NULL) WHERE session_id IN (SELECT session_id FROM widget_devices WHERE due<=?1 AND (?2 IS NULL OR user_id=?2) ORDER BY due LIMIT 20) RETURNING session_id,user_id,token,seen,pushed,(SELECT zone FROM users WHERE id=user_id) AS zone",
+      "UPDATE widget_devices SET attempt=?5,tries=tries+1,due=iif(tries+1<?3,?1+?4,NULL) WHERE session_id IN (SELECT session_id FROM widget_devices WHERE due<=?1 AND pushed_at<=?1-?4 AND (?2 IS NULL OR user_id=?2) ORDER BY due LIMIT 20) RETURNING session_id,user_id,token,seen,pushed,(SELECT zone FROM users WHERE id=user_id) AS zone",
     )
     .bind(now, userId ?? null, TRIES, GAP, attempt)
     .all<{
@@ -162,24 +198,36 @@ export async function refreshWidgets(
       pushed: string | null;
       zone: string;
     }>();
-  const current = new Map<string, string>();
-  for (const { session_id, user_id, token, seen, pushed, zone } of results)
+  const current = new Map<string, Promise<string>>();
+  const check = async ({
+    session_id,
+    user_id,
+    token,
+    seen,
+    pushed,
+    zone,
+  }: (typeof results)[number]) => {
     // One person's failure must not stop everyone after them.
     try {
-      let next = current.get(user_id);
-      if (!next) {
-        next = digest(await diary(db, user_id, zone, new Date(now)).totals());
-        current.set(user_id, next);
-      }
-      let accepted = pushed;
-      if (next !== (pushed ?? seen)) {
+      if (!current.has(user_id))
+        current.set(
+          user_id,
+          diary(db, user_id, zone, new Date(now)).totals().then(digest),
+        );
+      const next = await current.get(user_id)!;
+      // Back to what the widget shows: whatever it was told no longer counts.
+      let after = next === seen ? null : pushed;
+      let held = pushed;
+      if (next !== seen && next !== pushed) {
+        // Until Apple answers, `pushed` starts with the attempt. A fetch clears it.
+        held = `${attempt}:${next}`;
         const claim = await db
           .prepare(
-            "UPDATE widget_devices SET pushed_at=?1 WHERE session_id=?2 AND token=?3 AND attempt=?4 AND pushed_at+?5<=?1",
+            "UPDATE widget_devices SET pushed=?1,pushed_at=?2 WHERE session_id=?3 AND token=?4 AND attempt=?5 AND seen=?6 AND pushed_at<=?2-?7",
           )
-          .bind(now, session_id, token, attempt, GAP)
+          .bind(held, now, session_id, token, attempt, seen, GAP)
           .run();
-        if (!claim.meta.changes) continue;
+        if (!claim.meta.changes) return;
         const status = await deliver(env, token).catch(() => 503);
         if (status !== 200) console.warn("Widget refresh failed", status);
         if (status === 410) {
@@ -189,19 +237,22 @@ export async function refreshWidgets(
             )
             .bind(session_id, token, attempt)
             .run();
-          continue;
+          return;
         }
-        if (status === 429 || status >= 500) continue;
-        if (status === 200) accepted = next;
+        if (status === 429 || status >= 500) return;
+        after = status === 200 ? next : null;
       }
-      // Keep any newer widget fetch and any check queued during delivery.
+      // Leave alone whatever a fetch or a newer check has set meanwhile.
       await db
         .prepare(
-          "UPDATE widget_devices SET pushed=?,due=NULL,tries=0,attempt=NULL WHERE session_id=? AND token=? AND attempt=?",
+          "UPDATE widget_devices SET pushed=iif(pushed IS ?5 AND (attempt=?1 OR ?6),?2,pushed),due=iif(attempt=?1,NULL,due),tries=iif(attempt=?1,0,tries),attempt=nullif(attempt,?1) WHERE session_id=?3 AND token=?4",
         )
-        .bind(accepted, session_id, token, attempt)
+        .bind(attempt, after, session_id, token, held, +(held !== pushed))
         .run();
     } catch {
       console.warn("Widget refresh skipped");
     }
+  };
+  for (let i = 0; i < results.length; i += AT_ONCE)
+    await Promise.all(results.slice(i, i + AT_ONCE).map(check));
 }

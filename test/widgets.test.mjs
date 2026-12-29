@@ -49,6 +49,7 @@ async function setup() {
       { userId, session },
       { token },
       await diary(userId).totals(),
+      t.now,
     );
   // `during` runs while the server waits for a burst to end.
   const changed = (userId = "person-one", except, during = async () => {}) =>
@@ -73,7 +74,7 @@ async function setup() {
 }
 
 test("logging, editing, removing and goal changes each refresh the widget", async () => {
-  const { t, diary, changed } = await setup();
+  const { t, diary, changed, fetch } = await setup();
   const id = crypto.randomUUID();
   const steps = [
     ["log_meal", meal(id)],
@@ -90,6 +91,7 @@ test("logging, editing, removing and goal changes each refresh the widget", asyn
     await diary().apply(action, input);
     await changed();
     assert.deepEqual(t.sent, Array(i + 1).fill(phone), action);
+    await fetch("one", phone);
   }
 });
 test("changes a widget doesn't show, retries and reads send nothing", async () => {
@@ -406,6 +408,246 @@ for (const caughtUp of [true, false]) {
   });
 }
 
+// Runs a check that stops while reading totals until `during` has finished.
+async function paused(env, check, during) {
+  const batch = env.DB.batch;
+  let reading, resume;
+  const reached = new Promise((done) => (reading = done));
+  const gate = new Promise((done) => (resume = done));
+  env.DB.batch = async (queries) => {
+    // Reads before a check is reserved belong to the change itself.
+    const reserved = env.DB.prepare(
+      "SELECT 1 FROM widget_devices WHERE attempt IS NOT NULL",
+    )
+      .bind()
+      .all().results.length;
+    if (!reserved) return batch(queries);
+    env.DB.batch = batch;
+    const result = batch(queries);
+    reading();
+    await gate;
+    return result;
+  };
+  const running = check();
+  await reached;
+  await during();
+  resume();
+  await running;
+}
+test("a check overtaken by a newer one neither pushes nor cancels its retry", async () => {
+  const { env, t, diary, changed, cron, rows } = await setup();
+  const log = () => diary().apply("log_meal", meal(crypto.randomUUID()));
+  await log();
+  await paused(env, changed, async () => {
+    await log();
+    t.status = 503;
+    await changed();
+    assert.equal(t.sent.length, 1);
+    t.status = 200;
+  });
+  assert.equal(t.sent.length, 1);
+  assert.equal(rows()[0].pushed_at, start + 10000);
+  t.now += 60000;
+  await cron();
+  assert.equal(t.sent.length, 2);
+});
+test("a push that finishes late doesn't cancel a newer check's retry", async () => {
+  const { env, t, diary, changed, cron } = await setup();
+  const log = () => diary().apply("log_meal", meal(crypto.randomUUID()));
+  await log();
+  await widgetsChanged(env, "person-one", undefined, {
+    now: () => t.now,
+    wait: async (ms) => (t.now += ms),
+    deliver: async (_, token) => {
+      t.sent.push(token);
+      await log();
+      await changed();
+      t.now += 60000;
+      t.status = 503;
+      await cron();
+      t.status = 200;
+      return 200;
+    },
+  });
+  assert.equal(t.sent.length, 2);
+  t.now += 60000;
+  await cron();
+  assert.equal(t.sent.length, 3);
+});
+test("a check that was overtaken by the widget's own fetch doesn't push", async () => {
+  const { env, t, diary, changed, fetch, cron } = await setup();
+  await diary().apply("log_meal", meal(crypto.randomUUID()));
+  await paused(env, changed, () => fetch("one", phone));
+  assert.equal(t.sent.length, 0);
+  t.now += 60000;
+  await cron();
+  assert.equal(t.sent.length, 0);
+});
+test("a change during a push is checked even if the widget also fetched", async () => {
+  const { env, t, diary, changed, fetch, cron } = await setup();
+  const log = () => diary().apply("log_meal", meal(crypto.randomUUID()));
+  await log();
+  await widgetsChanged(env, "person-one", undefined, {
+    now: () => t.now,
+    wait: async (ms) => (t.now += ms),
+    deliver: async () => {
+      await fetch("one", phone);
+      await log();
+      await changed();
+      return 200;
+    },
+  });
+  t.now += 60000;
+  await cron();
+  assert.deepEqual(t.sent, [phone]);
+});
+test("a push Apple accepted isn't taken for a fetch", async () => {
+  const { t, diary, changed, rows } = await setup();
+  const { seen } = rows()[0];
+  const log = async (id) => {
+    await diary().apply("log_meal", meal(id));
+    await changed();
+    t.now += 120000;
+  };
+  const id = crypto.randomUUID();
+  await log(id);
+  assert.equal(t.sent.length, 1);
+  assert.equal(rows()[0].seen, seen);
+  // The widget never fetched, so after an undo it is already right.
+  await diary().apply("remove_meal", { id, revision: 1 });
+  await changed();
+  assert.equal(t.sent.length, 1);
+  // It still shows the first totals, so the same totals as before are news again.
+  t.now += 120000;
+  await log(crypto.randomUUID());
+  assert.equal(t.sent.length, 2);
+});
+for (const between of [true, false])
+  test(`a widget that fetched the original totals mid-push is told again (and the new ones: ${between})`, async () => {
+    const { env, t, diary, changed, fetch, cron } = await setup();
+    const id = crypto.randomUUID();
+    await diary().apply("log_meal", meal(id));
+    await widgetsChanged(env, "person-one", undefined, {
+      now: () => t.now,
+      wait: async (ms) => (t.now += ms),
+      deliver: async () => {
+        if (between) await fetch("one", phone);
+        await diary().apply("remove_meal", { id, revision: 1 });
+        await fetch("one", phone);
+        return 200;
+      },
+    });
+    await diary().apply("log_meal", meal(crypto.randomUUID()));
+    await changed();
+    t.now += 60000;
+    await cron();
+    assert.deepEqual(t.sent, [phone]);
+  });
+test("a retried request during a push doesn't send another", async () => {
+  const { env, t, diary, changed, cron } = await setup();
+  const first = meal(crypto.randomUUID());
+  await diary().apply("log_meal", first);
+  await widgetsChanged(env, "person-one", undefined, {
+    now: () => t.now,
+    wait: async (ms) => (t.now += ms),
+    deliver: async (_, token) => {
+      t.sent.push(token);
+      await diary().apply("log_meal", first);
+      await changed();
+      return 200;
+    },
+  });
+  t.now += 60000;
+  await cron();
+  assert.equal(t.sent.length, 1);
+});
+test("a fetch that read totals before an undo is corrected later", async () => {
+  const { env, t, diary, changed, cron } = await setup();
+  const id = crypto.randomUUID();
+  await diary().apply("log_meal", meal(id));
+  const old = await diary().totals();
+  await diary().apply("remove_meal", { id, revision: 1 });
+  // The fetch is saved after the check has read what it was compared with.
+  await paused(env, changed, () =>
+    registerWidget(
+      env,
+      { userId: "person-one", session: "one" },
+      { token: phone },
+      old,
+      t.now,
+    ),
+  );
+  t.now += 60000;
+  await cron();
+  assert.deepEqual(t.sent, [phone]);
+});
+test("a change while a new phone registers is not lost", async () => {
+  const { env, t, diary, changed, fetch, cron } = await setup();
+  await fetch("one", null);
+  const old = await diary().totals();
+  await diary().apply("log_meal", meal(crypto.randomUUID()));
+  await changed();
+  await registerWidget(
+    env,
+    { userId: "person-one", session: "one" },
+    { token: phone },
+    old,
+    t.now,
+  );
+  t.now += 60000;
+  await cron();
+  assert.deepEqual(t.sent, [phone]);
+});
+test("a stalled check doesn't erase what a newer push said", async () => {
+  const { env, t, diary, changed, cron } = await setup();
+  const id = crypto.randomUUID();
+  await diary().apply("log_meal", meal(id));
+  await changed();
+  await diary().apply("remove_meal", { id, revision: 1 });
+  t.now += 60000;
+  const again = meal(crypto.randomUUID());
+  await paused(env, changed, async () => {
+    const other = crypto.randomUUID();
+    await diary().apply("log_meal", meal(other, 300));
+    await changed();
+    t.now += 120000;
+    await diary().apply("remove_meal", { id: other, revision: 1 });
+    await diary().apply("log_meal", again);
+    await changed();
+    t.now += 120000;
+  });
+  const sent = t.sent.length;
+  await diary().apply("log_meal", again);
+  await changed();
+  t.now += 60000;
+  await cron();
+  assert.equal(t.sent.length, sent);
+});
+test("slow pushes to many phones overlap, but only a few at a time", async () => {
+  const { env, t, diary, signIn, fetch } = await setup();
+  for (let i = 1; i < 10; i++) {
+    signIn("phone-" + i);
+    await fetch("phone-" + i, String(i).repeat(64));
+  }
+  await diary().apply("log_meal", meal(crypto.randomUUID()));
+  let open = 0,
+    most = 0;
+  await widgetsChanged(env, "person-one", undefined, {
+    now: () => t.now,
+    wait: async (ms) => (t.now += ms),
+    deliver: async (_, token) => {
+      t.sent.push(token);
+      most = Math.max(most, ++open);
+      await new Promise((done) => setTimeout(done, 5));
+      open--;
+      return 200;
+    },
+  });
+  assert.equal(new Set(t.sent).size, 10);
+  assert.equal(t.sent.length, 10);
+  assert.equal(most, 5);
+});
+
 test("an old delivery cannot cancel the next change's retry", async () => {
   const { env, t, diary, changed, cron } = await setup();
   await diary().apply("log_meal", meal(crypto.randomUUID()));
@@ -468,3 +710,98 @@ test("a fetch and undo during delivery preserve the latest registration", async 
   await cron();
   assert.deepEqual(t.sent, [phone]);
 });
+test("repeating a request within a minute of its push doesn't send another", async () => {
+  const { t, diary, changed, cron } = await setup();
+  const first = meal(crypto.randomUUID());
+  await diary().apply("log_meal", first);
+  await changed();
+  // The second repeat finds the first one's check still waiting.
+  for (let i = 0; i < 3; i++) {
+    t.now += 1000;
+    await diary().apply("log_meal", first);
+    await changed();
+  }
+  t.now += 60000;
+  await cron();
+  assert.deepEqual(t.sent, [phone]);
+});
+test("a repeat during a slow push keeps an earlier change and undo", async () => {
+  const { env, t, diary, changed, cron } = await setup();
+  const id = crypto.randomUUID();
+  const first = meal(crypto.randomUUID());
+  await diary().apply("log_meal", first);
+  await widgetsChanged(env, "person-one", undefined, {
+    now: () => t.now,
+    wait: async (ms) => (t.now += ms),
+    deliver: async (_, token) => {
+      t.sent.push(token);
+      await diary().apply("log_meal", meal(id));
+      await changed();
+      await diary().apply("remove_meal", { id, revision: 1 });
+      await changed();
+      await diary().apply("log_meal", first);
+      await changed();
+      return 200;
+    },
+  });
+  t.now += 60000;
+  await cron();
+  assert.deepEqual(t.sent, [phone, phone]);
+});
+test("a check that saw the pushed totals doesn't hide a change and undo", async () => {
+  const { env, t, diary, changed, cron } = await setup();
+  await diary().apply("log_meal", meal(crypto.randomUUID()));
+  await changed();
+  const id = crypto.randomUUID();
+  t.now += 60000;
+  env.DB.prepare("UPDATE widget_devices SET due=?").bind(t.now).run();
+  await paused(env, cron, async () => {
+    await diary().apply("log_meal", meal(id));
+    await changed();
+    await diary().apply("remove_meal", { id, revision: 1 });
+    await changed();
+  });
+  t.now += 60000;
+  await cron();
+  assert.equal(t.sent.length, 3);
+});
+for (const during of [true, false])
+  test(`a slow write about a change doesn't lose its undo (check still running: ${during})`, async () => {
+    const { env, t, diary, changed, cron } = await setup();
+    await diary().apply("log_meal", meal(crypto.randomUUID()));
+    await changed();
+    const id = crypto.randomUUID();
+    await diary().apply("log_meal", meal(id));
+    // Hold back the write that forgets the first push.
+    const batch = env.DB.batch;
+    let calls = 0,
+      release,
+      reached;
+    const held = new Promise((done) => (reached = done));
+    const gate = new Promise((done) => (release = done));
+    env.DB.batch = async (queries) => {
+      if (++calls === 2) {
+        env.DB.batch = batch;
+        reached();
+        await gate;
+      }
+      return batch(queries);
+    };
+    const slow = changed();
+    await held;
+    await diary().apply("remove_meal", { id, revision: 1 });
+    await changed();
+    t.now += 60000;
+    const finish = async () => {
+      release();
+      await slow;
+    };
+    if (during) await paused(env, cron, finish);
+    else {
+      await cron();
+      await finish();
+    }
+    t.now += 120000;
+    await cron();
+    assert.deepEqual(t.sent, [phone, phone]);
+  });
