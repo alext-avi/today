@@ -25,7 +25,7 @@ A calorie and nutrient diary for several people on one deployment. One Cloudflar
 | `mobile/ui/` | Extracted controls, theme and palettes, metrics, diagnostics |
 | `mobile/modules/today/ios/` | Expo native module `TodayNative`: HealthKit, widget snapshot, Watch link |
 | `mobile/targets/` | Widget, Watch app and watch-face complications (built by `@bacons/apple-targets`) |
-| `scripts/` | Local preview server, simulator and Maestro harness, local secrets, operator CLIs for invites and diagnostics, `pr-ready.mjs` readiness check |
+| `scripts/` | Local preview server, simulator and Maestro harness, local secrets, operator CLIs for invites and diagnostics, `codex-review.mjs`, `pr-ready.mjs` readiness check |
 | `.claude/agents/`, `.claude/skills/` | Review agents and the ticket, feedback and readiness steps |
 | `test/` | `*.test.mjs` unit tests (node:test against an in-memory SQLite D1 shim), `integration.mjs` (live local Worker), `apple.mjs` (stand-in for Apple) |
 
@@ -95,7 +95,7 @@ Break one of these and the change is wrong even if tests pass.
 ## How work moves
 
 1. The owner picks a ticket. An agent builds it on its own branch, following `.claude/skills/ticket/SKILL.md`.
-2. The review agents in `.claude/agents` read the change with fresh context. Each has one subject.
+2. The review agents in `.claude/agents` read the change with fresh context. Each has one subject. `node scripts/codex-review.mjs <number>` then has Codex read it too.
 3. Feedback is worked through `.claude/skills/pr-feedback/SKILL.md`.
 4. `node scripts/pr-ready.mjs <number>` checks that nothing is left to do. It sets "Ready for Codex" on the latest commit to success, or to failure, and prints what is missing.
 5. Codex reviews and merges. Leave findings as review threads, and don't merge while there are any. **Right before merging, run `node scripts/pr-ready.mjs <number>` again, from an up-to-date checkout of `main`.** An earlier success can be out of date, and a branch could carry a changed script. Merge only if it prints READY, with the command it prints, in the merge order given in the description. Merging to `main` deploys to production.

@@ -19,6 +19,10 @@ description: Use when an open Today pull request has review comments, CodeRabbit
 
 It reviews when a pull request leaves draft and after later pushes. On the free plan it runs out, and its comment says when the next review opens. Then comment `@coderabbitai review` once. Its check is neutral when it hasn't reviewed anything, which is not a pass. Note on the board which commit it reviewed.
 
+## Codex
+
+`node scripts/codex-review.mjs <number>` has Codex read the latest commit. Write its line in the "Review" section with that commit. When it prints NOT RUN, write "- codex: not run, <reason>" and say so on the board. That is never a pass, and it doesn't replace the review Codex does before merging. Every new commit needs a new run, so fix everything first.
+
 ## When something slipped through
 
 If a bug or a repeated finding got past the agents, add one line to the agent or skill that should have caught it, in its own small pull request. Remove a line that no longer earns its place.

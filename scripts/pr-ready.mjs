@@ -96,6 +96,16 @@ export function problems(pr) {
       `The "Review" section has no "- <reviewer>: <result>" line from ${silent.join(", ")}.`,
     );
 
+  const codexLine = codexResult(pr);
+  if (!codexLine)
+    found.push(
+      'The "Review" section has no Codex review: "- codex: <result> at <sha>" or "- codex: not run, <reason>".',
+    );
+  else if (codexLine.sha && !pr.headRefOid.startsWith(codexLine.sha))
+    found.push(
+      `Codex read ${short(codexLine.sha)}, but the latest commit is ${short(pr.headRefOid)}.`,
+    );
+
   for (const thread of pr.reviewThreads.nodes)
     if (!thread.isResolved)
       found.push(`A review thread on ${thread.path} is open.`);
@@ -141,6 +151,25 @@ export function problems(pr) {
   return found;
 }
 
+// "- codex: 2 found, 2 fixed at <sha>" or "- codex: not run, <reason>".
+function codexResult(pr) {
+  const line = section(pr.body, "Review").match(
+    /^\s*[-*]\s*[`*]*codex[`*]*:\s*(.*)$/im,
+  )?.[1];
+  const skipped = line?.match(/^not run\W+(\w.*)$/i)?.[1];
+  if (skipped) return { skipped: skipped.trim() };
+  const sha = line?.match(/\bat `?([0-9a-f]{7,40})`?\W*$/)?.[1];
+  return sha && result.test(line) ? { sha } : undefined;
+}
+export function codex(pr) {
+  const last = codexResult(pr);
+  if (!last) return "Codex has not reviewed it";
+  if (last.skipped) return `Codex review not run: ${last.skipped}`;
+  return pr.headRefOid.startsWith(last.sha)
+    ? "Codex reviewed this commit"
+    : `Codex reviewed ${short(last.sha)}, not this commit`;
+}
+
 export function rabbit(pr) {
   // A review without notes leaves only a passing check on the commit.
   if (
@@ -163,7 +192,7 @@ export function rabbit(pr) {
 export const report = (number, pr, found) => [
   `PR ${number} at ${short(pr.headRefOid)}: ${found.length ? "NOT READY" : "READY"}`,
   ...found.map((problem) => `- ${problem}`),
-  `${rabbit(pr)}.`,
+  `${rabbit(pr)}. ${codex(pr)}.`,
   ...(found.length
     ? []
     : [

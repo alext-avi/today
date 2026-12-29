@@ -11,7 +11,7 @@ A pull request is ready when this prints READY for its latest commit:
 node scripts/pr-ready.mjs <number>
 ```
 
-It checks that the pull request is out of draft without conflicts, that `worker`, `browser` and `ios` passed, that the test plan and untested parts are filled in, that every reviewer the changed files call for has a result, that "Reviewed commit" is the latest commit, and that every thread, comment and review is handled. It records the answer as the "Ready for Codex" status on that commit. A new commit starts without it, and a new comment makes it out of date.
+It checks that the pull request is out of draft without conflicts, that `worker`, `browser` and `ios` passed, that the test plan and untested parts are filled in, that every reviewer the changed files call for has a result, that "Reviewed commit" is the latest commit, that Codex read that commit or the reason it couldn't is given, and that every thread, comment and review is handled. It records the answer as the "Ready for Codex" status on that commit. A new commit starts without it, and a new comment makes it out of date.
 
 If it prints NOT READY, do what it lists and run it again. If it says the owner decides, stop there and say so on the board. Until it prints READY, call the pull request "not ready" and say what is left. Report checks that are still running as running.
 

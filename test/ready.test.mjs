@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { problems, rabbit, report } from "../scripts/pr-ready.mjs";
+import { codex, problems, rabbit, report } from "../scripts/pr-ready.mjs";
 
 const head = "c903f352f600378d599326404f168b7b00e67bf5";
 const check = (name, conclusion = "SUCCESS") => ({
@@ -28,7 +28,7 @@ const pr = (changes = {}) => ({
   isCrossRepository: false,
   baseRefName: "main",
   files: list([{ path: "README.md" }]),
-  body: `## Test plan\nUnit\n## Review\nReviewed commit: ${head.slice(0, 9)}\n- review-behavior: nothing\n## Not tested\nNothing`,
+  body: `## Test plan\nUnit\n## Review\nReviewed commit: ${head.slice(0, 9)}\n- review-behavior: nothing\n- codex: 1 found, 1 fixed at ${head.slice(0, 9)}\n## Not tested\nNothing`,
   checks: list([
     check("worker"),
     check("browser"),
@@ -220,6 +220,25 @@ test("only our own thumbs up or marked reply settles a comment or review", () =>
     comment("Summary", { author: bot }),
   ];
   assert.deepEqual(problems(pr({ comments: list(settled) })), []);
+});
+
+test("Codex's review names the latest commit, or says why it didn't run", () => {
+  const line = `- codex: 1 found, 1 fixed at ${head.slice(0, 9)}`;
+  const says = (text) => pr({ body: pr().body.replace(line, text) });
+  const refused = (text, pattern) => {
+    const found = problems(says(text));
+    assert.equal(found.length, 1, found.join("; "));
+    assert.match(found[0], pattern);
+  };
+  refused("", /no Codex review/);
+  refused("- codex: nothing", /no Codex review/);
+  refused("- codex: nothing at 0b41a6e4a", /Codex read 0b41a6e4a/);
+  refused("- codex: not run", /no Codex review/);
+  assert.match(codex(pr()), /^Codex reviewed this commit/);
+  const skipped = says("- codex: not run, signed out");
+  assert.deepEqual(problems(skipped), []);
+  assert.match(codex(skipped), /^Codex review not run: signed out/);
+  assert.match(report(5, skipped, []).join("\n"), /not run: signed out/);
 });
 
 test("other people's pull requests are left to the owner", () => {
