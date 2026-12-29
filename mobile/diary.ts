@@ -137,6 +137,15 @@ export const native = requireOptionalNativeModule<{
     workouts: boolean,
   ) => Promise<void>;
   activity: (zone: string) => Promise<Reading | null>;
+  // Sends the total about hourly while the app is closed. No zone stops it. Returns the
+  // day of the last total sent that way or passed in here.
+  countHourly: (
+    zone: string | null,
+    moving: number,
+    other: number,
+    day: string | null,
+    sent: number | null,
+  ) => string;
   snapshot: (
     json: string,
     url: string,
@@ -563,6 +572,7 @@ export async function forgetDevice() {
     ]),
     native?.snapshot("", "", "", "", "", "", ""),
     native?.enableSlotAlerts(false),
+    native?.countHourly(null, 0, 0, null, null),
     // The server can't be told when signing out offline, so refuse alerts here.
     native?.unregisterPush(),
     native?.acknowledge(Date.now()),

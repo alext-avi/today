@@ -13,7 +13,7 @@ export type Activity = {
 export type Reading = { moving: number; other: number };
 
 // Starting points, not findings from research. Higher stays under 100%.
-const share = { moving: 0.9, other: 0.5 };
+export const share = { moving: 0.9, other: 0.5 };
 const scale = { lower: 0.75, standard: 1, higher: 1.1 };
 export const measured = (r: Reading) =>
   Math.round(r.moving * share.moving + r.other * share.other);

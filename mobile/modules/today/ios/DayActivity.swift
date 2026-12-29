@@ -53,3 +53,26 @@ func dayActivity(energy: [(span: DateInterval, kcal: Double)], workouts: [DayWor
   }
   return counted.isEmpty ? nil : sums
 }
+
+// What the phone needs to send a total while Today is closed, without the app's code.
+struct HourlyPlan: Codable {
+  var zone: String
+  var moving: Double
+  var other: Double
+  // The last total sent, and its day.
+  var day: String?
+  var sent: Int?
+
+  func today(_ now: Date = Date()) -> String {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: zone) ?? .current
+    let d = calendar.dateComponents([.year, .month, .day], from: now)
+    return String(format: "%04d-%02d-%02d", d.year!, d.month!, d.day!)
+  }
+  // nil stays quiet. Each total sent is a request, a database write and a widget refresh.
+  func toSend(_ reading: [String: Double], on day: String) -> Int? {
+    let total = Int((reading["moving", default: 0] * moving + reading["other", default: 0] * other).rounded())
+    guard self.day == day, let sent else { return total }
+    return abs(total - sent) >= 30 ? total : nil
+  }
+}

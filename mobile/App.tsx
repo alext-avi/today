@@ -6,7 +6,7 @@ import {
   type Draft,
   type Amounts,
 } from "./ui/Targets";
-import { toSend, type Level, type Reading } from "./activity";
+import { share, toSend, type Level, type Reading } from "./activity";
 import { ActivityChoice, activityText } from "./ui/ActivityChoice";
 import { catalog, keys, type Direction, type Nutrient } from "./nutrients";
 import { MealSlots, SlotPicker, SlotReminders } from "./ui/MealSlots";
@@ -381,6 +381,15 @@ function Dashboard() {
         setNotice("Widget cache unavailable. Check App Groups signing.");
       });
     await store();
+    const hourly = (sent: number | null = null) =>
+      native?.countHourly(
+        counting.current && d.activity ? d.zone : null,
+        share.moving,
+        share.other,
+        sent === null ? null : d.day,
+        sent,
+      );
+    const closed = hourly();
     if (native && (read || (counting.current && d.activity))) {
       const early = day(d.zone);
       let reading: Reading | null | undefined;
@@ -398,7 +407,7 @@ function Dashboard() {
       const calories =
         last && sameDay && reading !== undefined
           ? toSend(reading, d.activity, {
-              mine: last.day === d.day,
+              mine: last.day === d.day || closed === d.day,
               minutes: (Date.now() - last.at) / 60000,
             })
           : undefined;
@@ -410,6 +419,7 @@ function Dashboard() {
           d = await api(k, "activity", { day: d.day, calories });
           setData(d);
           counting.current.at = Date.now();
+          hourly(calories);
           await store();
         } catch (e) {
           // The next refresh sends it.

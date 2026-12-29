@@ -155,7 +155,7 @@ Off by default. In setup, or in Settings → Count activity, enter your calorie 
 
 These are starting points, not findings from research, and a Watch's calories are often far off. Your weight over a few weeks is the better check. The app rounds what activity adds to 10 kcal.
 
-The iPhone sends one total for the day while Today is open, and only when it has changed by about 30 kcal, or 100 within ten minutes. Use one iPhone for this: with two, the last one to send wins. After a workout, open Today to update widgets, the Watch and chat apps. If Health shows Today nothing, the base goal applies and the app says so. iOS doesn't tell apps whether you refused access. To check, open the Health app, tap your picture, then Apps, then Today.
+The iPhone sends one total for the day, and only when it has changed by about 30 kcal, or 100 within ten minutes. Use one iPhone for this: with two, the last one to send wins. While Today is closed, iOS wakes it about hourly if Health has something new. iOS decides the exact time, and Health can't be read while the phone is locked, so a total can be older. To update widgets, the Watch and chat apps right after a workout, open Today. Closing Today by swiping it away can stop the hourly updates until you open it again. If Health shows Today nothing, the base goal applies and the app says so. iOS doesn't tell apps whether you refused access. To check, open the Health app, tap your picture, then Apps, then Today.
 
 ### Log with Siri on iPhone
 
@@ -168,7 +168,7 @@ Open the updated Today app once after connecting to refresh its private credenti
 
 Estimates are off by default. In Settings → Siri, enable on-device estimation on a supported iOS 26 or later iPhone with Apple Intelligence available. Only the food and portion go to the local model. Check the estimate, especially for mixed dishes. Decline it to enter calories. When unavailable, Siri asks for calories directly. Unknown protein stays blank. No cloud model or API key is required. Saving needs network access to your Today server. If an acknowledgement is unclear, check the diary before asking again. Refresh Today to pick up changes from MCP and sync HealthKit. Watch Siri stays read-only.
 
-On iPhone, try “Siri, set my fiber target in Today” or “Set a target in Today” and choose Calories. Specify minimum or maximum and the amount in the unit above. Confirm the amount and unit before saving. “Remove my fiber target in Today” also requires confirmation. The phone uses an unlocked, app-private Keychain credential limited to those two actions. Connect or refresh Today once after updating. Pull to refresh after remote changes.
+On iPhone, try “Siri, set my fiber target in Today” or “Set a target in Today” and choose Calories. Specify minimum or maximum and the amount in the unit above. Confirm the amount and unit before saving. “Remove my fiber target in Today” also requires confirmation. The phone uses an unlocked, app-private Keychain credential limited to those two actions and the day's activity total. Connect or refresh Today once after updating. Pull to refresh after remote changes.
 
 Try “Siri, check my fiber in Today”, “Siri, check my calorie pace in Today” or “Siri, check my protein pace in Today”. These authenticated App Shortcuts read the current summary on iPhone and the last synced summary on Apple Watch. They do not log food or call an AI service.
 

@@ -11,6 +11,8 @@ async function phone(page: Page, reading: Reading | null | "locked") {
       reading: first,
       asked: 0,
       midnight: false,
+      hourly: null as unknown,
+      sentClosed: "",
       shift: 0,
       saved: "",
     });
@@ -22,20 +24,27 @@ async function phone(page: Page, reading: Reading | null | "locked") {
             ? async () => []
             : name === "voiceEstimates" || name === "slotAlertsEnabled"
               ? () => false
-              : name === "snapshot"
-                ? async (text: string) => void (state.saved = text)
-                : name === "authorize"
-                  ? async (_: boolean, __: string[], workouts: boolean) =>
-                      void (state.asked += workouts ? 1 : 0)
-                  : name === "activity"
-                    ? async () => {
-                        if (state.midnight) {
-                          state.shift = 86400000;
+              : name === "countHourly"
+                ? (zone: string | null, ...rest: unknown[]) => {
+                    const sent = rest.at(-1);
+                    if (!zone || sent !== null || !state.hourly)
+                      state.hourly = zone && { zone, sent };
+                    return state.sentClosed;
+                  }
+                : name === "snapshot"
+                  ? async (text: string) => void (state.saved = text)
+                  : name === "authorize"
+                    ? async (_: boolean, __: string[], workouts: boolean) =>
+                        void (state.asked += workouts ? 1 : 0)
+                    : name === "activity"
+                      ? async () => {
+                          if (state.midnight) {
+                            state.shift = 86400000;
+                          }
+                          if (state.reading === "locked") throw Error("Locked");
+                          return state.reading;
                         }
-                        if (state.reading === "locked") throw Error("Locked");
-                        return state.reading;
-                      }
-                    : async () => null,
+                      : async () => null,
       },
     );
     Object.assign(globalThis, {
@@ -314,3 +323,40 @@ for (const how of ["stopping", "a chat app stopping it"])
       expect((await today(page)).activity.calories).toBeNull();
     },
   );
+
+test("hourly updates run only while this phone counts activity", async ({
+  page,
+  request,
+}) => {
+  await phone(page, { moving: 600, other: 200 });
+  await page.goto("/");
+  await expect(page.getByText("/ 1800 kcal")).toBeVisible();
+  expect(await page.evaluate("hourly")).toBeNull();
+  await turnOn(page);
+  await expect(page.getByText(/about 640 from/)).toBeVisible();
+  const { zone } = await today(page);
+  await page.waitForFunction("hourly?.sent === 640");
+  expect(await page.evaluate("hourly")).toEqual({ zone, sent: 640 });
+  // Turned off by a chat app. The phone notices the next time it's opened.
+  await request.post("/v1/set_activity", { headers, data: { level: "off" } });
+  await readAgain(page, { moving: 600, other: 200 });
+  await page.waitForFunction("hourly === null");
+});
+
+test("a total sent while Today was closed can still be withdrawn", async ({
+  page,
+  request,
+}) => {
+  await phone(page, { moving: 600, other: 200 });
+  await turnOn(page);
+  await expect(page.getByText(/about 640 from/)).toBeVisible();
+  const { day } = await today(page);
+  // As if this phone last sent yesterday from the app, and today by itself.
+  await page.evaluate(() => localStorage.setItem("counting", "2026-01-01"));
+  await page.addInitScript((day) => {
+    Object.assign(globalThis, { reading: null, sentClosed: day });
+  }, day);
+  await page.reload();
+  await expect(page.getByText("Activity isn’t included yet")).toBeVisible();
+  expect((await today(page)).activity.calories).toBeNull();
+});

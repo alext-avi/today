@@ -382,7 +382,9 @@ const routes = {
           (who?.kind === "widget" && path === "/v1/widget") ||
           (who?.kind === "targets" &&
             request.method === "POST" &&
-            (path === "/v1/set_target" || path === "/v1/remove_target"));
+            (path === "/v1/set_target" ||
+              path === "/v1/remove_target" ||
+              path === "/v1/activity"));
         if (!who || !allowed)
           return json({ error: "Sign in again.", code: "signed_out" }, 401);
         const store = await enter(who);
@@ -431,10 +433,14 @@ const routes = {
           return json(nativeSummary(totals));
         }
         if (who.kind === "targets") {
-          const result = await store.apply(
-            path === "/v1/set_target" ? "set_target" : "remove_target",
-            await readJson(request, 1024),
-          );
+          const input = await readJson(request, 1024);
+          const result =
+            path === "/v1/activity"
+              ? await store.saveActivity(input)
+              : await store.apply(
+                  path === "/v1/set_target" ? "set_target" : "remove_target",
+                  input,
+                );
           if (!("day" in result)) throw new Error();
           return json(asShown(result));
         }

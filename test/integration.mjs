@@ -792,7 +792,7 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     assert.equal(tool.annotations.destructiveHint, true);
     const { day } = await read("/v1/today", { headers: bobAuth });
     const total = { day, calories: 640 };
-    for (const token of [bob.widget, bob.targets, bob.log, writer.key])
+    for (const token of [bob.widget, bob.log, bob.favorite, writer.key])
       await request("/v1/activity", json(total, as(token)), 401);
     const sent = await read("/v1/activity", json(total, bobAuth));
     assert.deepEqual(sent.activity, {
@@ -808,6 +808,14 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     const shown = await read("/v1/widget", { headers: as(bob.widget) });
     assert.equal(shown.goals.calories, 2440);
     assert.ok(!("activity" in shown));
+    // The hourly update has only Siri's key for goals, and gets the day's total back.
+    const hourly = await read(
+      "/v1/activity",
+      json({ day, calories: 700 }, as(bob.targets)),
+    );
+    assert.equal(hourly.goals.calories, 2500);
+    assert.ok(!("entries" in hourly) && !("activity" in hourly));
+    await read("/v1/activity", json(total, bobAuth));
     // Siri changes the base, and hears the day's total.
     const target = { key: "calories", amount: 1700, direction: "max" };
     const siri = await read("/v1/set_target", json(target, as(bob.targets)));
