@@ -830,7 +830,7 @@ function Dashboard() {
             <Text style={[s.bold, s.fill]}>Active energy</Text>
             <Text style={s.body}>
               {current && active != null
-                ? Math.round(active) + " kcal"
+                ? shown(Math.round(active), "kcal") + " kcal"
                 : "Unavailable"}
             </Text>
           </View>
@@ -896,7 +896,7 @@ function Dashboard() {
                 >
                   <Text style={s.bold}>
                     {m.estimated ? "≈ " : ""}
-                    {m.calories} kcal
+                    {shown(m.calories, "kcal")} kcal
                   </Text>
                   <Text style={s.small}>{describe(m)}</Text>
                 </View>
@@ -1020,7 +1020,7 @@ function Dashboard() {
                         <Text style={s.body}>{serving}</Text>
                         <Text style={s.bold}>
                           {idea.estimated ? "≈ " : ""}
-                          {idea.calories} kcal · {describe(idea)}
+                          {shown(idea.calories, "kcal")} kcal · {describe(idea)}
                         </Text>
                         {!!idea.risks?.length && (
                           <Text style={s.warn}>
@@ -1063,7 +1063,7 @@ function Dashboard() {
                       </Text>
                       <Text style={s.small}>
                         {f.estimated ? "≈ " : ""}
-                        {f.calories} kcal · {describe(f)}
+                        {shown(f.calories, "kcal")} kcal · {describe(f)}
                         {"available" in f && !f.available
                           ? " · Out of stock"
                           : ""}
@@ -1107,7 +1107,7 @@ function Dashboard() {
                     <Text style={s.body}>{f.serving}</Text>
                     <Text style={s.small}>
                       {f.estimated ? "≈ " : ""}
-                      {f.calories} kcal · {describe(f)}
+                      {shown(f.calories, "kcal")} kcal · {describe(f)}
                     </Text>
                   </View>
                 ))}
@@ -1406,7 +1406,7 @@ function Dashboard() {
                   <Button
                     text={
                       "Review · " +
-                      proposal.calories +
+                      shown(proposal.calories, "kcal") +
                       " kcal · " +
                       describe(proposal)
                     }
