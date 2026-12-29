@@ -399,7 +399,20 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   );
   assert.deepEqual({ ...posted, asOf: "" }, { ...totals, asOf: "" });
   await read("/v1/widget", json({ token: null }, widget));
-  await read("/v1/widget", json({ token: "../other" }, widget));
+  const fallback = await read(
+    "/v1/widget",
+    json({ token: "../other" }, widget),
+  );
+  assert.deepEqual(fallback.targets, totals.targets);
+  let recorded = false;
+  for (let i = 0; i < 10 && !recorded; i++) {
+    const { events } = await read("/v1/diagnostics", { headers: auth });
+    recorded = events.some(
+      (e) => e.operation === "registration_invalid" && e.status === 400,
+    );
+    if (!recorded) await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.ok(recorded);
   await request("/v1/widget", json({ token: "ab".repeat(600) }, widget), 413);
   await call("remove_meal", { id: checkId, revision: 1 });
   await call("remove_target", { key: "fiber" });

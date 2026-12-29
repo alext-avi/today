@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { diagnostics } from "./diagnostics.ts";
 import { Conflict, diary } from "./diary.ts";
 import { configured, post, pushToken, type PushEnv } from "./push.ts";
 
@@ -46,9 +47,9 @@ export async function registerWidget(
       .prepare("DELETE FROM widget_devices WHERE session_id=? AND user_id=?")
       .bind(who.session, who.userId)
       .run();
-    return;
+    return "unregister";
   }
-  if (!configured(env)) return;
+  if (!configured(env)) return "unconfigured";
   await db.batch([
     // The phone may have changed hands since this token was saved.
     db
@@ -68,6 +69,30 @@ export async function registerWidget(
       )
       .bind(who.session, who.userId, token, digest(totals), now + GAP),
   ]);
+  return "register";
+}
+
+// These labels are fixed. Never include tokens, digests or APNs response text.
+async function outcome(
+  db: D1Database,
+  user: string,
+  operation: "apns" | "transport",
+  status: number,
+  started: number,
+) {
+  console.info("Widget delivery", operation, status);
+  try {
+    await diagnostics(db).record(
+      crypto.randomUUID(),
+      "widget",
+      operation,
+      status,
+      Date.now() - started,
+      user,
+    );
+  } catch {
+    console.warn("diagnostic write failed");
+  }
 }
 
 const send = (env: PushEnv, token: string) =>
@@ -168,6 +193,11 @@ export async function widgetsChanged(
   )
     .bind(at + SETTLE, GAP, userId, from ?? null, OWN, at)
     .all<{ due: number }>();
+  console.info(
+    "Widget delivery",
+    results.length ? "scheduled" : "unchanged",
+    200,
+  );
   // The check is saved, so failing here can only cost a refresh.
   await forgetPushed(env.DB, userId, at).catch(() =>
     console.warn("Widget refresh skipped"),
@@ -233,8 +263,16 @@ export async function refreshWidgets(
           .bind(held, now, session_id, token, attempt, seen, GAP)
           .run();
         if (!claim.meta.changes) return;
-        const status = await deliver(env, token).catch(() => 503);
-        if (status !== 200) console.warn("Widget refresh failed", status);
+        const started = Date.now();
+        const result = await deliver(env, token).catch(() => null);
+        const status = result ?? 503;
+        await outcome(
+          db,
+          user_id,
+          result === null ? "transport" : "apns",
+          status,
+          started,
+        );
         if (status === 410) {
           await db
             .prepare(
@@ -246,6 +284,12 @@ export async function refreshWidgets(
         }
         if (status === 429 || status >= 500) return;
         after = status === 200 ? next : null;
+      } else {
+        console.info(
+          "Widget delivery",
+          next === seen ? "caught_up" : "already_sent",
+          200,
+        );
       }
       // Leave alone whatever a fetch or a newer check has set meanwhile.
       await db
