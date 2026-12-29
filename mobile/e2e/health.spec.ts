@@ -50,6 +50,15 @@ test.beforeEach(async ({ request }) => {
 test.afterEach(async ({ request }) => {
   await request.post("/v1/set_activity", { headers, data: { level: "off" } });
 });
+// What part of its bar an element fills.
+const filled = (page: Page, id: string) =>
+  page
+    .getByTestId(id)
+    .last()
+    .evaluate((el) => {
+      const bar = el.parentElement!.getBoundingClientRect().width;
+      return el.getBoundingClientRect().width / bar;
+    });
 // The bar says both parts as one label. The day's card has them as text.
 const parts = (page: Page, text: string | RegExp) =>
   page.getByLabel(text).or(page.getByText(text)).first();
@@ -74,7 +83,7 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   await button(page, "Review setup").click();
   await button(page, "Skip for now").click();
   const base = page.getByLabel(
-    "Base for a day you barely move, not maintenance · kcal",
+    "Base if you barely move, not maintenance · kcal",
   );
   await expect(base).toHaveValue("1800");
   // Explanations wait for a tap, and saying no needs no scrolling on a small iPhone
@@ -108,6 +117,7 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   await expect(added).toBeVisible();
   expect(await page.evaluate("asked")).toBe(1);
   await shot("activity-setup-on");
+  expect(await filled(page, "bar-activity")).toBeCloseTo(640 / 2340, 1);
   await page.getByRole("radio", { name: "Lower" }).click();
   await expect(parts(page, "1,700 base + 500 activity")).toBeVisible();
   await page.getByRole("radio", { name: "Standard" }).click();
@@ -118,6 +128,7 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   await expect(added).toBeVisible();
   await expect(page.getByText("/ 2340 kcal")).toBeVisible();
   await shot("activity-day");
+  expect(await filled(page, "day-activity")).toBeCloseTo(640 / 2340, 2);
   expect(JSON.parse(await page.evaluate("saved")).goals.calories).toBe(2340);
   // Settings edits the base, not the day's total.
   await page.getByLabel("Settings", { exact: true }).click();
@@ -217,7 +228,10 @@ test("a phone sends nothing until its owner chooses that here", async ({
   await expect(page.getByText("300 kcal", { exact: true })).toBeVisible();
   await expect(page.getByText("Activity isn’t included yet")).toBeVisible();
   await page.getByLabel("Settings", { exact: true }).click();
+  const missing = page.getByText("This iPhone isn’t sending your activity.");
+  await expect(missing).toBeVisible();
   await button(page, "Read activity on this iPhone").click();
+  await expect(missing).toHaveCount(0);
   await expect(parts(page, /base \+ 270 activity/)).toBeVisible();
   expect(await page.evaluate("asked")).toBe(1);
   // Showing the number is this phone's choice, and doesn't change counting.
@@ -273,7 +287,7 @@ test("saving other goals in Settings keeps a base goal set there", async ({
   await page.goto("/");
   await page.getByLabel("Settings", { exact: true }).click();
   await page
-    .getByLabel("Base for a day you barely move, not maintenance · kcal")
+    .getByLabel("Base if you barely move, not maintenance · kcal")
     .fill("1500");
   await button(page, "Count my activity").click();
   await expect(parts(page, /1,500 base/)).toBeVisible();
@@ -345,3 +359,23 @@ for (const how of ["stopping", "a chat app stopping it"])
       expect((await today(page)).activity.calories).toBeNull();
     },
   );
+
+test("activity that was read but not sent isn't called missing", async ({
+  page,
+}) => {
+  await phone(page, { moving: 0, other: 800 });
+  await page.route("**/v1/activity", (route) =>
+    route.fulfill({ status: 503, body: "{}" }),
+  );
+  await turnOn(page);
+  await expect(
+    page.getByText("Couldn’t update your activity. Today will try again."),
+  ).toBeVisible();
+  await expect(page.getByText(/No activity found/)).toHaveCount(0);
+});
+
+test("a little activity is never called zero", async ({ page }) => {
+  await phone(page, { moving: 0, other: 6 });
+  await turnOn(page);
+  await expect(parts(page, "1,800 base + less than 10 activity")).toBeVisible();
+});

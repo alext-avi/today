@@ -622,7 +622,13 @@ function Dashboard() {
       throw e;
     }
   }
-  const reads = !counting.current ? "off" : unread ? "failed" : "on";
+  const reads = !counting.current
+    ? "off"
+    : unread
+      ? "failed"
+      : active
+        ? "found"
+        : "on";
   function countActivity(
     level: Level | "off",
     calories?: number,

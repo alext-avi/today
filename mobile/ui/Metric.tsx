@@ -72,6 +72,7 @@ export function Metric({
       <View style={s.track}>
         {!!activity?.calories && (
           <View
+            testID="day-activity"
             style={{
               position: "absolute",
               right: 0,
