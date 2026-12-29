@@ -6,3 +6,4 @@
 - The owner often has uncommitted work on a feature branch. For unrelated fixes, work in a separate git worktree based on `main` rather than stashing or switching branches.
 - Long suites (`npm run test:ios`, `npm run test:ui`) are good candidates for background runs. Do not start two suites that share port 4187 or 8787 at the same time.
 - When a Maestro run fails, read the screenshot in `mobile/artifacts/<date>/<build>/native/<timestamp>/` before rerunning.
+- Use the `ticket` skill to start a ticket, and `pr-feedback` for anything on an open pull request and before calling one ready or done.
