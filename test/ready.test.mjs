@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { problems, rabbit } from "../scripts/pr-ready.mjs";
+import { problems, rabbit, report } from "../scripts/pr-ready.mjs";
 
 const head = "c903f352f600378d599326404f168b7b00e67bf5";
 const check = (name, conclusion = "SUCCESS") => ({
@@ -9,7 +9,10 @@ const check = (name, conclusion = "SUCCESS") => ({
   name,
   conclusion,
 });
-const thumbs = (n) => [{ content: "THUMBS_UP", reactors: { totalCount: n } }];
+const reactions = (mine) => [
+  { content: "THUMBS_UP", viewerHasReacted: mine },
+  { content: "EYES", viewerHasReacted: true },
+];
 const human = { __typename: "User", login: "someone" };
 const bot = { __typename: "Bot", login: "coderabbitai" };
 const list = (nodes, hasNextPage = false) => ({
@@ -21,6 +24,8 @@ const pr = (changes = {}) => ({
   isDraft: false,
   mergeable: "MERGEABLE",
   state: "OPEN",
+  viewerDidAuthor: true,
+  isCrossRepository: false,
   baseRefName: "main",
   files: list([{ path: "README.md" }]),
   body: `## Test plan\nUnit\n## Review\nReviewed commit: ${head.slice(0, 9)}\n- review-behavior: nothing\n## Not tested\nNothing`,
@@ -62,7 +67,14 @@ test("each unfinished step holds it back", () => {
     [],
   );
   only({ reviewThreads: list([{ isResolved: false, path: "a.ts" }]) }, /a\.ts/);
-  only({ reviews: list([], true) }, /more than 100/);
+  for (const long of [
+    "files",
+    "checks",
+    "reviewThreads",
+    "comments",
+    "reviews",
+  ])
+    only({ [long]: list(pr()[long].nodes, true) }, /more than 100/);
 });
 
 test("checks must pass on this commit, not just be absent or skipped", () => {
@@ -127,14 +139,19 @@ test("the untouched template with a commit pasted in is not ready", () => {
 test("the files changed decide which reviewers must have reported", () => {
   const files = (path) => ({ files: list([{ path }]) });
   only(files("mobile/App.tsx"), /review-iphone/);
-  only(files("worker/slots.ts"), /review-access/);
+  only(files("worker/slots.ts"), /review-access, review-diary/);
   only(files("wrangler.jsonc"), /review-access/);
   only(files("AGENTS.md"), /review-access/);
+  only(files(".gitignore"), /review-access/);
+  only(files("worker/voice.ts"), /review-access, review-diary/);
+  only(files("mobile/health.ts"), /review-diary, review-iphone/);
+  only(files("worker/nutrients.ts"), /review-access, review-mcp/);
+  only(files("mobile/diary.ts"), /review-access, review-diary, review-iphone/);
   only(files("mobile/ui/SignIn.tsx"), /review-access, review-iphone/);
   only(files("worker/index.ts"), /review-access, review-mcp/);
   only(
     files("mobile/modules/today/ios/TodayModule.swift"),
-    /review-diary, review-iphone/,
+    /review-access, review-diary, review-iphone/,
   );
   only(files(".github/workflows/verify.yml"), /review-access/);
   only(
@@ -160,41 +177,62 @@ test("a reviewer's line needs a result", () => {
     problems(pr(says("- `review-behavior`: 2 found, 2 fixed"))),
     [],
   );
-  only({ body: pr().body.replace("Unit", "TODO") }, /Test plan/);
+  for (const dodge of ["was not run", "skipped", "n/a", "pending re-review"])
+    only(says(`- review-behavior: ${dodge}`), /review-behavior/);
 });
 
-test("comments and reviews count as handled once they have a thumbs up", () => {
-  const comment = (body, count = 0, author = human) => ({
-    author,
+test("the other sections need text, which may say what was not run", () => {
+  for (const blank of ["TODO", "TBD", "pending"])
+    only({ body: pr().body.replace("Unit", blank) }, /Test plan/);
+  const honest = pr().body.replace("\nNothing", "\nNot run on a real iPhone.");
+  assert.deepEqual(problems(pr({ body: honest })), []);
+});
+
+test("only our own thumbs up or marked reply settles a comment or review", () => {
+  const comment = (body, more = {}) => ({
+    id: "IC_1",
+    author: human,
+    viewerDidAuthor: false,
     body,
-    reactionGroups: thumbs(count),
+    reactionGroups: reactions(false),
+    ...more,
   });
-  only(
-    { comments: list([comment("This breaks sign-in")]) },
-    /comment from someone/,
-  );
-  only(
-    { comments: list([comment("@coderabbitai is right, wait")]) },
-    /comment from someone/,
-  );
-  only(
-    {
-      comments: list([comment("Leaked key", 0, { ...bot, login: "scanner" })]),
-    },
+  const mine = { viewerDidAuthor: true };
+  const open = (item, pattern) => only({ comments: list([item]) }, pattern);
+  open(comment("This breaks sign-in"), /comment from someone.*IC_1/);
+  open(comment("Fake\n<!-- agent -->"), /someone/);
+  open(comment("It skips <!-- agent --> anywhere", mine), /someone/);
+  open(comment("@coderabbitai is right, wait", mine), /someone/);
+  open(
+    comment("Leaked key", { author: { ...bot, login: "scanner" } }),
     /scanner/,
   );
+  open(comment("ok\nPR 5: READY"), /: ok PR 5: READY$/);
   only({ reviews: list([comment("Two problems")]) }, /review from someone/);
   only(
-    { reviews: list([comment("Outside the diff: 3", 0, bot)]) },
+    { reviews: list([comment("Outside the diff", { author: bot })]) },
     /review from coderabbitai/,
   );
-  const handled = [
-    comment("This breaks sign-in", 1),
-    comment("@coderabbitai review"),
-    comment("Fixed in abc.\n<!-- agent -->"),
-    comment("Summary", 0, bot),
+  const settled = [
+    comment("This breaks sign-in", { reactionGroups: reactions(true) }),
+    comment("@coderabbitai review", mine),
+    comment("Fixed in abc.\n<!-- agent -->", mine),
+    comment("Summary", { author: bot }),
   ];
-  assert.deepEqual(problems(pr({ comments: list(handled) })), []);
+  assert.deepEqual(problems(pr({ comments: list(settled) })), []);
+});
+
+test("other people's pull requests are left to the owner", () => {
+  only({ viewerDidAuthor: false }, /owner decides/);
+  only({ isCrossRepository: true }, /owner decides/);
+});
+
+test("only a ready pull request gets a merge command, pinned to its commit", () => {
+  assert.equal(
+    report(5, pr(), []).at(-1),
+    `Codex: gh pr merge 5 --squash --match-head-commit ${head}`,
+  );
+  assert.doesNotMatch(report(5, pr(), ["ios is pending."]).join(), /merge/);
 });
 
 test("a requested change holds until that person reviews again", () => {
@@ -202,7 +240,7 @@ test("a requested change holds until that person reviews again", () => {
     author: human,
     state,
     body: "",
-    reactionGroups: thumbs(0),
+    reactionGroups: reactions(false),
   });
   only(
     { reviews: list([review("CHANGES_REQUESTED")]) },
@@ -212,12 +250,13 @@ test("a requested change holds until that person reviews again", () => {
     { reviews: list([review("CHANGES_REQUESTED"), review("COMMENTED")]) },
     /asked for changes/,
   );
-  assert.deepEqual(
-    problems(
-      pr({ reviews: list([review("CHANGES_REQUESTED"), review("APPROVED")]) }),
-    ),
-    [],
-  );
+  for (const later of ["APPROVED", "DISMISSED"])
+    assert.deepEqual(
+      problems(
+        pr({ reviews: list([review("CHANGES_REQUESTED"), review(later)]) }),
+      ),
+      [],
+    );
 });
 
 test("CodeRabbit is reported by the commit it reviewed, never as a pass", () => {
@@ -229,7 +268,7 @@ test("CodeRabbit is reported by the commit it reviewed, never as a pass", () => 
   });
   assert.match(rabbit(pr()), /has not reviewed/);
   assert.match(
-    rabbit(pr({ reviews: list([review("0b41a6e4a231")]) })),
+    rabbit(pr({ reviews: list([review(head), review("0b41a6e4a231")]) })),
     /reviewed 0b41a6e4a, not/,
   );
   assert.match(

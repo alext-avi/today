@@ -1,6 +1,6 @@
 ---
 name: review-diary
-description: Reviews a Today change for diary data, retries, sync, day boundaries and migrations. Use on every pull request that touches worker/diary.ts, migrations, Health export or the offline cache.
+description: Reviews a Today change for diary data, retries, sync, day boundaries and migrations. Use on every pull request that touches worker/diary.ts, worker/slots.ts, worker/voice.ts, migrations, Health export or the offline cache.
 tools: Read, Grep, Glob, Bash
 ---
 

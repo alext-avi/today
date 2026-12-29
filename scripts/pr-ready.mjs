@@ -6,16 +6,24 @@ import { execFileSync } from "node:child_process";
 const label = "Ready for Codex";
 const required = ["worker", "browser", "ios"];
 const reviewers = {
-  "review-behavior": /./,
-  "review-access":
-    /^(worker|scripts|\.github|\.claude)\/|^mobile\/(connections\.ts|ui\/\w*SignIn)|^[^/]+\.(jsonc?|ya?ml)$|^(AGENTS|CLAUDE)\.md$/,
-  "review-diary":
-    /^(worker\/(diary\.ts|migrations\/)|mobile\/(diary|health)\.ts|mobile\/modules\/today\/ios\/TodayModule)/,
-  "review-iphone": /^mobile\//,
-  "review-mcp":
+  "review-behavior": [/./],
+  "review-access": [
+    /^(worker|scripts|\.github|\.claude|mobile\/modules|mobile\/targets)\//,
+    /^mobile\/(diary\.ts|app\.json|package\.json|ui\/(\w*SignIn|Account))/,
+    /^([^/]+\.(jsonc?|ya?ml)|AGENTS\.md|CLAUDE\.md|\.gitignore)$/,
+  ],
+  "review-diary": [
+    /^worker\/(diary\.ts|slots\.ts|voice\.ts|migrations\/)/,
+    /^mobile\/(diary\.ts|health\.ts|modules\/today\/ios\/TodayModule)/,
+  ],
+  "review-iphone": [/^mobile\//],
+  "review-mcp": [
     /^worker\/(mcp\.mjs|index\.ts|auth\.ts|diary\.ts|nutrients\.ts)/,
+  ],
 };
-const undone = /^\W*((todo|tbd|pending)\W*$|not (run|yet)\b|$)/i;
+const empty = /^\W*(todo|tbd|pending)?\W*$/i;
+// A reviewer's result starts with a count or "nothing".
+const result = /^\W*(\d+ |nothing\b)/i;
 // The text under a heading, without the template's comments.
 const section = (body, heading) =>
   (body.split(/^## /m).find((part) => part.startsWith(heading)) ?? "")
@@ -23,9 +31,10 @@ const section = (body, heading) =>
     .replace(/<!--[\s\S]*?-->/g, "")
     .trim();
 const short = (sha) => sha.slice(0, 9);
+// Agents use the owner's account, so only that account settles anything.
 const liked = (item) =>
   item.reactionGroups?.some(
-    (g) => g.content === "THUMBS_UP" && g.reactors.totalCount > 0,
+    (g) => g.content === "THUMBS_UP" && g.viewerHasReacted,
   );
 const isBot = (item) => item.author?.__typename === "Bot";
 const name = (item) => item.author?.login ?? "a deleted account";
@@ -33,6 +42,8 @@ const name = (item) => item.author?.login ?? "a deleted account";
 export function problems(pr) {
   if (pr.state !== "OPEN") return [`It is already ${pr.state.toLowerCase()}.`];
   const found = [];
+  if (pr.isCrossRepository || !pr.viewerDidAuthor)
+    found.push("Someone else opened it, so the owner decides.");
   if (pr.baseRefName !== "main")
     found.push(`It merges into ${pr.baseRefName}, not main.`);
   if (pr.isDraft) found.push("It is still a draft.");
@@ -65,7 +76,7 @@ export function problems(pr) {
       `The adversarial review covers ${short(reviewed)}, but the latest commit is ${short(pr.headRefOid)}.`,
     );
   for (const heading of ["Test plan", "Not tested"])
-    if (undone.test(section(pr.body, heading)))
+    if (empty.test(section(pr.body, heading)))
       found.push(`The "${heading}" section is missing or empty.`);
   const results = new Map(
     [
@@ -76,8 +87,9 @@ export function problems(pr) {
   );
   const silent = Object.keys(reviewers).filter(
     (agent) =>
-      pr.files.nodes.some((file) => reviewers[agent].test(file.path)) &&
-      undone.test(results.get(agent) ?? ""),
+      pr.files.nodes.some((file) =>
+        reviewers[agent].some((path) => path.test(file.path)),
+      ) && !result.test(results.get(agent) ?? ""),
   );
   if (silent.length)
     found.push(
@@ -92,7 +104,9 @@ export function problems(pr) {
     ["review", pr.reviews.nodes],
   ])
     for (const item of items) {
-      const ours = /^@coderabbitai review\s*$|<!-- agent -->/.test(item.body);
+      const ours =
+        item.viewerDidAuthor &&
+        /^@coderabbitai review\s*$|<!-- agent -->\s*$/.test(item.body);
       const summary =
         kind === "comment" &&
         isBot(item) &&
@@ -101,6 +115,7 @@ export function problems(pr) {
         found.push(
           `A ${kind} from ${name(item)} has no thumbs up yet (${item.id}): ${item.body
             .replace(/<[^>]*>/g, "")
+            .replace(/\s+/g, " ")
             .trim()
             .slice(0, 60)}`,
         );
@@ -136,11 +151,22 @@ export function rabbit(pr) {
     : `CodeRabbit reviewed ${short(last.commit?.oid ?? "unknown")}, not this commit`;
 }
 
+export const report = (number, pr, found) => [
+  `PR ${number} at ${short(pr.headRefOid)}: ${found.length ? "NOT READY" : "READY"}`,
+  ...found.map((problem) => `- ${problem}`),
+  `${rabbit(pr)}.`,
+  ...(found.length
+    ? []
+    : [
+        `Codex: gh pr merge ${number} --squash --match-head-commit ${pr.headRefOid}`,
+      ]),
+];
+
 const page = "pageInfo{hasNextPage}";
 const note =
-  "id author{__typename login} body reactionGroups{content reactors{totalCount}}";
+  "id viewerDidAuthor author{__typename login} body reactionGroups{content viewerHasReacted}";
 const query = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){
-  headRefOid baseRefName state isDraft mergeable body
+  headRefOid baseRefName state viewerDidAuthor isCrossRepository isDraft mergeable body
   files(first:100){${page} nodes{path}}
   commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){${page} nodes{__typename ... on CheckRun{name conclusion} ... on StatusContext{context state}}}}}}}
   reviewThreads(first:100){${page} nodes{isResolved path}}
@@ -186,14 +212,6 @@ if (import.meta.main ?? process.argv[1] === import.meta.filename) {
       `description=${description}`,
     ],
   );
-  console.log(
-    `PR ${number} at ${short(pr.headRefOid)}: ${found.length ? "NOT READY" : "READY"}`,
-  );
-  for (const problem of found) console.log(`- ${problem}`);
-  console.log(`${rabbit(pr)}.`);
-  if (!found.length)
-    console.log(
-      `Codex: gh pr merge ${number} --squash --match-head-commit ${pr.headRefOid}`,
-    );
+  console.log(report(number, pr, found).join("\n"));
   process.exit(found.length ? 1 : 0);
 }
