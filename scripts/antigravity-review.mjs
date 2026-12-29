@@ -27,6 +27,7 @@ const poster = {
   allow: ["mcp(github/pull_request_review_write)"],
   deny: ["read_file(*)", "write_file(*)", "command(*)", "read_url(*)"],
 };
+const refuse = `echo '{"decision":"deny","reason":"Only one call."}'`;
 const only = (review) => ({
   "hooks.json": {
     post: {
@@ -35,10 +36,12 @@ const only = (review) => ({
           matcher: "call_mcp_tool",
           hooks: [
             {
-              command: `mv call.json used.json && cat used.json || echo '{"decision":"deny","reason":"Only one call."}'`,
+              command: `mv call.json used.json && cat used.json || ${refuse}`,
             },
           ],
         },
+        // Tools that a server offers under their own names.
+        { matcher: "^mcp_.*", hooks: [{ command: refuse }] },
       ],
     },
   },
@@ -187,6 +190,7 @@ async function publish(number, temp, stop) {
     posted = reviews().find(
       (review) =>
         !before.includes(review.id) &&
+        review.user.login === pr.user.login &&
         review.state === "COMMENTED" &&
         review.commit_id === commit &&
         review.body.replaceAll("\r\n", "\n").trim() === body,

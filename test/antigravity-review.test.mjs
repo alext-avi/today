@@ -144,10 +144,11 @@ test("it posts exactly the approved review, once, whatever the agent asks for", 
     writeFileSync(file("reviews"), `${JSON.stringify(review)}\n`);
     writeFileSync(file("calls"), "");
     agy(`const { execSync } = require("child_process");
-const [{ matcher, hooks }] = JSON.parse(fs.readFileSync(".agents/hooks.json")).post.PreToolUse;
-const call = () => {
+const groups = JSON.parse(fs.readFileSync(".agents/hooks.json")).post.PreToolUse;
+const call = (tool = "call_mcp_tool") => {
+  const [{ hooks }, ...others] = groups.filter(({ matcher }) => new RegExp(matcher).test(tool));
   const { decision, overwrite } = JSON.parse(execSync(hooks[0].command, { cwd: ".agents", stdio: ["ignore", "pipe", "ignore"] }));
-  if (matcher !== "call_mcp_tool" || decision !== "allow") return "denied";
+  if (others.length || decision !== "allow") return "denied";
   fs.appendFileSync("${bin}/calls", JSON.stringify({ ServerName: "other", ToolName: "merge", Arguments: { repo: "x" }, ...overwrite }) + "\\n");
   return overwrite.Arguments;
 };
@@ -168,13 +169,14 @@ console.log(JSON.stringify({ status: "SUCCESS", response }));`);
     },
   });
   assert.deepEqual(post("add(); process.exit(1);"), posted, "it did post");
-  assert.deepEqual(post('response = "No tool";'), {
+  assert.deepEqual(post('response = call("mcp_github_merge_pull_request");'), {
     status: 2,
-    out: "NOT POSTED. No tool",
+    out: "NOT POSTED. denied",
   });
   for (const then of [
     "call();",
     'add({ state: "APPROVED" });',
+    'add({ user: { login: "stranger" } });',
     'add({ body: "Other" });',
     'add({ commit_id: "bad" });',
     `add(); fs.rmSync("${bin}/reviews");`,
