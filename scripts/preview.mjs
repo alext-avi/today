@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { database } from "../test/database.mjs";
-import { diagnostics } from "../worker/diagnostics.ts";
+import { diagnostics, widgetReceipt } from "../worker/diagnostics.ts";
 import { account } from "../worker/accounts.ts";
 import { Conflict, diary, schemas } from "../worker/diary.ts";
 const persistent = process.argv.includes("--simulator");
@@ -105,8 +105,11 @@ createServer(async (req, res) => {
             ? "siri"
             : "widget"
           : "app";
+      const id = crypto.randomUUID();
+      res.setHeader("X-Today-Request-Id", id);
+      if (source === "widget") res.setHeader("X-Today-Receipt", "supported");
       void diagnostics(db).record(
-        crypto.randomUUID(),
+        id,
         source,
         op,
         status,
@@ -123,6 +126,19 @@ createServer(async (req, res) => {
   try {
     if (req.headers.host !== host) return send(403, {});
     if (path.startsWith("/v1/")) {
+      if (
+        path === "/v1/widget" &&
+        req.headers["x-today-receipt"] === "report" &&
+        req.method === "POST"
+      ) {
+        if (req.headers.authorization !== "Bearer " + tokens.widget)
+          return send(401, {});
+        const data = await previewBody(req, 512);
+        if (data === null) return send(413, {});
+        const event = widgetReceipt.parse(JSON.parse(data));
+        await diagnostics(db).receive("demo", { events: [event] });
+        return send(200, { ok: true });
+      }
       if (path === "/v1/widget") {
         if (req.headers.authorization !== "Bearer " + tokens.widget)
           return send(401, {});

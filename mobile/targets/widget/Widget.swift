@@ -26,6 +26,32 @@ struct RefreshPush: WidgetPushHandler {
     return Data(#"{"token":"\#(token)"}"#.utf8)
   }
 }
+// Keep a bounded fallback in the App Group if iOS suspends the extension.
+// Only the report is persisted. The authorization header stays in memory.
+private func reportTimeline(_ id: UUID, _ request: URLRequest, result: String, started: TimeInterval) {
+  let report: [String: Any] = [
+    "source": "widget", "requestId": id.uuidString.lowercased(), "result": result,
+    "at": Int(Date().timeIntervalSince1970 * 1000),
+    "ms": min(120000, max(0, Int((ProcessInfo.processInfo.systemUptime - started) * 1000))),
+  ]
+  guard let data = try? JSONSerialization.data(withJSONObject: report) else { return }
+  let defaults = UserDefaults(suiteName: group)
+  // Fill unused slots first, then replace the oldest pending report.
+  let slots = (0..<16).map { "diag.timeline." + String($0) }
+  func stamp(_ key: String) -> Double {
+    (defaults?.dictionary(forKey: key)?["at"] as? NSNumber)?.doubleValue ?? 0
+  }
+  let slot = slots.min { stamp($0) < stamp($1) }!
+  defaults?.set(report, forKey: slot)
+  var ack = request
+  ack.httpBody = data
+  URLSession.shared.dataTask(with: ack) { _, response, _ in
+    if (response as? HTTPURLResponse)?.statusCode == 200,
+      defaults?.dictionary(forKey: slot)?["requestId"] as? String == id.uuidString.lowercased() {
+      defaults?.removeObject(forKey: slot)
+    }
+  }.resume()
+}
 struct Provider: TimelineProvider {
   func placeholder(in context: Context) -> Entry {
     Entry(
@@ -41,11 +67,13 @@ struct Provider: TimelineProvider {
   }
   func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
     Task {
+      let started = ProcessInfo.processInfo.systemUptime
+      var receipt: (UUID, URLRequest, Bool)?
       var register: Data?
       if #available(iOS 26.0, *) { register = await RefreshPush.current() }
-      let fresh = try? await SummaryStore().fetch(register: register)
+      let fresh = try? await SummaryStore().fetch(register: register) { receipt = ($0, $1, $2) }
       let s = fresh ?? SummaryStore().cached()
-      if fresh == nil { noteOutcome("widget", "refresh", s?.valid(Date()) == true ? 304 : 503) }
+      if fresh == nil && receipt == nil { noteOutcome("widget", "refresh", s?.valid(Date()) == true ? 304 : 503) }
       let now = Date()
       let calendar = s?.calendar ?? .current
       let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
@@ -56,6 +84,10 @@ struct Provider: TimelineProvider {
       }
       .filter { $0 < midnight }.map { Entry(date: $0, summary: s) }
       entries.append(Entry(date: midnight, summary: nil, rollover: s != nil))
+      if let (id, request, replaced) = receipt {
+        let result = fresh != nil ? "timeline" : (s?.valid(now) == true ? (replaced ? "superseded" : "cached") : "unavailable")
+        reportTimeline(id, request, result: result, started: started)
+      }
       completion(
         Timeline(entries: entries, policy: .after(min(midnight, now.addingTimeInterval(1200)))))
     }

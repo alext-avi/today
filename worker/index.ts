@@ -32,7 +32,7 @@ import { appleReady, Denied } from "./apple.ts";
 import { authenticate, bearer, matches, strong } from "./credentials.ts";
 import { server } from "./mcp.mjs";
 import { diary, Conflict, schemas, type Action } from "./diary.ts";
-import { begin, diagnostics } from "./diagnostics.ts";
+import { begin, diagnostics, widgetReceipt } from "./diagnostics.ts";
 import { chat, chatOn, type ChatEnv } from "./chat.ts";
 type Env = PushEnv &
   AccountEnv &
@@ -152,21 +152,26 @@ export default {
       (trace.authenticated || sampledFailure) &&
       trace.operation !== "other"
     ) {
-      ctx.waitUntil(
-        diagnostics(env.DB)
-          .record(
-            trace.id,
-            trace.source,
-            trace.operation,
-            response.status,
-            duration,
-            trace.user,
-          )
-          .catch(() => console.warn("diagnostic write failed")),
-      );
+      const recorded = diagnostics(env.DB)
+        .record(
+          trace.id,
+          trace.source,
+          trace.operation,
+          response.status,
+          duration,
+          trace.user,
+        )
+        .catch(() => console.warn("diagnostic write failed"));
+      ctx.waitUntil(recorded);
     }
     const out = new Response(response.body, response);
     out.headers.set("X-Today-Request-Id", trace.id);
+    if (
+      trace.authenticated &&
+      trace.source === "widget" &&
+      request.headers.get("X-Today-Receipt") === "1"
+    )
+      out.headers.set("X-Today-Receipt", "supported");
     return out;
   },
 };
@@ -375,6 +380,28 @@ const routes = {
           );
         }
         const who = await authenticate(env, bearer(request));
+        // Widgets may acknowledge only their own user’s widget requests.
+        // Never disclose whether an ID exists or return diagnostic records.
+        if (
+          path === "/v1/widget" &&
+          request.headers.get("X-Today-Receipt") === "report" &&
+          request.method === "POST" &&
+          who?.kind === "widget"
+        ) {
+          await limit(env.USER_LIMIT, "widget-report:" + who.userId);
+          const event = widgetReceipt.parse(await readJson(request, 512));
+          const store = diagnostics(env.DB);
+          const report = { events: [event] };
+          // The original insert runs off the response path. Retry a miss once
+          // without changing the response or exposing whether a row matched.
+          if (!(await store.receive(who.userId, report)))
+            ctx.waitUntil(
+              new Promise<void>((resolve) => setTimeout(resolve, 1000))
+                .then(() => store.receive(who.userId, report))
+                .catch(() => console.warn("diagnostic retry failed")),
+            );
+          return json({ ok: true });
+        }
         // Each kind of credential reaches only its own routes. MCP keys reach none.
         const allowed =
           who?.kind === "session" ||

@@ -12,14 +12,29 @@ const { events, oldKeyHashes, oldKeyTokens } = await operator(
   "diagnostics?" + query,
 );
 console.table(
-  events.map(({ at, id, source, operation, status, duration }) => ({
-    utc: new Date(at).toISOString(),
-    ref: id.slice(0, 8),
-    source,
-    operation,
-    status,
-    ms: duration,
-  })),
+  events.map(
+    ({
+      at,
+      id,
+      source,
+      operation,
+      status,
+      duration,
+      clientAt,
+      clientMs,
+      clientResult,
+    }) => ({
+      utc: new Date(at).toISOString(),
+      ref: id.slice(0, 8),
+      source,
+      operation,
+      status,
+      ms: duration,
+      client: clientResult ?? "",
+      clientMs: clientMs ?? "",
+      clientUTC: clientAt ? new Date(clientAt).toISOString() : "",
+    }),
+  ),
 );
 // While ENCRYPTION_KEY is being rotated, the previous key is needed until this is 0.
 console.log("Apple tokens still on an earlier encryption key: " + oldKeyTokens);

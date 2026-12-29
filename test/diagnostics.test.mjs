@@ -1,4 +1,8 @@
-import { ResponseError, uploadOutcomes } from "../mobile/outcomes.ts";
+import {
+  ResponseError,
+  uploadOutcomes,
+  queueReport,
+} from "../mobile/outcomes.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { database, person } from "./database.mjs";
@@ -119,4 +123,151 @@ test("an older Worker can accept mixed Siri diagnostics after rollback", async (
     }),
   );
   assert.equal(calls, 1);
+});
+
+test("client receipts annotate only the matching user, source and request once", async () => {
+  const db = database(),
+    d = diagnostics(db),
+    now = Date.now(),
+    id = crypto.randomUUID();
+  person(db, "UTC");
+  person(db, "UTC", undefined, "person-two");
+  await d.record(id, "widget", "register", 200, 70, "person-one");
+  const receipt = {
+    requestId: id,
+    source: "widget",
+    result: "cached",
+    ms: 235,
+    at: now,
+  };
+  const receive = (event, user = "person-one") =>
+    d.receive(user, { events: [event] });
+  for (const bad of [
+    { ms: -1 },
+    { ms: 120001 },
+    { result: "food" },
+    { requestId: "text" },
+    { token: "private" },
+    { result: "decoded" },
+  ])
+    await assert.rejects(receive({ ...receipt, ...bad }));
+  await receive(receipt, "person-two");
+  await receive({ ...receipt, source: "app", result: "decoded" });
+  await receive({ ...receipt, at: now - 604800001 });
+  assert.equal((await d.recent("person-one"))[0].clientResult, null);
+  await receive(receipt);
+  await receive({ ...receipt, result: "timeline" });
+  const rows = await d.recent("person-one", id.slice(0, 8), true);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].clientResult, "cached");
+  assert.equal(rows[0].clientMs, 235);
+  assert.equal(rows[0].duration, 70);
+  assert.equal(rows[0].clientAt, now);
+  assert.deepEqual(await d.recent("person-two"), []);
+});
+
+test("legacy workers can still receive offline outcomes mixed with receipts", async () => {
+  const legacy = { source: "watch", operation: "sync", status: 200, at: 1 };
+  const sent = [];
+  await uploadOutcomes(
+    [
+      legacy,
+      {
+        source: "app",
+        requestId: crypto.randomUUID(),
+        at: 1,
+        ms: 2,
+        result: "decoded",
+      },
+    ],
+    async (batch) => {
+      sent.push(batch);
+      if (sent.length === 1) throw new ResponseError(400, "unsupported");
+    },
+  );
+  assert.deepEqual(sent[1], [legacy]);
+});
+
+test("only recent requests accept reports and non-widget operations stay unchanged", async () => {
+  const db = database(),
+    d = diagnostics(db);
+  person(db, "UTC");
+  const now = Date.now();
+  const id = crypto.randomUUID();
+  await d.record(id, "widget", "register", 200, 15, "person-one");
+  db.prepare("UPDATE events SET at=? WHERE request_id=?")
+    .bind(now - 604800001, id)
+    .run();
+  const report = {
+    source: "widget",
+    requestId: id,
+    result: "timeline",
+    ms: 120,
+    at: now,
+  };
+  await d.receive("person-one", { events: [report] });
+  assert.equal(
+    db
+      .prepare("SELECT client_at FROM events WHERE request_id=?")
+      .bind(id)
+      .first("client_at"),
+    null,
+  );
+  const other = crypto.randomUUID();
+  await d.record(other, "widget", "apns", 200, 11, "person-one");
+  await d.receive("person-one", { events: [{ ...report, requestId: other }] });
+  assert.equal((await d.recent("person-one"))[0].clientResult, null);
+});
+test("issues distinguish a replaced snapshot from missing or failed responses", async () => {
+  const db = database(),
+    d = diagnostics(db);
+  person(db, "UTC");
+  for (const result of [
+    "superseded",
+    "unavailable",
+    "http_error",
+    "decode_error",
+    "timeout",
+  ]) {
+    const source = ["superseded", "unavailable"].includes(result)
+      ? "widget"
+      : "app";
+    const requestId = crypto.randomUUID();
+    await d.record(
+      requestId,
+      source,
+      source === "widget" ? "register" : "today",
+      200,
+      5,
+      "person-one",
+    );
+    await d.receive("person-one", {
+      events: [{ requestId, source, result, at: Date.now(), ms: 30 }],
+    });
+  }
+  assert.deepEqual(
+    (await d.recent("person-one", "", true)).map((r) => r.clientResult),
+    ["timeout", "decode_error", "http_error", "unavailable"],
+  );
+});
+test("app reports stay bounded when disconnected", () => {
+  const pending = new Map();
+  pending.set("health", {
+    source: "health",
+    operation: "export",
+    status: 503,
+    at: 0,
+  });
+  for (let i = 0; i < 80; i++)
+    queueReport(pending, String(i), {
+      source: "app",
+      requestId: String(i),
+      result: "decoded",
+      at: i,
+      ms: 1,
+    });
+  assert.equal(pending.get("health").status, 503);
+  pending.delete("health");
+  assert.equal(pending.size, 64);
+  assert.equal(pending.keys().next().value, "16");
 });
