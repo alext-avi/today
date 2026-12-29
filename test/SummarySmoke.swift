@@ -116,6 +116,8 @@ struct SummarySmoke {
     pace(day(1000, []), "calories", "Calorie pace · on pace")
     // Minimums and maximums.
     pace(day(1000, [goal("fiber", "min", 30, 20)]), "fiber", "Fiber pace · 5 g ahead")
+    // A chosen nutrient wins over protein, which is only the default.
+    pace(day(1000, [protein, goal("fiber", "min", 30, 20)]), "fiber", "Fiber pace · 5 g ahead")
     pace(day(1000, [goal("fiber", "min", 30, 30)]), "fiber", "Fiber pace · 15 g ahead")
     pace(day(1000, [goal("sodium", "max", 2300, 900)]), "sodium", "Sodium pace · 250 mg under pace")
     pace(day(1000, [goal("sodium", "max", 2300, 1200)]), "sodium", "Sodium pace · 50 mg over pace")
