@@ -123,21 +123,25 @@ struct HeaderPace {
     }
     let diff = over ? t.total - t.amount : t.gap(fraction)
     let size = abs(diff)
-    // Over the limit, match the row. With unknown amounts, "up to" rounds up and "+" down.
+    // Over the limit, match the row. With unknown amounts, "up to" rounds up, the rest down.
     let scale: Double = over ? 1000 : t.key == "calories" || size >= 10 ? 1 : 10
-    let open = !over && t.unknown > 0 && (least || diff > 0)
     let rule: FloatingPointRoundingRule =
-      open ? (diff < 0 ? .up : .down) : .toNearestOrAwayFromZero
+      over || t.unknown == 0 ? .toNearestOrAwayFromZero : least && diff < 0 ? .up : .down
     let amount = ((size * scale * 10000).rounded() / 10000).rounded(rule) / scale
+    // Foods with an unknown amount can only raise the total.
+    let rest = " under, \(t.unknown) unknown"
+    let mayRise = !least && diff < 0 && t.unknown > 0
     guard amount > 0 else {
       self.init(
         label: label,
         gap: over
           ? "over limit"
-          : t.unknown > 0
-            ? (least ? "on pace or ahead" : "on pace or over")
-            // Too small to show, but the row says which side it is on.
-            : least && diff < 0 ? "just behind" : !least && diff > 0 ? "just over pace" : "on pace")
+          : mayRise
+            ? "just" + rest
+            : t.unknown > 0
+              ? (least ? "on pace or ahead" : "on pace or over")
+              // Too small to show, but the row says which side it is on.
+              : least && diff < 0 ? "just behind" : !least && diff > 0 ? "just over pace" : "on pace")
       return
     }
     let place =
@@ -146,9 +150,7 @@ struct HeaderPace {
       : least ? (diff < 0 ? "behind" : "ahead") : (diff < 0 ? "under pace" : "over pace")
     var unit = t.nutrient?.spokenUnit ?? t.unit
     if amount == 1 { unit = String(unit.dropLast()) }
-    // Foods with an unknown amount can only raise the total.
-    if !least && diff < 0 && t.unknown > 0 {
-      let rest = " under, \(t.unknown) unknown"
+    if mayRise {
       self.init(
         label: label, gap: quantity(amount) + " " + t.unit + rest,
         spoken: quantity(amount) + " " + unit + rest)

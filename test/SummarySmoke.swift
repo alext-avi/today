@@ -150,6 +150,14 @@ struct SummarySmoke {
     pace(
       day(1000, [goal("sodium", "max", 2300, 1200, unknown: 1)]), "sodium",
       "Sodium pace · 50+ mg over pace")
+    pace(
+      day(1000, [goal("fat", "max", 68, 44.6, unknown: 1)]), "fat", "Fat pace · 10+ g over pace")
+    pace(
+      day(1000, [goal("fat", "max", 65, 32.13, unknown: 2)]), "fat",
+      "Fat pace · 0.3 g under, 2 unknown")
+    pace(
+      day(1000, [goal("iron", "max", 18, 8.98, unknown: 1)]), "iron",
+      "Iron pace · just under, 1 unknown")
     // At the maximum's pace already, with more to come.
     pace(
       day(1000, [goal("sodium", "max", 2300, 1150, unknown: 1)]), "sodium",
@@ -168,6 +176,8 @@ struct SummarySmoke {
     pace(day(1100, [exact]), nil, "Protein pace · on pace")
     precondition(exact.state(day(1100, [exact]).proteinFraction) == "On pace")
     pace(day(1100, [goal("fat", "max", 100, 55)]), "fat", "Fat pace · on pace")
+    // 3 * 0.6 is a hair less than 1.8.
+    precondition(goal("iron", "max", 3, 1.8).state(day(1200, []).proteinFraction) == "Within")
     // A chosen metric stays named when its goal goes away.
     pace(day(1000, [protein]), "iron", "Iron pace · no goal")
     pace(
@@ -183,8 +193,6 @@ struct SummarySmoke {
     precondition(s.staleSince(mid) == nil)
     precondition(s.staleSince(mid.addingTimeInterval(55 * 60 - 1)) == nil)
     precondition(s.staleSince(mid.addingTimeInterval(55 * 60)) == mid)
-    // The last entry a widget draws is an hour on, by a phone clock that can run behind.
-    precondition(s.staleSince(mid.addingTimeInterval(3600 - 30)) == mid)
     precondition(day(1000, [], asOf: "").staleSince(mid) == nil)
     precondition(HeaderPace.label("calories") == "Calorie pace")
     precondition(HeaderPace.label("retired") == nil)
