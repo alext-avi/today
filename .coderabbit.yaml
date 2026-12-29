@@ -5,6 +5,10 @@ reviews:
   auto_review:
     enabled: true
     drafts: false
+    # One free review an hour, so it is requested for the finished commit.
+    auto_incremental_review: false
+    ignore_usernames: ["dependabot[bot]"]
+    base_branches: [".*"]
   path_instructions:
     - path: "worker/**"
       instructions: "Check that every query is scoped to one user, credential kinds, OAuth scopes, replay safety and day boundaries in the person's time zone. Flag logs that expose diary data or credentials."

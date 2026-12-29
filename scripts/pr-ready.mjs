@@ -7,8 +7,9 @@ const label = "Ready for Codex";
 const required = ["worker", "browser", "ios"];
 const reviewers = {
   "review-behavior": [/./],
+  "review-slop": [/./],
   "review-access": [
-    /^(worker|scripts|\.github|\.claude|mobile\/modules|mobile\/targets)\//,
+    /^(worker|scripts|\.github|\.claude|\.codex|\.agents|mobile\/modules|mobile\/targets)\//,
     /^mobile\/(diary\.ts|app\.json|package\.json|ui\/(\w*SignIn|Account))/,
     /^([^/]+\.(jsonc?|ya?ml)|AGENTS\.md|CLAUDE\.md|\.gitignore)$/,
   ],
@@ -17,6 +18,10 @@ const reviewers = {
     /^mobile\/(diary\.ts|health\.ts|modules\/today\/ios\/TodayModule)/,
   ],
   "review-iphone": [/^mobile\//],
+  "review-cost": [
+    /^(worker|mobile|scripts|\.github)\//,
+    /^[^/]+\.(jsonc?|ya?ml)$/,
+  ],
   "review-mcp": [
     /^worker\/(mcp\.mjs|index\.ts|auth\.ts|diary\.ts|nutrients\.ts)/,
   ],
@@ -156,7 +161,7 @@ function codexResult(pr) {
   const line = section(pr.body, "Review").match(
     /^\s*[-*]\s*[`*]*codex[`*]*:\s*(.*)$/im,
   )?.[1];
-  const skipped = line?.match(/^not run\W+(\w.*)$/i)?.[1];
+  const skipped = line?.match(/^not run,? +(\w.*)$/i)?.[1];
   if (skipped) return { skipped: skipped.trim() };
   const sha = line?.match(/\bat `?([0-9a-f]{7,40})`?\W*$/)?.[1];
   return sha && result.test(line) ? { sha } : undefined;

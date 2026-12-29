@@ -28,7 +28,7 @@ const pr = (changes = {}) => ({
   isCrossRepository: false,
   baseRefName: "main",
   files: list([{ path: "README.md" }]),
-  body: `## Test plan\nUnit\n## Review\nReviewed commit: ${head.slice(0, 9)}\n- review-behavior: nothing\n- codex: 1 found, 1 fixed at ${head.slice(0, 9)}\n## Not tested\nNothing`,
+  body: `## Test plan\nUnit\n## Review\nReviewed commit: ${head.slice(0, 9)}\n- review-behavior: nothing\n- review-slop: nothing\n- review-cost: nothing\n- codex: 1 found, 1 fixed at ${head.slice(0, 9)}\n## Not tested\nNothing`,
   checks: list([
     check("worker"),
     check("browser"),
@@ -143,6 +143,8 @@ test("the files changed decide which reviewers must have reported", () => {
   only(files("wrangler.jsonc"), /review-access/);
   only(files("AGENTS.md"), /review-access/);
   only(files(".gitignore"), /review-access/);
+  only(files(".codex/config.toml"), /review-access/);
+  only(files(".agents/skills/x.md"), /review-access/);
   only(files("worker/voice.ts"), /review-access, review-diary/);
   only(files("mobile/health.ts"), /review-diary, review-iphone/);
   only(files("worker/nutrients.ts"), /review-access, review-mcp/);
@@ -159,6 +161,19 @@ test("the files changed decide which reviewers must have reported", () => {
     /review-access, review-mcp/,
   );
   only(files("worker/migrations/0099.sql"), /review-access, review-diary/);
+});
+
+test("every pull request needs the slop review, and code the cost review", () => {
+  const without = (agent, path) => ({
+    body: pr().body.replace(`- ${agent}: nothing\n`, ""),
+    files: list([{ path }]),
+  });
+  only(without("review-slop", "README.md"), /review-slop/);
+  only(
+    without("review-cost", "mobile/ui/theme.ts"),
+    /review-iphone, review-cost/,
+  );
+  assert.deepEqual(problems(pr(without("review-cost", "README.md"))), []);
 });
 
 test("a reviewer's line needs a result", () => {
@@ -234,6 +249,7 @@ test("Codex's review names the latest commit, or says why it didn't run", () => 
   refused("- codex: nothing", /no Codex review/);
   refused("- codex: nothing at 0b41a6e4a", /Codex read 0b41a6e4a/);
   refused("- codex: not run", /no Codex review/);
+  refused("- codex: not run, <reason>", /no Codex review/);
   assert.match(codex(pr()), /^Codex reviewed this commit/);
   const skipped = says("- codex: not run, signed out");
   assert.deepEqual(problems(skipped), []);
