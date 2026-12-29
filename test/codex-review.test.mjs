@@ -45,6 +45,7 @@ async function run({ codex, author = "me", stop }) {
     git: "echo base",
     codex: `while [ "$1" != --output-last-message ]; do shift; done; ${codex}`,
   };
+  if (!codex) delete tools.codex;
   for (const [name, script] of Object.entries(tools)) {
     writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`);
     chmodSync(join(bin, name), 0o755);
@@ -57,7 +58,9 @@ async function run({ codex, author = "me", stop }) {
   let out = "";
   child.stdout.on("data", (data) => (out += data));
   if (stop) setTimeout(() => child.kill("SIGTERM"), 1000);
+  const slow = setTimeout(() => child.kill("SIGKILL"), 10000);
   const code = await new Promise((done) => child.on("close", done));
+  clearTimeout(slow);
   assert.deepEqual(readdirSync(temp), [], "leaves nothing behind");
   return { code, out };
 }
@@ -69,6 +72,8 @@ test("only a finished run counts as a review", async () => {
   for (const bad of [
     { codex: "exit 1" },
     { codex: "true" },
+    { codex: ': > "$2"' },
+    { codex: null },
     { codex: 'echo half > "$2"; exit 1' },
     { codex: 'echo half > "$2"; kill -9 $$' },
     { codex: 'echo half > "$2"; exec sleep 20', stop: true },

@@ -68,14 +68,14 @@ async function review(number, branch, temp, stop) {
   const folder = join(temp, "today");
   run("git", "clone", "-q", "--shared", "--no-checkout", ".", folder);
   run("git", "-C", folder, "checkout", "-q", "--detach", pr.headRefOid);
+  run("git", "-C", folder, "remote", "remove", "origin");
 
   const report = join(temp, "report.md");
   const { HOME, PATH, TMPDIR, USER } = process.env;
   const child = spawn("codex", options(folder, report), {
     stdio: ["pipe", "ignore", "inherit"],
     env: { HOME, PATH, TMPDIR, USER },
-    timeout: 45 * 60 * 1000,
-    signal: stop.signal,
+    signal: AbortSignal.any([stop.signal, AbortSignal.timeout(45 * 60 * 1000)]),
   });
   // Codex can stop before it reads this. Its exit status tells.
   child.stdin.on("error", () => {});
@@ -84,7 +84,9 @@ async function review(number, branch, temp, stop) {
     child.on("error", fail).on("exit", done),
   );
   if (status !== 0) throw new Error(`Codex stopped early (${status}).`);
-  return `${model} reviewed ${pr.headRefOid}\n\n${readFileSync(report, "utf8")}`;
+  const text = readFileSync(report, "utf8").trim();
+  if (!text) throw new Error("Codex wrote an empty report.");
+  return `${model} reviewed ${pr.headRefOid}\n\n${text}`;
 }
 
 if (import.meta.main ?? process.argv[1] === import.meta.filename) {
