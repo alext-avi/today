@@ -178,7 +178,8 @@ struct SummaryStore {
     #endif
     return url.scheme == "https"
   }
-  func fetch(source: String = "widget") async throws -> Summary? {
+  // `register` tells the server where to send refresh pushes for this phone's widgets.
+  func fetch(source: String = "widget", register: Data? = nil) async throws -> Summary? {
     let defaults = UserDefaults(suiteName: group)
     guard let base = defaults?.string(forKey: "endpoint"),
       let url = URL(string: base + "/v1/widget"), allowsEndpoint(url)
@@ -198,6 +199,11 @@ struct SummaryStore {
     req.setValue(source, forHTTPHeaderField: "X-Today-Source")
     req.setValue(
       "Bearer " + String(decoding: data, as: UTF8.self), forHTTPHeaderField: "Authorization")
+    if let register {
+      req.httpMethod = "POST"
+      req.httpBody = register
+      req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    }
     let (body, response) = try await URLSession.shared.data(for: req)
     guard (response as? HTTPURLResponse)?.statusCode == 200,
       defaults?.string(forKey: "endpoint") == base,

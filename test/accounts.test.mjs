@@ -297,6 +297,12 @@ test("deleting an account removes every row and revokes Apple, even after an out
       who.id,
     );
     run(
+      "INSERT INTO widget_devices(session_id,user_id,token,seen) VALUES(?,?,?,'')",
+      who.id,
+      who.userId,
+      "w-" + who.userId,
+    );
+    run(
       "INSERT INTO deliveries VALUES('2026-01-01',?,'lunch',?)",
       who.userId,
       "i-" + who.userId,
@@ -314,7 +320,7 @@ test("deleting an account removes every row and revokes Apple, even after an out
     .bind()
     .all()
     .results.map((r) => r.name);
-  assert.equal(owned.length, 13);
+  assert.equal(owned.length, 14);
   const rows = (table, id) =>
     env.DB.prepare(`SELECT count(*) AS n FROM ${table} WHERE user_id=?`)
       .bind(id)
