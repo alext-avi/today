@@ -142,6 +142,15 @@ export function problems(pr) {
 }
 
 export function rabbit(pr) {
+  // A review without notes leaves only a passing check on the commit.
+  if (
+    pr.checks.nodes.some(
+      (c) =>
+        (c.name ?? c.context) === "CodeRabbit" &&
+        (c.conclusion ?? c.state) === "SUCCESS",
+    )
+  )
+    return "CodeRabbit reviewed this commit";
   const last = pr.reviews.nodes
     .filter((r) => name(r).startsWith("coderabbitai"))
     .at(-1);
