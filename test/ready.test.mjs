@@ -267,6 +267,9 @@ test("CodeRabbit is reported by the commit it reviewed, never as a pass", () => 
     commit: { oid },
   });
   assert.match(rabbit(pr()), /has not reviewed/);
+  // GitHub records a reply in a thread as a review without text.
+  const reply = { ...review(head), body: "" };
+  assert.match(rabbit(pr({ reviews: list([reply]) })), /has not reviewed/);
   // A review without notes leaves only its passing check.
   const clean = list([check("CodeRabbit")]);
   assert.match(rabbit(pr({ checks: clean })), /reviewed this commit/);

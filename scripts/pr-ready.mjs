@@ -152,7 +152,7 @@ export function rabbit(pr) {
   )
     return "CodeRabbit reviewed this commit";
   const last = pr.reviews.nodes
-    .filter((r) => name(r).startsWith("coderabbitai"))
+    .filter((r) => r.body && name(r).startsWith("coderabbitai"))
     .at(-1);
   if (!last) return "CodeRabbit has not reviewed it";
   return last.commit?.oid === pr.headRefOid
