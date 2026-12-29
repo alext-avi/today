@@ -147,8 +147,12 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
       if status == 409 || status == 401 { return forget() }
       // On another day or in another time zone, the server didn't keep the totals.
       guard let summary, summary.day == day, summary.zone == plan.zone else { return }
-      // Today was opened and has sent newer ones.
-      guard next.day == day, next.sent == nil else { return }
+      // Today was opened and has sent some too. Nobody knows which came last, so send again.
+      guard next.day == day, next.sent == nil else {
+        next.sent = nil
+        self.plan = next
+        return
+      }
       // After a withdrawal, nothing of this phone's is left there.
       (next.day, next.sent, next.at) = (totals == nil ? nil : day, totals, Date())
       self.plan = next
