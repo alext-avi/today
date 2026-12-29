@@ -20,11 +20,13 @@ const reviewers = {
 const empty = /^\W*(todo|tbd|pending)?\W*$/i;
 // A reviewer's result is "nothing" or a count of findings that are all settled.
 const settled = (text = "") => {
-  const [, found, fixed, declined = 0] =
-    text.match(/^\W*(\d+) found, (\d+) fixed(?:, (\d+) declined)?\W*$/i) ?? [];
+  const [, found, ...done] =
+    text.match(
+      /^\W*(\d+) found, (\d+) (?:fixed|declined)(?:, (\d+) (?:fixed|declined))?\W*$/i,
+    ) ?? [];
   return (
     /^\W*nothing( found)?\W*$/i.test(text) ||
-    (found !== undefined && +found === +fixed + +declined)
+    (found !== undefined && +found === +done[0] + +(done[1] ?? 0))
   );
 };
 // The text under a heading, without the template's comments.
@@ -95,7 +97,7 @@ export function problems(pr) {
   );
   if (silent.length)
     found.push(
-      `The "Review" section has no "- <reviewer>: <n> found, <n> fixed" or "nothing" line from ${silent.join(", ")}.`,
+      `The "Review" section has no "- <reviewer>: <n> found, <n> fixed, <n> declined" or "- <reviewer>: nothing" line from ${silent.join(", ")}.`,
     );
 
   if (!codexRead(pr))
@@ -124,7 +126,7 @@ export function problems(pr) {
         kind === "comment" &&
         isBot(item) &&
         /^coderabbitai(\[bot\])?$/.test(name(item)) &&
-        /^<!-- This is an auto-generated (comment: (summarize|rate limited)|reply) /m.test(
+        /^<!-- This is an auto-generated comment: (summarize|rate limited) /m.test(
           item.body,
         );
       if (item.body && !ours && !summary && !liked(item))

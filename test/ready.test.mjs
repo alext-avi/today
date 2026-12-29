@@ -194,10 +194,12 @@ test("a reviewer's line needs a result", () => {
     problems(pr(says("- `review-behavior`: 2 found, 2 fixed"))),
     [],
   );
-  assert.deepEqual(
-    problems(pr(says("- review-behavior: 3 found, 2 fixed, 1 declined"))),
-    [],
-  );
+  for (const done of [
+    "3 found, 2 fixed, 1 declined",
+    "3 found, 1 declined, 2 fixed",
+    "1 found, 1 declined",
+  ])
+    assert.deepEqual(problems(pr(says(`- review-behavior: ${done}`))), []);
   for (const dodge of [
     ...["was not run", "skipped", "n/a", "pending re-review"],
     ...["1 blocker still open", "nothing reviewed yet", "2 found, 1 fixed"],
