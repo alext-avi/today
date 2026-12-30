@@ -114,7 +114,7 @@ struct TodayView: View {
       }
     }.frame(maxWidth: .infinity, maxHeight: .infinity)
       // Beyond these sizes text is cut off instead of getting easier to read.
-      .dynamicTypeSize(...(family == .systemSmall ? DynamicTypeSize.xxxLarge : .accessibility2))
+      .dynamicTypeSize(...(family == .systemSmall ? DynamicTypeSize.xxLarge : .accessibility2))
       .foregroundStyle(.white).privacySensitive().containerBackground(
         palette.background, for: .widget)
   }
