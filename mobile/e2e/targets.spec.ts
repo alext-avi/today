@@ -80,10 +80,12 @@ test("calorie minimum with optional fiber and saturated fat, including unknown",
     await expect(page.getByLabel(/meals? unknown/).first()).toBeVisible();
     await expect(page.getByText("known, over")).toBeVisible();
     await expect(page.getByText("logged ✓")).toBeVisible();
-    const box = (text: RegExp) => page.getByText(text).boundingBox();
-    expect((await box(/ \/ 2,000$/))!.height).toBe(
-      (await box(/ \/ 10 g$/))!.height,
-    );
+    const box = async (text: string | RegExp) =>
+      (await page.getByText(text).boundingBox())!;
+    const number = await box("logged ✓"),
+      amounts = await box(/ \/ 2,000$/);
+    expect(amounts.y).toBeGreaterThan(number.y + number.height);
+    expect(amounts.height).toBe((await box(/ \/ 10 g$/)).height);
     await page.screenshot({ path: info.outputPath("targets.png") });
     const summary = await (await request.get("/v1/today", { headers })).json();
     for (const m of summary.entries.filter(
