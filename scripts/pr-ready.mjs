@@ -186,16 +186,21 @@ function codexRead(pr, sameCode) {
   return commit === pr.headRefOid || sameCode(commit);
 }
 // Whether a pull request only took in main or changed tests since `read`: the rest is
-// what Git makes of `read` and main by itself. A conflict leaves its marks in that, so
-// one that someone resolved counts as a change.
+// what Git makes of `read` and main by itself. Any conflict in it counts as a change.
 export function sameCode(read, head, main = "origin/main", cwd = ".") {
   const git = (...args) => spawnSync("git", args, { cwd, encoding: "utf8" });
   const base = git("merge-base", main, head).stdout.trim();
-  const merged = git("merge-tree", "--write-tree", read, base).stdout;
+  const [merged, ...conflicts] = git(
+    ...["merge-tree", "--write-tree", "--name-only", "--no-messages"],
+    ...[read, base],
+  )
+    .stdout.trim()
+    .split("\n");
   return (
+    conflicts.every((path) => /^(test|mobile\/e2e)\//.test(path)) &&
     git(
-      ...["diff", "--quiet", "--no-relative", "--ignore-submodules=none"],
-      ...[merged.split("\n")[0], head, "--"],
+      ...["diff", "--quiet", "--no-relative", "--no-textconv"],
+      ...["--ignore-submodules=none", merged, head, "--"],
       ...[":(top,exclude)test/", ":(top,exclude)mobile/e2e/"],
     ).status === 0
   );

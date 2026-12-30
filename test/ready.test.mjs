@@ -346,7 +346,7 @@ test("only main and tests can follow a Codex review", () => {
     commit({ "app.js": "safe\n", "other.js": "1\n", "test/a.js": "1\n" });
     commit({ "app.js": "broken\n" });
     git("switch", "-qc", "feature");
-    const read = commit({ "new.js": "1\n" });
+    const read = commit({ "new.js": "1\n", "other.js": "2\n" });
     commit({ "test/a.js": "2\n" });
     assert.ok(same(read), "tests");
     git("switch", "-q", "main");
@@ -360,7 +360,16 @@ test("only main and tests can follow a Codex review", () => {
       assert.ok(!same(read), "new code, or main's change undone");
       git("reset", "-q", "--hard", "merged");
     }
+    // Git leaves no marks in a file that one side deleted.
     git("switch", "-q", "main");
+    git("rm", "-q", "other.js");
+    git("commit", "-qm", "delete");
+    git("switch", "-q", "feature");
+    merge("main", { "other.js": "2\n" });
+    assert.ok(!same(read), "a file kept that main deleted");
+    git("reset", "-q", "--hard", "merged");
+    git("switch", "-q", "main");
+    git("reset", "-q", "--hard", "HEAD~1");
     commit({ "new.js": "main\n" });
     git("switch", "-q", "feature");
     for (const text of ["1\n", "main\n", "both\n"]) {
