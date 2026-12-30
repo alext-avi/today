@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Alert, Share, Text, View } from "react-native";
+import { Share, Text, View } from "react-native";
 import {
   api,
   endpoint,
@@ -11,7 +11,7 @@ import {
 } from "../diary";
 import { shortDate as date } from "../welcome";
 import { useTheme } from "./Theme";
-import { Button, Field, Toggle } from "./Controls";
+import { Button, Field, Toggle, confirm } from "./Controls";
 const kinds = {
   session: "Signed-in iPhone",
   mcp: "Secret key",
@@ -22,130 +22,51 @@ const lifetimes: [string, number | null][] = [
   ["1 year", 365],
   ["No expiry", null],
 ];
-function confirm(title: string, body: string, act: string, then: () => void) {
-  if (preview) {
-    if (window.confirm(title)) then();
-  } else
-    Alert.alert(title, body, [
-      { text: "Cancel" },
-      { text: act, style: "destructive", onPress: then },
-    ]);
-}
-export function Account({
-  shown,
-  setShown,
-  token,
-  busy,
-  run,
-  error,
-  changed,
-  leave,
-}: {
-  shown: { id: string; key: string } | null;
-  setShown: (next: { id: string; key: string } | null) => void;
+type Props = {
   token: string;
   busy: boolean;
   run: (work: () => Promise<void>, wait?: boolean) => Promise<void>;
   error: string;
-  changed: () => Promise<void>;
-  leave: () => Promise<void>;
+};
+const post = (token: string, route: string, body: unknown) =>
+  api<any>(token, route, body);
+function useProfile(
+  { token, run }: Props,
+  loaded: (profile: Profile) => void | Promise<void>,
+) {
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const load = () =>
+    run(async () => {
+      const next = await api<Profile>(token, "account");
+      setProfile(next);
+      await loaded(next);
+    });
+  useEffect(() => void load(), []);
+  return { profile, setProfile, load };
+}
+export function Connections({
+  shown,
+  setShown,
+  ...props
+}: Props & {
+  shown: { id: string; key: string } | null;
+  setShown: (next: { id: string; key: string } | null) => void;
 }) {
+  const { token, busy, run, error } = props;
   const { s } = useTheme();
-  const [profile, setProfile] = useState<Profile | null>(null),
-    [first, setFirst] = useState(""),
-    [last, setLast] = useState("");
   const [name, setName] = useState(""),
     [write, setWrite] = useState(false),
     [days, setDays] = useState<number | null>(30);
   const [saved, setSaved] = useState<Record<string, string>>({});
-  function show(next: Profile) {
-    setProfile(next);
-    setFirst(next.firstName ?? "");
-    setLast(next.lastName ?? "");
-  }
-  const load = () =>
-    run(async () => {
-      show(await api<Profile>(token, "account"));
-      setSaved(await savedKeys.read());
-    });
-  useEffect(() => void load(), []);
-  const post = (route: string, body: unknown) => api<any>(token, route, body);
-  const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const signOut = (
-    <>
-      <Text style={s.small}>
-        Signing out clears your diary and any saved keys from this iPhone. The
-        keys keep working until you revoke them.
-      </Text>
-      <Button
-        muted
-        text="Sign out"
-        disabled={busy}
-        press={() =>
-          run(async () => {
-            try {
-              await post("sign_out", {});
-            } catch (e) {
-              if (e instanceof SignedOut) throw e;
-              return confirm(
-                "Sign out without a connection?",
-                "Today couldn’t be reached. This iPhone will be cleared, but its access stays active until you revoke it from another iPhone or it goes unused for 180 days.",
-                "Sign out",
-                () => void run(leave, true),
-              );
-            }
-            await leave();
-          })
-        }
-      />
-    </>
+  const { profile, setProfile, load } = useProfile(props, async () =>
+    setSaved(await savedKeys.read()),
   );
-  // Signing out must work offline, when the account can't load.
   if (!profile)
     return (
-      <>
-        <Button muted text="Load account" disabled={busy} press={load} />
-        {!!error && <Text style={s.warn}>{error}</Text>}
-        {signOut}
-      </>
+      <Button muted text="Load connections" disabled={busy} press={load} />
     );
   return (
     <>
-      <View style={s.group}>
-        <Field
-          label="First name"
-          value={first}
-          set={setFirst}
-          capitals="words"
-        />
-        <Field label="Last name" value={last} set={setLast} capitals="words" />
-      </View>
-      <Button
-        text="Save name"
-        disabled={busy}
-        press={() =>
-          run(async () =>
-            show(await post("profile", { firstName: first, lastName: last })),
-          )
-        }
-      />
-      <Text style={s.body}>
-        Your diary day follows {profile.zone.replaceAll("_", " ")} time.
-      </Text>
-      {!!deviceZone && deviceZone !== profile.zone && (
-        <Button
-          muted
-          text={"Switch to " + deviceZone.replaceAll("_", " ")}
-          disabled={busy}
-          press={() =>
-            run(async () => {
-              show(await post("profile", { zone: deviceZone }));
-              await changed();
-            })
-          }
-        />
-      )}
-      <Text style={s.section}>Connections</Text>
       <Text style={s.small} selectable>
         Add {endpoint}/mcp to Claude or ChatGPT and choose Continue with Apple.
         For a client that can’t do that, make a secret key.
@@ -192,7 +113,9 @@ export function Account({
                   "Revoke",
                   () =>
                     void run(async () => {
-                      show(await post("revoke_access", { id: a.id }));
+                      setProfile(
+                        await post(token, "revoke_access", { id: a.id }),
+                      );
                       if (shown?.id === a.id) setShown(null);
                       if (saved[a.id]) {
                         await savedKeys.change(a.id);
@@ -260,13 +183,122 @@ export function Account({
         press={() =>
           run(async () => {
             setShown(
-              await post("create_key", { name: name.trim(), write, days }),
+              await post(token, "create_key", {
+                name: name.trim(),
+                write,
+                days,
+              }),
             );
             setName("");
-            show(await api<Profile>(token, "account"));
+            setProfile(await api<Profile>(token, "account"));
           })
         }
       />
+      {!!error && <Text style={s.warn}>{error}</Text>}
+    </>
+  );
+}
+export function Account({
+  changed,
+  leave,
+  ...props
+}: Props & {
+  changed: () => Promise<void>;
+  leave: () => Promise<void>;
+}) {
+  const { token, busy, run, error } = props;
+  const { s } = useTheme();
+  const [first, setFirst] = useState(""),
+    [last, setLast] = useState("");
+  function fill(next: Profile) {
+    setFirst(next.firstName ?? "");
+    setLast(next.lastName ?? "");
+  }
+  const { profile, setProfile, load } = useProfile(props, fill);
+  function show(next: Profile) {
+    setProfile(next);
+    fill(next);
+  }
+  const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const signOut = (
+    <>
+      <Text style={s.small}>
+        Signing out clears your diary and any saved keys from this iPhone. The
+        keys keep working until you revoke them.
+      </Text>
+      <Button
+        muted
+        text="Sign out"
+        disabled={busy}
+        press={() =>
+          run(async () => {
+            try {
+              await post(token, "sign_out", {});
+            } catch (e) {
+              if (e instanceof SignedOut) throw e;
+              return confirm(
+                "Sign out without a connection?",
+                "Today couldn’t be reached. This iPhone will be cleared, but its access stays active until you revoke it from another iPhone or it goes unused for 180 days.",
+                "Sign out",
+                () => void run(leave, true),
+              );
+            }
+            await leave();
+          })
+        }
+      />
+    </>
+  );
+  // Signing out must work offline, when the account can't load.
+  if (!profile)
+    return (
+      <>
+        <Button muted text="Load account" disabled={busy} press={load} />
+        {!!error && <Text style={s.warn}>{error}</Text>}
+        {signOut}
+      </>
+    );
+  return (
+    <>
+      <View style={s.group}>
+        <Field
+          label="First name"
+          value={first}
+          set={setFirst}
+          capitals="words"
+        />
+        <Field label="Last name" value={last} set={setLast} capitals="words" />
+      </View>
+      <Button
+        text="Save name"
+        disabled={busy}
+        press={() =>
+          run(async () =>
+            show(
+              await post(token, "profile", {
+                firstName: first,
+                lastName: last,
+              }),
+            ),
+          )
+        }
+      />
+      <Text style={s.body}>
+        Your diary day follows {profile.zone.replaceAll("_", " ")} time.
+      </Text>
+      {!!deviceZone && deviceZone !== profile.zone && (
+        <Button
+          muted
+          text={"Switch to " + deviceZone.replaceAll("_", " ")}
+          disabled={busy}
+          press={() =>
+            run(async () => {
+              show(await post(token, "profile", { zone: deviceZone }));
+              await changed();
+            })
+          }
+        />
+      )}
       {!!error && <Text style={s.warn}>{error}</Text>}
       {signOut}
       <Button
@@ -280,7 +312,9 @@ export function Account({
             "Delete",
             () =>
               void run(async () => {
-                await post("delete_account", { confirm: "delete my account" });
+                await post(token, "delete_account", {
+                  confirm: "delete my account",
+                });
                 await leave();
               }, true),
           )

@@ -20,7 +20,7 @@ import { MealSlots, SlotPicker, SlotReminders } from "./ui/MealSlots";
 import { ResponseError } from "./outcomes";
 import { Diagnostics } from "./ui/Diagnostics";
 import * as Apple from "expo-apple-authentication";
-import { Account } from "./ui/Account";
+import { Account, Connections } from "./ui/Account";
 import { Welcome } from "./ui/Welcome";
 import { SignIn } from "./ui/SignIn";
 import React, { useState, useEffect, useRef, useCallback } from "react";
@@ -74,25 +74,10 @@ import {
   preview,
 } from "./diary";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { SymbolView } from "expo-symbols";
 import { ThemeProvider, ThemePicker, useTheme } from "./ui/Theme";
-import { Button, Toggle, Field } from "./ui/Controls";
+import { Button, Toggle, Field, confirm, icon } from "./ui/Controls";
+import { SettingsMenu, pages, type Page } from "./ui/Settings";
 import { Metric, wakingFraction } from "./ui/Metric";
-type Icon = React.ComponentProps<typeof SymbolView>["name"];
-const icon = (name: Icon, color: string, size = 20) =>
-  preview ? (
-    <Text style={{ color, fontSize: size }}>
-      {name === "chevron.right"
-        ? "›"
-        : name === "xmark"
-          ? "×"
-          : name === "sun.max.fill"
-            ? "☀"
-            : "⚙"}
-    </Text>
-  ) : (
-    <SymbolView name={name} tintColor={color} size={size} />
-  );
 const time = (iso: string, zone: string) =>
   new Date(iso).toLocaleTimeString("en-US", {
     hour: "numeric",
@@ -105,17 +90,7 @@ const errorText = (e: unknown) =>
     : e instanceof Error
       ? e.message
       : "Could not refresh. Try again.";
-type Panel =
-  | "slots"
-  | "diagnostics"
-  | "account"
-  | "add"
-  | "settings"
-  | "chat"
-  | "library"
-  | "template"
-  | "regular"
-  | null;
+type Panel = Page | "add" | "chat" | "library" | "template" | "regular" | null;
 export default function App() {
   return (
     <SafeAreaProvider>
@@ -277,12 +252,27 @@ function Dashboard() {
   const [shownKey, setShownKey] = useState<{ id: string; key: string } | null>(
     null,
   );
-  // Discard an already displayed key when closing. A response arriving
-  // after dismissal stays available for its first display on reopening.
-  function closePanel() {
-    if (panel === "account") setShownKey(null);
-    setPanel(null);
+  const page = panel && panel in pages ? pages[panel as Page] : null;
+  // Leaves the open panel for another one, or closes it.
+  function go(to: Panel) {
+    const leave = () => {
+      // Discard an already displayed key. A response arriving after this
+      // stays available for its first display on reopening.
+      if (panel === "connections") setShownKey(null);
+      setError("");
+      if (to === "goals") editGoals();
+      else setPanel(to);
+    };
+    if (panel === "goals" && goalForm !== savedForm)
+      confirm(
+        "Discard your changes?",
+        "Your new goals aren’t saved yet.",
+        "Discard",
+        leave,
+      );
+    else leave();
   }
+  const closePanel = () => go(null);
   const [, tick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => tick((t) => t + 1), 60000);
@@ -592,12 +582,16 @@ function Dashboard() {
   const validHours =
     [wake, sleep].every((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)) &&
     wake < sleep;
-  function settings() {
-    setWake(data?.goals?.wake ?? "07:00");
-    setSleep(data?.goals?.sleep ?? "23:00");
-    setCal(String(data?.goals?.calories ?? ""));
-    setMode(data?.goals?.calorieDirection ?? "max");
-    setList(
+  // What Save goals sends, to tell whether anything is unsaved.
+  const goalForm = JSON.stringify([cal, mode, list, wake, sleep]);
+  const [savedForm, setSavedForm] = useState("");
+  function editGoals() {
+    const goals = data?.goals;
+    const wake = goals?.wake ?? "07:00",
+      sleep = goals?.sleep ?? "23:00",
+      cal = String(goals?.calories ?? ""),
+      mode = goals?.calorieDirection ?? "max";
+    const list: Draft[] =
       data?.targets && (data.targets.length || data.goals)
         ? data.targets.map(({ key, direction, pinned, amount }) => ({
             key,
@@ -612,10 +606,15 @@ function Dashboard() {
               amount: String(data?.goals?.protein || ""),
               pinned: true,
             },
-          ],
-    );
+          ];
+    setWake(wake);
+    setSleep(sleep);
+    setCal(cal);
+    setMode(mode);
+    setList(list);
+    setSavedForm(JSON.stringify([cal, mode, list, wake, sleep]));
     setError("");
-    setPanel("settings");
+    setPanel("goals");
   }
   const nutrients = () => ({
     calories: Number(cal),
@@ -710,8 +709,6 @@ function Dashboard() {
           await refresh(key);
           if (!setup) throw e;
         }
-        // Settings stays open. Its goal field must not bring back the old goal.
-        if (calories) setCal(String(calories));
       },
       false,
       setup,
@@ -762,6 +759,8 @@ function Dashboard() {
       setProposal(reply.meal);
     });
   }
+  // Siri and Apple Health need the iPhone app.
+  const health = !preview || !!native;
   const warning =
     error || notice ? (
       <Text accessibilityRole="alert" style={s.warn}>
@@ -884,7 +883,7 @@ function Dashboard() {
           <Pressable
             accessibilityLabel="Settings"
             style={s.circle}
-            onPress={settings}
+            onPress={() => go("settings")}
           >
             {icon("slider.horizontal.3", ink)}
           </Pressable>
@@ -934,7 +933,7 @@ function Dashboard() {
           </LinearGradient>
         ) : current ? (
           <>
-            <Button text="Set daily goals" press={settings} />
+            <Button text="Set daily goals" press={editGoals} />
             {current.targets?.map((t) => (
               <Text key={t.key} style={s.body}>
                 {catalog[t.key][0]} ·{" "}
@@ -1056,37 +1055,42 @@ function Dashboard() {
       >
         <KeyboardAvoidingView style={s.screen} behavior="padding">
           <ScrollView
+            key={page?.title}
             contentContainerStyle={s.page}
             keyboardShouldPersistTaps="handled"
           >
             <View style={s.row}>
+              {page?.from && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Back"
+                  style={s.circle}
+                  onPress={() => go(page.from)}
+                >
+                  {icon("chevron.left", ink)}
+                </Pressable>
+              )}
               <Text style={[s.section, { flex: 1 }]}>
-                {panel === "slots"
-                  ? "Meal slots"
-                  : panel === "account"
-                    ? "Account"
-                    : panel === "diagnostics"
-                      ? "Diagnostics"
-                      : panel === "add"
-                        ? edit
-                          ? "Edit meal"
-                          : "Quick add"
-                        : panel === "settings"
-                          ? "Settings"
-                          : panel === "chat"
-                            ? "Meal chat"
-                            : panel === "library"
-                              ? tab === "Ideas"
-                                ? "I’m hungry"
-                                : tab === "Regulars"
-                                  ? "Regular meals"
-                                  : "Pantry"
-                              : panel === "regular"
-                                ? "Regular meal"
-                                : panel === "template"
-                                  ? (originalName ? "Edit " : "New ") +
-                                    (isPantry ? "pantry item" : "regular meal")
-                                  : ""}
+                {page
+                  ? page.title
+                  : panel === "add"
+                    ? edit
+                      ? "Edit meal"
+                      : "Quick add"
+                    : panel === "chat"
+                      ? "Meal chat"
+                      : panel === "library"
+                        ? tab === "Ideas"
+                          ? "I’m hungry"
+                          : tab === "Regulars"
+                            ? "Regular meals"
+                            : "Pantry"
+                        : panel === "regular"
+                          ? "Regular meal"
+                          : panel === "template"
+                            ? (originalName ? "Edit " : "New ") +
+                              (isPantry ? "pantry item" : "regular meal")
+                            : ""}
               </Text>
               <Pressable
                 accessibilityLabel="Close"
@@ -1110,17 +1114,28 @@ function Dashboard() {
             {panel === "diagnostics" && (
               <Diagnostics events={events} busy={busy} inspect={inspect} />
             )}
-            {panel === "account" && (
-              <Account
+            {panel === "connections" && (
+              <Connections
                 shown={shownKey}
                 setShown={setShownKey}
                 token={key}
                 busy={busy}
                 run={run}
                 error={error}
-                changed={() => refresh(key)}
-                leave={leave}
               />
+            )}
+            {panel === "account" && (
+              <>
+                <Button muted text="Diagnostics" press={inspect} />
+                <Account
+                  token={key}
+                  busy={busy}
+                  run={run}
+                  error={error}
+                  changed={() => refresh(key)}
+                  leave={leave}
+                />
+              </>
             )}
             {panel === "library" &&
               (tab === "Ideas" ? (
@@ -1395,7 +1410,25 @@ function Dashboard() {
             )}
             {panel === "settings" && (
               <>
-                <Text style={s.bold}>Daily goals</Text>
+                <SettingsMenu hidden={health ? [] : ["activity"]} open={go} />
+                <Button
+                  muted
+                  text="Review setup"
+                  disabled={busy}
+                  press={() => {
+                    closePanel();
+                    setWelcome(true);
+                  }}
+                />
+                {process.env.EXPO_PUBLIC_TODAY_BUILD && (
+                  <Text style={s.small}>
+                    Build {process.env.EXPO_PUBLIC_TODAY_BUILD}
+                  </Text>
+                )}
+              </>
+            )}
+            {panel === "goals" && (
+              <>
                 {!!current?.activity && (
                   <Text style={s.small}>
                     Calories are your base. Activity is added on top.
@@ -1447,40 +1480,43 @@ function Dashboard() {
                   }
                 />
                 {current?.slots && (
-                  <Button
-                    muted
-                    text="Meal slots"
-                    press={() => {
-                      setError("");
-                      setPanel("slots");
-                    }}
-                  />
+                  <Button muted text="Meal slots" press={() => go("slots")} />
                 )}
-                <Button
-                  muted
-                  text="Review setup"
-                  disabled={busy}
-                  press={() => {
-                    closePanel();
-                    setWelcome(true);
-                  }}
+              </>
+            )}
+            {panel === "activity" && (
+              <>
+                <Text style={s.section}>Count activity</Text>
+                <ActivityChoice
+                  goal={current?.goals?.calories ?? null}
+                  activity={current?.activity ?? null}
+                  reading={reads}
+                  busy={busy}
+                  save={(level, calories) =>
+                    void countActivity(level, calories)
+                  }
                 />
-                <ThemePicker />
-                <Button
-                  muted
-                  text="Account and connections"
-                  press={() => {
-                    setError("");
-                    setPanel("account");
-                  }}
+                <Text style={s.section}>Apple Health</Text>
+                <Toggle
+                  text="Show active energy"
+                  value={activity}
+                  change={(v) => toggle(v, false)}
                 />
-                <Button muted text="Diagnostics" press={inspect} />
-                {process.env.EXPO_PUBLIC_TODAY_BUILD && (
-                  <Text style={s.small}>
-                    Build {process.env.EXPO_PUBLIC_TODAY_BUILD}
-                  </Text>
-                )}
-                {(!preview || !!native) && (
+                <Toggle
+                  text="Export food diary"
+                  value={write}
+                  change={(v) => toggle(v, true)}
+                />
+                <Text style={s.small}>
+                  Sync calories and known HealthKit nutrients, including past
+                  meals and corrections. Turning this off leaves existing
+                  samples in Health.
+                </Text>
+              </>
+            )}
+            {panel === "siri" && (
+              <>
+                {health && (
                   <>
                     <Text style={s.section}>Siri</Text>
                     <Toggle
@@ -1496,34 +1532,9 @@ function Dashboard() {
                       When Apple Intelligence is unavailable or off, Siri asks
                       for calories. Review estimates before saving.
                     </Text>
-                    <Text style={s.section}>Count activity</Text>
-                    <ActivityChoice
-                      goal={current?.goals?.calories ?? null}
-                      activity={current?.activity ?? null}
-                      reading={reads}
-                      busy={busy}
-                      save={(level, calories) =>
-                        void countActivity(level, calories)
-                      }
-                    />
-                    <Text style={s.section}>Apple Health</Text>
-                    <Toggle
-                      text="Show active energy"
-                      value={activity}
-                      change={(v) => toggle(v, false)}
-                    />
-                    <Toggle
-                      text="Export food diary"
-                      value={write}
-                      change={(v) => toggle(v, true)}
-                    />
-                    <Text style={s.small}>
-                      Sync calories and known HealthKit nutrients, including
-                      past meals and corrections. Turning this off leaves
-                      existing samples in Health.
-                    </Text>
                   </>
                 )}
+                <ThemePicker />
               </>
             )}
             {panel === "chat" && (

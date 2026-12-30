@@ -88,6 +88,9 @@ appId: com.alexanderjthomas.today
 
 - tapOn:
     text: "Settings"
+- waitForAnimationToEnd
+- tapOn:
+    text: "Goals"
 - scrollUntilVisible:
     element: "Add nutrient"
     direction: DOWN
