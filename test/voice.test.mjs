@@ -95,6 +95,10 @@ test("voice never picks a slot that wasn't read aloud", async () => {
   await store.apply("save_slot", { name: "Now", time: "22:00", remind: false });
   await log({ saved });
   await log({ food, id: "voice-002" });
+  // Siri has no way to say when, so a time must not be dropped silently.
+  await assert.rejects(
+    log({ food, id: "voice-003", eaten: "2026-12-26T10:00:00Z" }),
+  );
   const { entries } = await store.today();
   assert.deepEqual(
     entries.map((e) => e.slotId),

@@ -20,7 +20,9 @@ const ref = z.strictObject({
   version: z.string().regex(/^[a-f0-9]{64}$/),
 });
 const day = z.iso.date();
-const entry = schemas.log_saved.omit({ name: true }).extend({ day });
+const entry = schemas.log_saved
+  .omit({ name: true, eaten: true })
+  .extend({ day });
 const log = z.union([entry.extend({ saved: ref }), entry.extend({ food })]);
 const edit = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("create"), name, food, day }),
