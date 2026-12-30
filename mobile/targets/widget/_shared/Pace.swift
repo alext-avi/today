@@ -452,54 +452,59 @@ struct SunriseMark: View {
 // where iOS draws a widget in one color.
 struct PaceBar: View {
   struct Part {
-    let share: Double
+    let share, eaten: Double
     let color: Color
-    var label: String? = nil
   }
-  let fraction, marker: Double
+  let marker: Double
   let parts: [Part]
+  let spoken: String
+  @Environment(\.redactionReasons) private var redacted
   init(_ s: Summary, _ t: DailyTarget, marker: Double, palette: TodayPalette) {
-    fraction = t.total / t.amount
     self.marker = marker
     let calories = t.key == "calories"
     let added = calories ? s.activity : nil
     let workouts = Double(added?.workouts ?? 0)
     let other = Double(added?.calories ?? 0) - workouts
+    var start = 0.0
     parts = [
-      Part(share: 1 - (workouts + other) / t.amount, color: calories ? palette.calories : palette.protein),
-      Part(
-        share: other / t.amount, color: TodayPalette.movement,
-        label: "\(Int(other)) kilocalories from \(workouts > 0 ? "other " : "")activity"),
-      Part(
-        share: workouts / t.amount, color: TodayPalette.workouts,
-        label: "\(Int(workouts)) kilocalories from workouts"),
-    ].filter { $0.share > 0 }
-  }
-  private var spoken: String {
-    (["Progress \(Int(fraction*100)) percent, pace \(Int(marker*100)) percent"]
-      + parts.compactMap(\.label)).joined(separator: ", ")
+      (t.amount - other - workouts, calories ? palette.calories : palette.protein),
+      (other, TodayPalette.movement), (workouts, TodayPalette.workouts),
+    ].filter { $0.0 > 0 }.map { size, color in
+      defer { start += size }
+      return Part(
+        share: size / t.amount, eaten: min(1, max(0, (t.total - start) / size)), color: color)
+    }
+    spoken =
+      "Progress \(Int(t.total / t.amount * 100)) percent, pace \(Int(marker * 100)) percent"
+      + (other > 0
+        ? ", \(Int(other)) kilocalories from \(workouts > 0 ? "other " : "")activity" : "")
+      + (workouts > 0 ? ", \(Int(workouts)) kilocalories from workouts" : "")
   }
   var body: some View {
+    // iOS hides text on a locked screen, but not what a bar shows.
+    let hidden = redacted.contains(.privacy)
     GeometryReader { geo in
       let gap = 1.5
       let width = max(0, geo.size.width - gap * Double(parts.count - 1))
       ZStack(alignment: .leading) {
-        HStack(spacing: gap) {
-          ForEach(parts.indices, id: \.self) { i in
-            let part = parts[i]
-            let start = parts[..<i].reduce(0) { $0 + $1.share }
-            let eaten = min(1, max(0, (fraction - start) / part.share))
-            ZStack(alignment: .leading) {
-              Capsule().fill(part.label == nil ? .white.opacity(0.22) : part.color.opacity(0.6))
-              Capsule().fill(part.color).frame(width: width * part.share * eaten)
-            }.frame(width: width * part.share)
+        if hidden {
+          Capsule().fill(.white.opacity(0.22))
+        } else {
+          HStack(spacing: gap) {
+            ForEach(parts.indices, id: \.self) { i in
+              let part = parts[i]
+              ZStack(alignment: .leading) {
+                Capsule().fill(i == 0 ? .white.opacity(0.22) : part.color.opacity(0.6))
+                Capsule().fill(part.color).frame(width: width * part.share * part.eaten)
+              }.frame(width: width * part.share)
+            }
           }
         }
         Capsule().fill(.white).frame(width: 2, height: geo.size.height + 5)
           .shadow(color: .black.opacity(0.6), radius: 1).offset(
             x: max(0, geo.size.width - 2) * marker)
       }.frame(height: geo.size.height)
-    }.frame(height: 6).accessibilityLabel(spoken)
+    }.frame(height: 6).accessibilityLabel(hidden ? "Progress hidden" : spoken)
   }
 }
 

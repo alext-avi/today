@@ -25,26 +25,19 @@ type Added = Pick<Activity, "calories" | "workouts">;
 // is one part.
 export function activityParts({ calories, workouts }: Added) {
   const other = (calories ?? 0) - (workouts ?? 0);
-  return [
-    ...(other || !workouts
-      ? [
-          {
-            kcal: other,
-            text: `${amount(other)} ${workouts ? "movement" : "activity"}`,
-            color: colors.other,
-          },
-        ]
-      : []),
-    ...(workouts
-      ? [
-          {
-            kcal: workouts,
-            text: `${amount(workouts)} workouts`,
-            color: colors.workouts,
-          },
-        ]
-      : []),
+  const parts = [
+    {
+      kcal: other,
+      text: `${amount(other)} ${workouts ? "movement" : "activity"}`,
+      color: colors.other,
+    },
+    {
+      kcal: workouts ?? 0,
+      text: `${n(workouts ?? 0)} workouts`,
+      color: colors.workouts,
+    },
   ];
+  return workouts ? parts.filter((p) => p.kcal) : parts.slice(0, 1);
 }
 // How the day's calorie goal is made up.
 export const activityText = (a: Activity) =>
@@ -55,75 +48,65 @@ export const activityText = (a: Activity) =>
         ...activityParts(a).map((p) => p.text),
       ].join(" + ");
 
-// The base and the activity as parts of one bar. No reading draws the activity as an
-// outline.
+// The base and the activity as parts of one bar. Without a reading, activity has no
+// color and is drawn as an outline.
 function DayBar({ base, added }: { base: number; added: Added | null }) {
   const { s, green, dim } = useTheme();
-  const parts = added?.calories == null ? null : activityParts(added);
-  const part = (color: string, text: string) => (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-      <View
-        style={{
-          width: 12,
-          height: 12,
-          borderRadius: 6,
-          backgroundColor: color,
-        }}
-      />
-      <Text style={s.bold}>{text}</Text>
-    </View>
-  );
+  const activity: { kcal: number; text: string; color?: string }[] =
+    added?.calories == null
+      ? [{ kcal: base / 4, text: "activity" }]
+      : activityParts(added);
+  const parts = [
+    { kcal: base, text: `${n(base)} base`, color: green },
+    ...activity,
+  ];
   return (
     <View
       accessible
-      accessibilityLabel={[
-        `${n(base)} base`,
-        ...(parts?.map((p) => p.text) ?? ["activity"]),
-      ].join(" + ")}
+      accessibilityLabel={parts.map((p) => p.text).join(" + ")}
       style={{ gap: 10 }}
     >
       <View style={{ flexDirection: "row", gap: 4, height: 28 }}>
-        <View style={{ flex: base, borderRadius: 8, backgroundColor: green }} />
-        {parts ? (
-          parts.map(
-            (p) =>
-              !!p.kcal && (
-                <View
-                  key={p.color}
-                  testID="bar-activity"
-                  style={{
-                    flex: p.kcal,
-                    borderRadius: 8,
-                    borderColor: dim,
-                    borderWidth: 1,
-                    backgroundColor: p.color,
-                  }}
-                />
-              ),
-          )
-        ) : (
-          <View
-            testID="bar-activity"
-            style={{
-              flex: base / 4,
-              borderRadius: 8,
-              borderColor: dim,
-              borderWidth: 2,
-              borderStyle: "dashed",
-            }}
-          />
+        {parts.map(
+          ({ kcal, text, color }, i) =>
+            !!kcal && (
+              <View
+                key={text}
+                testID={i ? "bar-activity" : undefined}
+                style={{
+                  flex: kcal,
+                  borderRadius: 8,
+                  borderColor: dim,
+                  borderWidth: !i ? 0 : color ? 1 : 2,
+                  borderStyle: color ? "solid" : "dashed",
+                  backgroundColor: color,
+                }}
+              />
+            ),
         )}
       </View>
       <View style={s.row}>
-        {part(green, `${n(base)} base`)}
-        {parts ? (
-          parts.map((p) => (
-            <React.Fragment key={p.color}>
-              {part(p.color, p.text)}
-            </React.Fragment>
-          ))
-        ) : (
-          <Text style={s.bold}>+ activity</Text>
+        {parts.map(({ text, color }) =>
+          color ? (
+            <View
+              key={text}
+              style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+            >
+              <View
+                style={{
+                  width: 12,
+                  height: 12,
+                  borderRadius: 6,
+                  backgroundColor: color,
+                }}
+              />
+              <Text style={s.bold}>{text}</Text>
+            </View>
+          ) : (
+            <Text key={text} style={s.bold}>
+              + {text}
+            </Text>
+          ),
         )}
       </View>
     </View>

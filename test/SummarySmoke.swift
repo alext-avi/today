@@ -51,22 +51,31 @@ struct SummarySmoke {
     let ready = try summary(#"{"calories":2000,"protein":0}"#)
     precondition(!ready.needsGoals(now))
     // What activity added comes last in the calorie bar, workouts after the rest.
-    func bar(_ activity: String, _ shares: [Double], _ key: String = "calories") throws {
+    func bar(
+      _ activity: String, _ shares: [Double], eaten: [Double], total: Int = 500,
+      _ key: String = "calories"
+    ) throws {
       let json =
-        #"{"day":"2026-12-28","zone":"UTC","asOf":"","calories":500,"protein":0,"#
+        #"{"day":"2026-12-28","zone":"UTC","asOf":"","calories":\#(total),"protein":0,"#
         + #""goals":{"calories":2000,"protein":100}\#(activity)}"#
       let s = try JSONDecoder().decode(Summary.self, from: Data(json.utf8))
       let t = s.metrics.first { $0.key == key }!
       let bar = PaceBar(
         s, t, marker: 0.5, palette: TodayPalette(name: "Coast", systemDark: false))
       precondition(bar.parts.map { ($0.share * 100).rounded() } == shares, activity)
+      precondition(bar.parts.map { ($0.eaten * 100).rounded() } == eaten, activity)
     }
     // Off, or from an older server.
-    try bar("", [100])
-    try bar(#","activity":{"calories":400,"workouts":300}"#, [80, 5, 15])
-    try bar(#","activity":{"calories":400,"workouts":0}"#, [80, 20])
-    try bar(#","activity":{"calories":400,"workouts":400}"#, [80, 20])
-    try bar(#","activity":{"calories":400,"workouts":300}"#, [100], "protein")
+    try bar("", [100], eaten: [25])
+    let run = #","activity":{"calories":400,"workouts":300}"#
+    try bar(run, [80, 5, 15], eaten: [31, 0, 0])
+    // Each part fills as the food reaches it.
+    try bar(run, [80, 5, 15], eaten: [100, 50, 0], total: 1650)
+    try bar(run, [80, 5, 15], eaten: [100, 100, 50], total: 1850)
+    try bar(run, [80, 5, 15], eaten: [100, 100, 100], total: 2300)
+    try bar(#","activity":{"calories":400,"workouts":0}"#, [80, 20], eaten: [31, 0])
+    try bar(#","activity":{"calories":400,"workouts":400}"#, [80, 20], eaten: [31, 0])
+    try bar(run, [100], eaten: [0], "protein")
     func detail(_ goal: Double, _ total: Double, _ key: String = "protein") -> (String, String) {
       let t = DailyTarget(
         key: key, direction: "max", amount: goal, total: total, unknown: 0, pinned: true)

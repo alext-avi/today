@@ -53,12 +53,12 @@ export function Metric({
     unit = nutrient ? catalog[nutrient][1] : "kcal",
     pace = nutrient ? round(goal * marker) : Math.round(goal * marker),
     state = status(direction, value, goal, pace, unknown);
-  const added = activity?.calories ? activityParts(activity) : [];
+  const added = activity?.calories == null ? [] : activityParts(activity);
   // Each part of the goal fills as the day's food reaches it, so its color stays visible.
   let start = 0;
   const parts = [
     { kcal: goal - (activity?.calories ?? 0), color, id: undefined },
-    ...added.map((p) => ({ ...p, id: "day-activity" })),
+    ...added.filter((p) => p.kcal).map((p) => ({ ...p, id: "day-activity" })),
   ].map((p) => {
     const eaten = Math.min(1, Math.max(0, (value - start) / p.kcal));
     start += p.kcal;
