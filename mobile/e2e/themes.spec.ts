@@ -18,7 +18,7 @@ test("bad cache recovers and appearance persists independently of the diary", as
   await page.goto("/");
   const settings = page.getByLabel("Settings", { exact: true });
   for (const name of ["Forest", "Coast", "Midnight"]) {
-    await expect(page.getByText(/By now/)).toBeVisible();
+    await expect(page.getByLabel(/by now/)).toBeVisible();
     await settings.click();
     const option = page.getByRole("radio", { name, exact: true });
     await option.click();
@@ -26,7 +26,7 @@ test("bad cache recovers and appearance persists independently of the diary", as
     await page.getByLabel("Close", { exact: true }).click();
     await page.screenshot({ path: info.outputPath(name + ".png") });
     await page.reload();
-    await expect(page.getByText(/By now/)).toBeVisible();
+    await expect(page.getByLabel(/by now/)).toBeVisible();
     await settings.click();
     await expect(option).toBeChecked();
     await page.getByLabel("Close", { exact: true }).click();

@@ -66,6 +66,18 @@ struct SummarySmoke {
     let little = try bar(#"{"calories":2410,"protein":0,"activity":10}"#)
     precondition(little.spoken.hasSuffix(", less than 1 percent of the goal from activity"))
     precondition(nutrient.added == 0 && nutrient.fraction == 0.5)
+    // The words that aren't drawn are still spoken.
+    precondition(nutrient.spoken == "min, Behind, 15 g left. Progress 50 percent, pace 70 percent")
+    let amounts = try summary(active).metrics[0].amounts
+    precondition(amounts == "0 / \(2000.formatted())", "no kcal beside its name")
+    precondition(fiber.amounts == "15 / 30 g")
+    for (direction, total, outcome) in [
+      ("min", 29.9, nil), ("min", 30, "met"), ("max", 30, nil), ("max", 30.1, "over"),
+    ] as [(String, Double, String?)] {
+      let t = DailyTarget(
+        key: "fiber", direction: direction, amount: 30, total: total, unknown: 0, pinned: true)
+      precondition(t.outcome == outcome, "\(direction) \(total)")
+    }
     let off = try bar(#"{"calories":2000,"protein":0}"#)
     precondition(off.added == 0 && !off.spoken.contains("activity"))
     // With private content hidden, every bar looks the same. Drawn without a GPU, for CI.

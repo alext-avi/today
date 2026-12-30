@@ -133,12 +133,15 @@ struct DailyTarget: Codable {
   }
   // Beside the name "Calories", the number needs no unit.
   var amounts: String { key == "calories" ? intake.replacingOccurrences(of: " kcal", with: "") : intake }
-  // The name, with a check once a minimum is met and an exclamation mark over a maximum.
+  // A minimum that is met or a maximum that is passed.
+  var outcome: String? {
+    direction == "min" ? (total >= amount ? "met" : nil) : (total > amount ? "over" : nil)
+  }
+  // The name, with a check or an exclamation mark for that.
   var title: Text {
-    let least = direction == "min"
-    guard least ? total >= amount : total > amount else { return Text(label) }
-    let symbol = Image(systemName: least ? "checkmark" : "exclamationmark")
-    return Text(label) + Text(" ") + Text(symbol).accessibilityLabel(least ? "met" : "over")
+    guard let outcome else { return Text(label) }
+    let symbol = Image(systemName: outcome == "met" ? "checkmark" : "exclamationmark")
+    return Text(label) + Text(" ") + Text(symbol).accessibilityLabel(outcome)
   }
   var missing: String { unknown > 0 ? " · " + String(unknown) + " unknown" : "" }
   // Distance from the pace marker, without the noise of decimal arithmetic.

@@ -110,5 +110,5 @@ appId: com.alexanderjthomas.today
     element: "Save goals"
     direction: DOWN
 - tapOn: "Save goals"
-- assertVisible: "Saturated fat · max"
-- assertVisible: "Protein · min"
+- assertVisible: "Saturated fat"
+- assertVisible: "Protein"
