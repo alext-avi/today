@@ -134,7 +134,7 @@ export function begin(request: Request) {
         ? hint
         : "widget"
       : path.startsWith("/v1/")
-        ? hint === "app" || hint === "siri"
+        ? hint === "app" || hint === "siri" || hint === "health"
           ? hint
           : "api"
         : "oauth";

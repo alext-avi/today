@@ -3,7 +3,7 @@ import HealthKit
 import UserNotifications
 import WidgetKit
 
-private let active = HKQuantityType(.activeEnergyBurned)
+let active = HKQuantityType(.activeEnergyBurned)
 private let energy = HKQuantityType(.dietaryEnergyConsumed)
 private let dietary: [NutrientKey: HKQuantityType] = [
   .calories: energy, .protein: HKQuantityType(.dietaryProtein),
@@ -111,6 +111,13 @@ public final class TodayModule: Module {
 
     AsyncFunction("activity") { (zone: String) async throws -> [String: Double]? in
       try await readActivity(self.store, zone: zone)
+    }
+
+    // Starts, updates or, without a zone, stops the hourly updates.
+    Function("countHourly") {
+      (zone: String?, id: String, share: [String: Double], day: String?, sent: [String: Int]?)
+        -> String in
+      HourlyActivity.count(zone: zone, id: id, share: share, day: day, sent: sent)
     }
 
     AsyncFunction("exportMeal") {

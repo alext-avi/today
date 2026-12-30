@@ -60,3 +60,42 @@ func dayActivity(energy: [(span: DateInterval, kcal: Double)], workouts: [DayWor
   }
   return counted.isEmpty ? nil : sums
 }
+
+// What the phone needs to send totals while Today is closed, without the app's code.
+struct HourlyPlan: Codable {
+  // Which time counting was turned on. The server refuses totals for an earlier one.
+  let id: String
+  var zone: String
+  // What part of each total counts at the chosen level.
+  var share: [String: Double]
+  // The day of the last send, noted before it. The server may keep totals even if its
+  // answer gets lost, so `sent` and its time are only set once it answers.
+  var day: String?
+  var sent: [String: Int]?
+  var at: Date?
+  // Counts the sends, from the app too. Only the newest one's answer says what is there.
+  var turn = 0
+
+  func today(_ now: Date = Date()) -> String {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: zone) ?? .current
+    let d = calendar.dateComponents([.year, .month, .day], from: now)
+    return String(format: "%04d-%02d-%02d", d.year!, d.month!, d.day!)
+  }
+  // The totals to send, or .some(nil) to withdraw them because Health no longer shows any,
+  // for example after the only workout is deleted. .none stays quiet, because each send is
+  // a request, a database write and a widget refresh. Within ten minutes of the last one,
+  // the app waits for 100 kcal, and so does this.
+  func toSend(_ reading: [String: Double]?, on day: String, now: Date = Date())
+    -> [String: Int]??
+  {
+    guard let reading else { return self.day == day ? .some(nil) : .none }
+    let next = reading.mapValues { Int($0.rounded()) }
+    guard self.day == day, let sent else { return next }
+    let recent = at.map { now.timeIntervalSince($0) < 600 } ?? false
+    return abs(counted(next) - counted(sent)) >= (recent ? 100 : 30) ? next : .none
+  }
+  private func counted(_ totals: [String: Int]) -> Double {
+    totals.reduce(0) { $0 + Double($1.value) * (share[$1.key] ?? 0) }
+  }
+}

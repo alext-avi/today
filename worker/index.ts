@@ -382,7 +382,9 @@ const routes = {
           (who?.kind === "widget" && path === "/v1/widget") ||
           (who?.kind === "targets" &&
             request.method === "POST" &&
-            (path === "/v1/set_target" || path === "/v1/remove_target"));
+            (path === "/v1/set_target" ||
+              path === "/v1/remove_target" ||
+              path === "/v1/activity"));
         if (!who || !allowed)
           return json({ error: "Sign in again.", code: "signed_out" }, 401);
         const store = await enter(who);
@@ -431,9 +433,17 @@ const routes = {
           return json(nativeSummary(totals));
         }
         if (who.kind === "targets") {
+          const input = await readJson(request, 1024);
+          if (path === "/v1/activity") {
+            const saved = await store.saveActivity(input);
+            // Tells a closed app to stop its hourly updates.
+            if (saved.activity?.id !== (input as { id?: string }).id)
+              throw new Conflict("Activity isn't counted.");
+            return json(asShown(saved));
+          }
           const result = await store.apply(
             path === "/v1/set_target" ? "set_target" : "remove_target",
-            await readJson(request, 1024),
+            input,
           );
           if (!("day" in result)) throw new Error();
           return json(asShown(result));

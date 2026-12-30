@@ -11,6 +11,8 @@ async function phone(page: Page, reading: Reading | null | "locked") {
       reading: first,
       asked: 0,
       midnight: false,
+      hourly: null as object | null,
+      sentClosed: "",
       shift: 0,
       saved: "",
     });
@@ -18,6 +20,17 @@ async function phone(page: Page, reading: Reading | null | "locked") {
       outcomes: async () => [],
       voiceEstimates: () => false,
       slotAlertsEnabled: () => false,
+      countHourly: (
+        zone: string | null,
+        id: string,
+        share: Reading,
+        day: string | null,
+        sent: Reading | null,
+      ) => {
+        const now = { ...(state.hourly ?? {}), zone, id, share };
+        state.hourly = !zone ? null : day ? { ...now, day, sent } : now;
+        return state.sentClosed;
+      },
       snapshot: async (text: string) => void (state.saved = text),
       authorize: async (_: boolean, __: string[], workouts: boolean) =>
         void (state.asked += workouts ? 1 : 0),
@@ -454,4 +467,129 @@ test("a little activity is never called zero", async ({ page }) => {
   await phone(page, { moving: 0, other: 6 });
   await turnOn(page);
   await expect(parts(page, "1,800 base + less than 10 activity")).toBeVisible();
+});
+
+test("hourly updates run only while this phone counts activity", async ({
+  page,
+  request,
+}) => {
+  await phone(page, { moving: 600, other: 200 });
+  await page.goto("/");
+  await expect(page.getByText("/ 1800 kcal")).toBeVisible();
+  expect(await page.evaluate("hourly")).toBeNull();
+  await turnOn(page);
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
+  const { zone, day, activity } = await today(page);
+  await page.waitForFunction("hourly?.sent");
+  const plan = {
+    zone,
+    day,
+    id: activity.id,
+    sent: { moving: 600, other: 200 },
+  };
+  const standard = { moving: 0.9, other: 0.5 };
+  expect(await page.evaluate("hourly")).toEqual({ ...plan, share: standard });
+  // The next choice changes what is worth sending.
+  await page.getByRole("radio", { name: "Lower" }).click();
+  await page.waitForFunction("hourly.share.moving === 0.7");
+  const lower = { moving: 0.7, other: 0.4 };
+  expect(await page.evaluate("hourly")).toEqual({ ...plan, share: lower });
+  // Turned off by a chat app. The phone notices the next time it's opened.
+  await request.post("/v1/set_activity", { headers, data: { level: "off" } });
+  await readAgain(page, { moving: 600, other: 200 });
+  await page.waitForFunction("hourly === null");
+});
+
+test("a reply for a newer choice made elsewhere doesn't start hourly updates", async ({
+  page,
+}) => {
+  await phone(page, { moving: 600, other: 200 });
+  // Off and on again from chat just before the server answers.
+  let before: unknown;
+  await page.route("**/v1/activity", async (route) => {
+    before = await page.evaluate("hourly");
+    const reply = await route.fetch();
+    const body = await reply.json();
+    body.activity.id = crypto.randomUUID();
+    await route.fulfill({ response: reply, json: body });
+  });
+  await turnOn(page);
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
+  await page.waitForFunction("hourly === null");
+  // They had started, and already knew about a total whose answer could get lost.
+  expect(before).toMatchObject({ day: (await today(page)).day, sent: null });
+});
+
+test("an answer from after midnight isn't noted as the new day's total", async ({
+  page,
+}) => {
+  await phone(page, { moving: 600, other: 200 });
+  await page.route("**/v1/activity", async (route) => {
+    const reply = await route.fetch();
+    const body = await reply.json();
+    body.day = "2099-01-01";
+    await route.fulfill({ response: reply, json: body });
+  });
+  const { day } = await today(page);
+  await turnOn(page);
+  await page.waitForFunction("saved.includes('2099-01-01')");
+  expect(await page.evaluate("hourly")).toMatchObject({ day, sent: null });
+});
+
+test("signing out ends hourly updates", async ({ page }) => {
+  await phone(page, { moving: 600, other: 200 });
+  await turnOn(page);
+  await page.waitForFunction("hourly?.sent");
+  await button(page, "Close setup").click();
+  await page.getByLabel("Settings", { exact: true }).click();
+  await page.getByText("Account and connections").click();
+  await page.getByText("Sign out", { exact: true }).click();
+  await page.waitForFunction("hourly === null");
+});
+
+test("a total sent while Today was closed can still be withdrawn", async ({
+  page,
+  request,
+}) => {
+  await phone(page, { moving: 600, other: 200 });
+  await turnOn(page);
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
+  const { day, activity } = await today(page);
+  // As if this phone last sent yesterday from the app, and today by itself.
+  await page.evaluate(
+    (saved) => localStorage.setItem("counting", saved),
+    JSON.stringify({ id: activity.id, day: "2026-01-01" }),
+  );
+  await page.addInitScript((day) => {
+    Object.assign(globalThis, { reading: null, sentClosed: day });
+  }, day);
+  await page.reload();
+  await expect(
+    page.getByText("Activity isn’t included yet").first(),
+  ).toBeVisible();
+  expect((await today(page)).activity.calories).toBeNull();
+});
+
+test("starting in the background waits until Today is open", async ({
+  page,
+}) => {
+  const calls: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/v1/")) calls.push(r.url());
+  });
+  await phone(page, { moving: 600, other: 200 });
+  await page.addInitScript(() => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => ("opened" in globalThis ? "visible" : "hidden"),
+    });
+  });
+  await page.goto("/");
+  await page.waitForTimeout(1500);
+  expect(calls).toEqual([]);
+  await page.evaluate(() => {
+    Object.assign(globalThis, { opened: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(page.getByText("/ 1800 kcal")).toBeVisible();
 });

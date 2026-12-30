@@ -72,6 +72,39 @@ import Foundation
       dayActivity(energy: [], workouts: [workout(5, 6, nil)], day: day) == nil,
       "nothing readable is not zero")
     precondition(dayActivity(energy: [], workouts: [], day: day) == nil, "no data is not zero")
+
+    var plan = HourlyPlan(
+      id: "", zone: "America/New_York", share: ["moving": 0.9, "other": 0.5])
+    let read = ["moving": 600.4, "other": 200.0]
+    let both = ["moving": 600, "other": 200]
+    precondition(plan.today(midnight) == "2026-05-03", "the diary's day, not the phone's")
+    precondition(plan.toSend(read, on: "2026-05-04") == both, "nothing sent yet")
+    precondition(plan.toSend(nil, on: "2026-05-04") == .none, "nothing to withdraw")
+    (plan.day, plan.sent) = ("2026-05-04", ["moving": 600, "other": 150])
+    precondition(plan.toSend(read, on: "2026-05-04") == nil, "25 kcal that count stay quiet")
+    precondition(plan.toSend(nil, on: "2026-05-04") == .some(nil), "a deleted workout is withdrawn")
+    precondition(plan.toSend(nil, on: "2026-05-05") == .none, "yesterday's stays")
+    plan.sent = nil
+    precondition(
+      plan.toSend(nil, on: "2026-05-04") == .some(nil), "a send without an answer is withdrawn too")
+    precondition(plan.toSend(read, on: "2026-05-04") == both, "and sent again")
+    plan.sent = ["moving": 600, "other": 150]
+    plan.share = ["moving": 1, "other": 0.6]
+    precondition(plan.toSend(read, on: "2026-05-04") == both, "30 that count are sent")
+    (plan.share, plan.sent) = (["moving": 0.9, "other": 0.5], ["moving": 560, "other": 200])
+    precondition(plan.toSend(read, on: "2026-05-04") == both, "36 from a workout are sent")
+    plan.at = midnight
+    let soon = midnight + 9 * 60
+    precondition(
+      plan.toSend(read, on: "2026-05-04", now: soon) == nil, "36 wait ten minutes after a send")
+    precondition(
+      plan.toSend(["moving": 672, "other": 200], on: "2026-05-04", now: soon) != nil,
+      "100 don't wait")
+    precondition(
+      plan.toSend(read, on: "2026-05-04", now: midnight + 600) == both, "sent after ten minutes")
+    precondition(
+      plan.toSend(["moving": 0, "other": 10], on: "2026-05-05") == ["moving": 0, "other": 10],
+      "a new day starts over")
     print("Activity counting passed")
   }
 }

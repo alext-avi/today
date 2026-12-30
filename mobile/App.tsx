@@ -6,7 +6,7 @@ import {
   type Draft,
   type Amounts,
 } from "./ui/Targets";
-import { toSend, type Level, type Reading } from "./activity";
+import { share, toSend, type Level, type Reading } from "./activity";
 import { ActivityChoice } from "./ui/ActivityChoice";
 import { catalog, keys, type Direction, type Nutrient } from "./nutrients";
 import { MealSlots, SlotPicker, SlotReminders } from "./ui/MealSlots";
@@ -390,6 +390,18 @@ function Dashboard() {
         failure("widget", "snapshot");
         setNotice("Widget cache unavailable. Check App Groups signing.");
       });
+    const hourly = (day: string | null, sent: Reading | null) =>
+      native?.countHourly(
+        // Only for the choice made on this phone, even if a reply names a newer one.
+        counting.current && counting.current.id === d.activity?.id
+          ? d.zone
+          : null,
+        d.activity?.id ?? "",
+        share[d.activity?.level ?? "standard"],
+        day,
+        sent,
+      );
+    const closed = hourly(null, null);
     // Before reading Health and sending, which iOS may interrupt.
     await store();
     if (native && (read || (counting.current && d.activity))) {
@@ -410,7 +422,7 @@ function Dashboard() {
       const send =
         last && sameDay && reading !== undefined
           ? toSend(reading, d.activity, {
-              mine: last.day === d.day,
+              mine: last.day === d.day || closed === d.day,
               minutes: (Date.now() - last.at) / 60000,
             })
           : undefined;
@@ -418,17 +430,23 @@ function Dashboard() {
         try {
           // Noted first. The server may store it even if its answer gets lost.
           await count(last!.id, d.day, last!.at);
+          hourly(d.day, null);
+          const sent = { day: d.day, zone: d.zone };
           d = await api(k, "activity", {
             id: last!.id,
-            day: d.day,
-            zone: d.zone,
+            ...sent,
             reading: send,
           });
           setData(d);
           counting.current!.at = Date.now();
+          // An answer for another day or time zone doesn't confirm these totals.
+          const kept = d.day === sent.day && d.zone === sent.zone;
+          hourly(sent.day, kept ? send : null);
           await store();
         } catch (e) {
           if (e instanceof SignedOut) throw e;
+          // It may still arrive, after what the phone sends once Today is closed.
+          hourly(d.day, null);
           // The next refresh sends it.
           setUnsent(true);
         }
@@ -498,7 +516,17 @@ function Dashboard() {
       }
       await refresh(k, "today", undefined, r === "1", w === "1");
     }).finally(() => setReady(true));
-  useEffect(() => void start(), []);
+  // iOS also starts the app for a widget push or an hourly update, which need none
+  // of this and could be cut short halfway.
+  useEffect(() => {
+    if (AppState.currentState !== "background") return void start();
+    const sub = AppState.addEventListener("change", (v) => {
+      if (v !== "active") return;
+      sub.remove();
+      void start();
+    });
+    return () => sub.remove();
+  }, []);
   // iOS can start the app in the background while the phone is locked.
   useEffect(() => {
     if (!blocked) return;
