@@ -292,4 +292,13 @@ test("the workout part ends with its total, its day and the choice", async () =>
   await send(d, { day, reading: lift });
   const off = await d.apply("set_activity", { level: "off" });
   assert.ok(!("activity" in asShown(off)));
+  // It is erased, not only hidden.
+  const { results } = await db
+    .prepare("SELECT activity_training AS training FROM settings")
+    .bind()
+    .all();
+  assert.deepEqual(
+    results.map((row) => row.training),
+    [null],
+  );
 });
