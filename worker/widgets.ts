@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { diagnostics } from "./diagnostics.ts";
 import { Conflict, diary } from "./diary.ts";
+import { BadGoal } from "./nutrients.ts";
 import { configured, post, pushToken, type PushEnv } from "./push.ts";
 
 // Entries logged together, such as a lunch, arrive within seconds of each other.
@@ -130,7 +131,12 @@ export function watched(
         changed();
         return result;
       } catch (e) {
-        if (!(e instanceof Conflict || e instanceof z.ZodError)) changed();
+        if (!(
+          e instanceof Conflict ||
+          e instanceof BadGoal ||
+          e instanceof z.ZodError
+        ))
+          changed();
         throw e;
       }
     };

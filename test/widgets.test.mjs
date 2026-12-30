@@ -240,6 +240,11 @@ test("every write is noticed with all its arguments, reads and refusals aren't",
   await store.apply("get_today", {});
   await assert.rejects(store.apply("remove_meal", { id: "x", revision: 1 }));
   await assert.rejects(store.apply("log_meal", {}));
+  for (const goal of [
+    { key: "calories", amount: 1999.5, direction: "max" },
+    { key: "vitaminD", amount: 20, unit: "kcal", direction: "min" },
+  ])
+    await assert.rejects(store.apply("set_target", goal));
   assert.equal(count, 0);
   await store.welcomeGoals({ calories: 1900 });
   assert.equal(count, 1);
