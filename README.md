@@ -1,6 +1,6 @@
 # Today
 
-An iPhone calorie and nutrient diary for people who prefer logging in conversation. One screen shows today's meals, calories and optional nutrient goals. Apple Health active energy stays separate. Home Screen widgets show what's left.
+An iPhone calorie and nutrient diary for people who prefer logging in conversation. One screen shows today's meals, calories and optional nutrient goals. If you choose, activity from Apple Health adds to the day's calories. Home Screen widgets show what's left.
 
 The app and remote MCP server share one Cloudflare D1 database. One deployment serves many people, and each person sees only their own diary. Accounts are created on iPhone with Sign in with Apple and an invite code. A conversation can log food, correct a portion, save a favorite or check a hypothetical meal. Estimates are approximate. Choose your own targets. No target is inferred from your health data.
 
@@ -87,7 +87,7 @@ Older tool lists keep working. A meal they log without `slotId` stays unassigned
 
 For a client that can't use OAuth, open Settings → Account and connections on iPhone and create a secret key. It can be read-only and can expire. For Claude Code, use `claude mcp add --transport http today https://YOUR-HOST/mcp --header "Authorization: Bearer YOUR-KEY"`. Each key is shown once unless you save it in the iPhone's Keychain. Keep keys out of conversations. The same screen lists every signed-in phone, connected app and key. Revoking one takes effect on its next request.
 
-Try “I had two eggs and sourdough. Log it as an estimate.” Then “Actually it was three eggs.” Use “How would a burrito fit?” for planning. Use get_today, log_meal, log_items, update_meal, remove_meal and set_goals for the diary. HealthKit activity is unavailable to remote tools.
+Try “I had two eggs and sourdough. Log it as an estimate.” Then “Actually it was three eggs.” Use “How would a burrito fit?” for planning. Use get_today, log_meal, log_items, update_meal, remove_meal and set_goals for the diary. If you count activity, get_today shows the base goal, what activity added and the day's total. Ask for more or less with set_activity. Chat apps never see your workouts.
 
 ### Regular meals and pantry
 
@@ -148,9 +148,23 @@ For MCP, refresh the tool list after updating the server, as described under [Co
 
 ## Pace, Apple Watch and Siri
 
-Under Settings, set wake time and bedtime in 24-hour HH:MM format on the same calendar day, in the diary time zone. The default is 07:00 to 23:00. The white calorie marker moves linearly from wake time to bedtime. Each nutrient marker tracks the fraction of daily calories eaten, capped at its goal. For example, 1,000 of 2,000 kcal puts the marker at 75 g of a 150 g goal, independent of the clock. Activity never shifts the markers. These are visual reference points. The MCP get_today result includes pace and the grams behind protein pace. To change hours through set_goals send both wake and sleep with the goals. Omitting both preserves existing hours.
+Under Settings, set wake time and bedtime in 24-hour HH:MM format on the same calendar day, in the diary time zone. The default is 07:00 to 23:00. The white calorie marker moves linearly from wake time to bedtime. Each nutrient marker tracks the fraction of daily calories eaten, capped at its goal. For example, 1,000 of 2,000 kcal puts the marker at 75 g of a 150 g goal, independent of the clock. If you count activity, both follow the day's total, and nutrient goals keep their amounts. These are visual reference points. The MCP get_today result includes pace and the grams behind protein pace. To change hours through set_goals send both wake and sleep with the goals. Omitting both preserves existing hours.
 
 Open Today on iPhone to sync the read-only Watch app. Add Daily target and select a nutrient, or use the existing Calorie pace and Protein pace complications to rectangular watch-face slots. WatchConnectivity transfers the most recent summary, including the diary zone and waking hours. The Watch never receives the session or food entries. Refresh on the Watch asks the paired phone to fetch fresh totals using its limited widget credential. If the phone or server is unavailable, check the last sync time and open Today on the phone to reconnect. WidgetKit controls complication and widget refresh timing.
+
+### Count activity
+
+Off by default. In setup, or in Settings → Count activity, enter your calorie goal for a day you barely move and choose Count my activity. A maintenance number usually includes normal movement, which would count twice. If you turn it on from a chat app, the iPhone sends nothing until you open that setting and choose Read activity on this iPhone.
+
+| Choice | Runs, walks, rides and other workouts with distance | Everything else, strength included |
+| --- | --- | --- |
+| Lower, for losing weight | 70% of active calories | 40% |
+| Standard, for maintaining | 90% | 50% |
+| Higher, for full fuel or gaining | 100% | 60% |
+
+Only the 70% has research behind it: in [a study of 1,754 adults](https://pmc.ncbi.nlm.nih.gov/articles/PMC8551017/), about 72% of the extra calories from activity showed up as extra calories burned that day. The rest are judgment, and a Watch's calories are often far off. Your weight over a few weeks is the better check. The app rounds what activity adds to 10 kcal.
+
+The iPhone sends two totals for the day, one for workouts with distance and one for everything else, while Today is open, and only when what counts has changed by about 30 kcal, or 100 within ten minutes. Use one iPhone for this: with two, the last one to send wins. After a workout, open Today to update widgets, the Watch and chat apps. If Health shows Today nothing, the base goal applies and the app says so. iOS doesn't tell apps whether you refused access. To check, open the Health app, tap your picture, then Apps, then Today.
 
 ### Log with Siri on iPhone
 
@@ -175,19 +189,19 @@ On a Mac with a configured Xcode, CocoaPods and Node, run `cd mobile && npm ci`.
 
 Deploy the Worker before you install a newer app build. The app can depend on routes that an older Worker lacks. Run `npx expo prebuild --clean -p ios` from mobile. This regenerates the ignored ios directory. Keep custom native code in modules and targets. Open ios/Today.xcworkspace, select your signing team for Today, TodayWidget, TodayWatch and TodayComplications and run on your iPhone. Use a Release build for standalone use away from Metro. Expo Go lacks these native extensions.
 
-Enter an invite code, choose Continue with Apple and set goals. Signing in again later needs no code. New accounts open a five-step guide for goals, Claude or ChatGPT, Siri, Apple Watch and widgets, with optional Apple Health setup. The chat step shows the address to copy, the steps for each app and whether one is connected. Skip any step or close it and return through Settings → Review setup. Saving in the guide updates only the fields you changed in a single transaction. Clearing an existing protein amount removes that target. Apple shares your name only if you allow it, and you can change it under Settings → Account and connections. Enable Health access in Settings if desired. Add the Today widget from the iOS widget gallery. WidgetKit schedules refreshes. Open the app for the latest totals. Pull to refresh after remote edits. The app shows a cached diary offline and requires connectivity for writes.
+Enter an invite code, choose Continue with Apple and set goals. Signing in again later needs no code. New accounts open a six-step guide for goals, activity, Claude or ChatGPT, Siri, Apple Watch and widgets, with optional Apple Health export. The chat step shows the address to copy, the steps for each app and whether one is connected. Skip any step or close it and return through Settings → Review setup. Saving in the guide updates only the fields you changed in a single transaction. Clearing an existing protein amount removes that target. Apple shares your name only if you allow it, and you can change it under Settings → Account and connections. Enable Health access in Settings if desired. Add the Today widget from the iOS widget gallery. WidgetKit schedules refreshes. Open the app for the latest totals. Pull to refresh after remote edits. The app shows a cached diary offline and requires connectivity for writes.
 
-In-app chat is off. It uses a separate, billable OpenAI API key, and the operator pays for everyone's use. Configuring `OPENAI_API_KEY` does not turn it on. That also needs `CHAT_ENABLED` set to `"true"` in vars. CHAT_MODEL can select a compatible multimodal Chat Completions model. Only sending a message shares the current diary, regulars, pantry, recent chat and an optional photo with OpenAI. Use iOS keyboard dictation for voice. Review meal drafts before logging. Remote MCP logging works without this key.
+In-app chat is off. It uses a separate, billable OpenAI API key, and the operator pays for everyone's use. Configuring `OPENAI_API_KEY` does not turn it on. That also needs `CHAT_ENABLED` set to `"true"` in vars. CHAT_MODEL can select a compatible multimodal Chat Completions model. Only sending a message shares the current diary with any activity total, regulars, pantry, recent chat and an optional photo with OpenAI. Use iOS keyboard dictation for voice. Review meal drafts before logging. Remote MCP logging works without this key.
 
 ## Privacy and sync
 
 Siri uses separate iPhone credentials for targets, meal logging and favorite edits. Saving and logging together requires both permissions from the same phone session. Revoking that session also revokes its Siri and widget access.
 
-Food, times, goals, saved meals and revisions are private to each person's account. Whoever operates the deployment can read its database. It holds each person's Apple user id, time zone and, if shared, name, but never an email address. Sessions, widget and Siri credentials, secret keys and invite codes are stored only as keyed hashes, and Apple refresh tokens are encrypted. Removed meals are retained as tombstones for sync. Sign out revokes this phone's session and its widget and Siri credentials, and clears local data, including secret keys saved in its Keychain. Those keys keep working until you revoke them. Without a connection you can still clear the phone, then revoke its session from another one. Sign out before you give a phone away. Deleting the app alone leaves the session active until you revoke it. Your diary and Apple Health records stay. A phone or widget unused for 180 days must sign in again.
+Food, times, goals, saved meals and revisions are private to each person's account. So are today's two activity totals, if you count activity. Each day overwrites the last, and turning it off deletes them. Whoever operates the deployment can read its database. It holds each person's Apple user id, time zone and, if shared, name, but never an email address. Sessions, widget and Siri credentials, secret keys and invite codes are stored only as keyed hashes, and Apple refresh tokens are encrypted. Removed meals are retained as tombstones for sync. Sign out revokes this phone's session and its widget and Siri credentials, and clears local data, including secret keys saved in its Keychain. Those keys keep working until you revoke them. Without a connection you can still clear the phone, then revoke its session from another one. Sign out before you give a phone away. Deleting the app alone leaves the session active until you revoke it. Your diary and Apple Health records stay. A phone or widget unused for 180 days must sign in again.
 
 Delete account removes your diary, goals, keys, connections and diagnostics from the database and revokes the app's access at Apple. If Apple is unreachable, that step retries hourly for up to 30 days. Samples already in Apple Health stay there. Remove them in the Health app.
 
-Changing time zone under Account and connections moves the current day's meals to the day they fall on in the new zone. Days already finished in the old zone don't change, even if you switch back.
+Changing time zone under Account and connections moves the current day's meals to the day they fall on in the new zone. Days already finished in the old zone don't change, even if you switch back. If you count activity, today's total goes back to the base goal until the iPhone sends it again.
 
 Revoke a lost phone, app or key from another signed-in iPhone. Do not publish deployment config, credentials, health records or screenshots of personal data.
 

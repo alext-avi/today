@@ -837,6 +837,44 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     await attempt.text();
   }
   assert.equal((await read("/v1/today", { headers: bobAuth })).calories, 1);
+  {
+    // A chat can turn activity on. Only the app can say how much there was.
+    await read("/v1/set_goals", json({ calories: 1800 }, bobAuth));
+    const level = {
+      name: "set_activity",
+      arguments: { level: "standard", calories: 1800 },
+    };
+    await rpc("tools/call", level, writer.key);
+    const { tools } = await rpc("tools/list", {}, writer.key);
+    assert.ok(!tools.some((t) => t.name === "activity"));
+    const tool = tools.find((t) => t.name === "set_activity");
+    assert.equal(tool.annotations.destructiveHint, true);
+    const now = await read("/v1/today", { headers: bobAuth });
+    const { id } = now.activity;
+    const reading = { moving: 600, other: 200 };
+    const total = { id, day: now.day, zone: now.zone, reading };
+    for (const token of [bob.widget, bob.targets, bob.log, writer.key])
+      await request("/v1/activity", json(total, as(token)), 401);
+    const sent = await read("/v1/activity", json(total, bobAuth));
+    assert.deepEqual(sent.activity, {
+      id,
+      level: "standard",
+      calories: 640,
+      goal: 2440,
+    });
+    const chat = (await rpc("tools/call", today, writer.key)).structuredContent;
+    assert.deepEqual(
+      [chat.goals.calories, chat.activity.goal, chat.remaining.calories],
+      [1800, 2440, 2439],
+    );
+    const shown = await read("/v1/widget", { headers: as(bob.widget) });
+    assert.equal(shown.goals.calories, 2440);
+    assert.ok(!("activity" in shown));
+    // Siri changes the base, and hears the day's total.
+    const target = { key: "calories", amount: 1700, direction: "max" };
+    const siri = await read("/v1/set_target", json(target, as(bob.targets)));
+    assert.equal(siri.goals.calories, 2340);
+  }
   // Keys stay out of the private API, and app tokens stay out of MCP.
   for (const path of ["/v1/today", "/v1/account", "/v1/diagnostics"])
     await request(path, { headers: as(writer.key) }, 401);

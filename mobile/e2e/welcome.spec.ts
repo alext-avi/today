@@ -60,7 +60,7 @@ test("goals save the entered values and keep targets the screen hides", async ({
     await expect(calories).toHaveValue("2100");
     expect((await read()).goals.calories).toBe(2000);
     await button(page, "Save goals").click();
-    await expect(heading(page, "Connect Claude or ChatGPT")).toBeVisible();
+    await expect(heading(page, "Count your activity")).toBeVisible();
     const after = await read();
     expect(after.goals.calories).toBe(2100);
     expect(
@@ -93,6 +93,8 @@ test("every screen can be skipped and shows its connection status", async ({
   await expect(heading(page, "Welcome to Today")).toBeVisible();
   await shot("welcome-goals");
   await button(page, "Skip for now").click();
+  await expect(heading(page, "Count your activity")).toBeVisible();
+  await button(page, "No thanks").click();
   await expect(page.getByText("No chat app is connected yet")).toBeVisible();
   await expect(page.getByTestId("mcp-address")).toHaveText(
     "http://127.0.0.1:4187/mcp",
@@ -109,8 +111,6 @@ test("every screen can be skipped and shows its connection status", async ({
   await expect(
     page.getByText("✓ 2 Today widgets on this iPhone"),
   ).toBeVisible();
-  await page.getByLabel("Show active energy").click();
-  await expect(page.getByText("Active energy unavailable")).toBeVisible();
   await shot("welcome-widgets");
   await button(page, "Back").click();
   await expect(heading(page, "See today on your wrist")).toBeVisible();
@@ -125,6 +125,7 @@ test("a failed check or refused Health access is never shown as connected", asyn
 }) => {
   await page.goto("/#welcome?deny");
   await button(page, "Skip for now").click();
+  await button(page, "No thanks").click();
   await expect(page.getByText("Couldn’t check your chat apps")).toBeVisible();
   await button(page, "Next").click();
   await button(page, "Next").click();
@@ -144,15 +145,27 @@ test("goals can't be saved before the diary loads", async ({ page }) => {
   await expect(page.getByText(/diary hasn’t loaded/)).toBeVisible();
   await expect(button(page, "Save goals")).toBeDisabled();
   await button(page, "Skip for now").click();
+  await button(page, "Next").click();
   await expect(heading(page, "Connect Claude or ChatGPT")).toBeVisible();
 });
 
-test("every screen fits a narrow phone in dark mode", async ({ page }) => {
+test("every screen fits a narrow phone in dark mode", async ({
+  page,
+  request,
+}) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/#welcome");
   await expect(page.getByLabel("Calories · kcal")).toBeVisible();
-  for (const next of ["Skip for now", "Next", "Next", "Next", "Finish"]) {
+  for (const next of [
+    "Skip for now",
+    "Count my activity",
+    "Next",
+    "Next",
+    "Next",
+    "Next",
+    "Finish",
+  ]) {
     await expect(button(page, next)).toBeVisible();
     // The page scrolls inside a view, so measure elements, not the document.
     const outside = await page.evaluate(() =>
@@ -170,6 +183,10 @@ test("every screen fits a narrow phone in dark mode", async ({ page }) => {
     expect(Math.min(...color.slice(0, 3))).toBeGreaterThan(150);
     await button(page, next).click();
   }
+  await request.post("/v1/set_activity", {
+    headers: { authorization: "Bearer demo" },
+    data: { level: "off" },
+  });
 });
 
 test("Settings can reopen setup and close without changing goals", async ({
@@ -180,6 +197,7 @@ test("Settings can reopen setup and close without changing goals", async ({
   await button(page, "Review setup").click();
   await expect(heading(page, "Welcome, Demo")).toBeVisible();
   await button(page, "Skip for now").click();
+  await button(page, "Next").click();
   await expect(heading(page, "Connect Claude or ChatGPT")).toBeVisible();
   await expect(page.getByText(/Missing meal or nutrient tools/)).toBeVisible();
   const refreshed = page.waitForResponse(
@@ -204,6 +222,7 @@ test("the chat step copies the address and shows what is connected", async ({
   try {
     await page.goto("/#welcome");
     await button(page, "Skip for now").click();
+    await button(page, "No thanks").click();
     await expect(
       page.getByText(/Secret key “Test client” · Read only, .* · Added/),
     ).toBeVisible();
@@ -246,12 +265,13 @@ test("a saved Health choice isn't reported as failed when the diary can't refres
   await page.getByLabel("Settings", { exact: true }).click();
   await button(page, "Review setup").click();
   await button(page, "Skip for now").click();
+  await button(page, "No thanks").click();
   for (let i = 0; i < 3; i++) await button(page, "Next").click();
-  const energy = page.getByLabel("Show active energy");
-  await expect(energy).not.toBeChecked();
+  const diary = page.getByLabel("Export food diary");
+  await expect(diary).not.toBeChecked();
   await page.route("**/v1/today", (route) => route.abort());
-  await energy.click();
-  await expect(energy).toBeChecked();
+  await diary.click();
+  await expect(diary).toBeChecked();
   await expect(page.getByRole("alert")).toHaveText(/Your choice is saved/);
 });
 
@@ -267,6 +287,7 @@ test("a slow old account check can't undo a newer one", async ({ page }) => {
   });
   await page.goto("/#welcome");
   await button(page, "Skip for now").click();
+  await button(page, "No thanks").click();
   await expect(page.getByText("Checking…")).toBeVisible();
   await page.evaluate(() =>
     document.dispatchEvent(new Event("visibilitychange")),
@@ -290,6 +311,7 @@ test("a connection made on a computer shows up while the step is open", async ({
   );
   await page.goto("/#welcome");
   await button(page, "Skip for now").click();
+  await button(page, "No thanks").click();
   const none = page.getByText("No chat app is connected yet");
   await expect(none).toBeVisible();
   await expect(none).toHaveAttribute("aria-live", "polite");
@@ -318,6 +340,7 @@ test("copying says so when the browser has no clipboard", async ({ page }) => {
   );
   await page.goto("/#welcome");
   await button(page, "Skip for now").click();
+  await button(page, "No thanks").click();
   await button(page, "Copy address").click();
   await expect(page.getByRole("alert")).toHaveText(/Couldn’t copy/);
 });
