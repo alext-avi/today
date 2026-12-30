@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { database, person } from "./database.mjs";
 import {
   asShown,
@@ -8,6 +9,7 @@ import {
   toSend,
   workoutCredit,
 } from "../mobile/activity.ts";
+import { light, night } from "../mobile/ui/palettes.ts";
 import { schemas } from "../worker/diary.ts";
 
 const noon = new Date("2026-05-04T12:00:00Z");
@@ -301,4 +303,36 @@ test("the workout part ends with its total, its day and the choice", async () =>
     results.map((row) => row.training),
     [null],
   );
+});
+
+test("widgets and the Watch draw activity in the app's colors", () => {
+  const swift = readFileSync(
+    new URL("../mobile/targets/widget/_shared/Pace.swift", import.meta.url),
+    "utf8",
+  );
+  for (const part of ["movement", "workouts"]) {
+    const body = swift.split(`  var ${part}: Color {`)[1].split("\n  }")[0];
+    for (const name of ["Forest", "Coast", "Midnight"]) {
+      const line = body
+        .split(/(?=case |default)/)
+        .find((l) =>
+          l.startsWith(name === "Forest" ? "default" : `case "${name}"`),
+        );
+      const found = [
+        ...line.matchAll(/red: ([\d.]+), green: ([\d.]+), blue: ([\d.]+)/g),
+      ].map((m) => m.slice(1).map(Number));
+      // At night first, where Swift has two.
+      for (const [palettes, rgb] of [
+        [night, found[0]],
+        [light, found.at(-1)],
+      ])
+        rgb.forEach((v, i) => {
+          const hex = palettes[name][part].slice(1 + 2 * i, 3 + 2 * i);
+          assert.ok(
+            Math.abs(v * 255 - parseInt(hex, 16)) < 1.5,
+            `${name} ${part}`,
+          );
+        });
+    }
+  }
 });

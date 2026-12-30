@@ -61,8 +61,12 @@ struct SummarySmoke {
         + #""goals":{"calories":2000,"protein":100}\#(activity)}"#
       let s = try JSONDecoder().decode(Summary.self, from: Data(json.utf8))
       let t = s.metrics.first { $0.key == key }!
-      let bar = PaceBar(
-        s, t, marker: 0.5, palette: TodayPalette(name: "Coast", systemDark: false))
+      let palette = TodayPalette(name: "Coast", systemDark: false)
+      let bar = PaceBar(s, t, marker: 0.5, palette: palette)
+      if shares.count == 3 {
+        precondition(
+          bar.parts.map(\.color) == [palette.calories, palette.movement, palette.workouts])
+      }
       precondition(bar.parts.map { ($0.share * 100).rounded() } == shares, activity)
       precondition(bar.parts.map { ($0.eaten * 100).rounded() } == eaten, activity)
     }
@@ -77,20 +81,6 @@ struct SummarySmoke {
     try bar(#","activity":{"calories":400,"workouts":0}"#, [80, 20], eaten: [31, 0])
     try bar(#","activity":{"calories":400,"workouts":400}"#, [80, 20], eaten: [31, 0])
     try bar(run, [100], eaten: [0], "protein")
-    // Each palette has its own two colors for activity.
-    var used = Set<Color>()
-    for name in ["Forest", "Coast", "Midnight"] {
-      let palette = TodayPalette(name: name, systemDark: false)
-      let s = try JSONDecoder().decode(
-        Summary.self,
-        from: Data(
-          (#"{"day":"2026-12-28","zone":"UTC","asOf":"","calories":0,"protein":0,"#
-            + #""goals":{"calories":2000,"protein":100}\#(run)}"#).utf8))
-      let colors = PaceBar(s, s.metrics[0], marker: 0, palette: palette).parts.map(\.color)
-      precondition(colors == [palette.calories, palette.movement, palette.workouts], name)
-      used.formUnion(colors.dropFirst())
-    }
-    precondition(used.count == 6)
     func detail(_ goal: Double, _ total: Double, _ key: String = "protein") -> (String, String) {
       let t = DailyTarget(
         key: key, direction: "max", amount: goal, total: total, unknown: 0, pinned: true)

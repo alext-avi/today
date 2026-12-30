@@ -90,17 +90,20 @@ function DayBar({ base, added }: { base: number; added: Added | null }) {
         )}
       </View>
       <View style={s.row}>
-        {parts.map(({ text, color }) =>
+        {parts.map(({ text, color }, i) =>
           color ? (
             <View
               key={text}
               style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
             >
               <View
+                testID={i ? "dot-activity" : undefined}
                 style={{
                   width: 12,
                   height: 12,
                   borderRadius: 6,
+                  borderColor: dim,
+                  borderWidth: i ? 1 : 0,
                   backgroundColor: color,
                 }}
               />

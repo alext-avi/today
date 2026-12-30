@@ -545,7 +545,8 @@ struct TodayPalette {
   // What activity adds, as in mobile/ui/palettes.ts.
   var movement: Color {
     switch name {
-    case "Coast": return Color(red: 0.22, green: 0.77, blue: 1)
+    case "Coast":
+      return night ? Color(red: 0.18, green: 0.545, blue: 1) : Color(red: 0.22, green: 0.77, blue: 1)
     case "Midnight": return Color(red: 0.69, green: 0.49, blue: 1)
     default: return Color(red: 0.22, green: 1, blue: 0.53)
     }

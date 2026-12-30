@@ -151,6 +151,10 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   await shot("activity-setup-on");
   // 2%, and its outline.
   expect(await shares(page, "bar-activity")).toEqual([3, 25]);
+  // Bright colors need an outline on a light page.
+  await expect(page.getByTestId("dot-activity")).toHaveCount(2);
+  for (const dot of await page.getByTestId("dot-activity").all())
+    await expect(dot).toHaveCSS("border-top-width", "1px");
   await page.getByRole("radio", { name: "Lower" }).click();
   await expect(
     parts(page, "1,700 base + 40 movement + 460 workouts"),

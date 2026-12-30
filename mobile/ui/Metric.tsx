@@ -88,7 +88,7 @@ export function Metric({
             <Text key={p.color}>
               {" + "}
               <Text style={{ color: p.color }}>●</Text>
-              {"\u00a0" + p.text.replace(/ /g, "\u00a0")}
+              {"\u00a0" + p.text}
             </Text>
           ))}
         </Text>

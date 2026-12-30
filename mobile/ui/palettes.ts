@@ -71,6 +71,7 @@ export const night = {
     ink: "#eaf5ff",
     dim: "#abc2d8",
     mint: "#59bdff",
+    movement: "#2e8bff",
     surface: "#0c141e",
     soft: "#142a40",
     border: "#354e66",
