@@ -246,6 +246,13 @@ test("every write is noticed with all its arguments, reads and refusals aren't",
   ])
     await assert.rejects(store.apply("set_target", goal));
   assert.equal(count, 0);
+  await store.apply("set_target", {
+    key: "calories",
+    amount: 1900,
+    direction: "max",
+  });
+  assert.equal(count, 1);
+  count = 0;
   await store.welcomeGoals({ calories: 1900 });
   assert.equal(count, 1);
   const { day, zone } = await diary().today();
