@@ -21,7 +21,7 @@ Work only on pull requests that this GitHub account opened from this repository.
 
 ## Codex
 
-`node scripts/codex-review.mjs <number>` has Codex read the latest commit. Run it in the background, once everything else is fixed, because new code needs a new run. AGENTS.md says which commits don't, and `pr-ready.mjs` checks it. Read the report. If it holds anything private, don't post it, and tell the owner. Otherwise save it to a file, post it unchanged with `gh pr comment <number> --body-file <file>` and work its findings like any others. When it prints NOT RUN, say so on the board, with the reason. The pull request isn't ready until Codex has read its code, because a merge deploys and Codex is the one who checks the cost.
+`node scripts/codex-review.mjs <number>` has Codex read the latest commit. Its usage is limited, so run it once, in the background, when Claude's reviews are finished and everything else is fixed. AGENTS.md says when it reads again: then add the full commit it read last, so that it covers only the changes. `pr-ready.mjs` checks the cost part, not whether a finding was serious. Read the report. If it holds anything private, don't post it, and tell the owner. Otherwise save it to a file, post it unchanged with `gh pr comment <number> --body-file <file>` and work its findings like any others. When it prints NOT RUN, say so on the board, with the reason. The pull request isn't ready without its one review, because a merge deploys and Codex is the one who checks the cost.
 
 ## Antigravity
 

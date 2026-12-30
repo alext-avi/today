@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { problems, report, sameCode } from "../scripts/pr-ready.mjs";
+import { problems, report, sameServer } from "../scripts/pr-ready.mjs";
 
 const head = "c903f352f600378d599326404f168b7b00e67bf5";
 const check = (name, conclusion = "SUCCESS") => ({
@@ -44,7 +44,7 @@ const pr = (changes = {}) => ({
   viewerDidAuthor: true,
   isCrossRepository: false,
   baseRefName: "main",
-  files: list([{ path: "README.md" }]),
+  files: list([{ path: "test/pace.test.mjs" }]),
   body: `## Test plan\nUnit\n## Review\nReviewed commit: ${head.slice(0, 9)}\n- review-behavior: nothing\n- review-slop: nothing\n## Not tested\nNothing`,
   checks: list([
     check("build-date"),
@@ -278,9 +278,9 @@ test("only our own thumbs up or marked reply settles a comment or review", () =>
   assert.deepEqual(problems(pr({ comments: list(settled) })), []);
 });
 
-test("Codex's posted review must cover the latest commit and its cost", () => {
+test("a pull request with code needs a Codex review that says the cost fits", () => {
   const refused = (review) =>
-    only({ reviews: list(review ? [review] : []) }, /no Codex review of c903f/);
+    only({ reviews: list(review ? [review] : []) }, /no Codex review/);
   const text = (from, to) => ({
     ...codex(),
     body: codex().body.replace(from, to),
@@ -305,7 +305,7 @@ test("Codex's posted review must cover the latest commit and its cost", () => {
   // The newest report on a commit counts, wherever it was posted.
   const later = codex(head, "Cost: too much", "2026-01-02");
   only({ comments: list([later]) }, /no Codex review/);
-  // An earlier commit counts only if the code is the same.
+  // An earlier commit counts only if the server is the same.
   const old = "0b41a6e4a231".padEnd(40, "0");
   const earlier = pr({ reviews: list([codex(old)]) });
   assert.deepEqual(
@@ -315,11 +315,21 @@ test("Codex's posted review must cover the latest commit and its cost", () => {
   assert.equal(problems(earlier, () => false).length, 1);
   const costly = pr({ reviews: list([codex(old, "Cost: too much")]) });
   assert.equal(problems(costly, () => true).length, 1);
+  const without = (...paths) =>
+    problems(
+      pr({ reviews: list([]), files: list(paths.map((path) => ({ path }))) }),
+    ).filter((problem) => problem.includes("Codex"));
+  assert.deepEqual(
+    without("AGENTS.md", ".claude/settings.json", ".agents/agents/post.md"),
+    [],
+  );
+  for (const path of ["scripts/pr-ready.mjs", "worker/index.ts"])
+    assert.equal(without("README.md", path).length, 1, path);
   const asComment = { reviews: list([]), comments: list([codex()]) };
   assert.deepEqual(problems(pr(asComment)), []);
 });
 
-test("only main and tests can follow a Codex review", () => {
+test("server code can't change after the Codex review", () => {
   const cwd = mkdtempSync(join(tmpdir(), "ready-"));
   const git = (...args) =>
     execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
@@ -331,52 +341,44 @@ test("only main and tests can follow a Codex review", () => {
     git("commit", "-qm", "x");
     return git("rev-parse", "HEAD");
   };
-  const merge = (from, files) => {
+  const merge = (files) => {
     try {
-      git("merge", "-q", "--no-commit", "--no-ff", from);
+      git("merge", "-q", "--no-commit", "--no-ff", "main");
     } catch {}
     return commit(files);
   };
-  const same = (read) => sameCode(read, git("rev-parse", "HEAD"), "main", cwd);
+  const same = (read) =>
+    sameServer(read, git("rev-parse", "HEAD"), "main", cwd);
   try {
     git("init", "-qb", "main");
     git("config", "user.name", "Test");
     git("config", "user.email", "test@example.com");
-    mkdirSync(join(cwd, "test"));
-    commit({ "app.js": "safe\n", "other.js": "1\n", "test/a.js": "1\n" });
-    commit({ "app.js": "broken\n" });
+    mkdirSync(join(cwd, "worker"));
+    commit({ "app.js": "1\n", "worker/a.js": "1\n", "worker/b.js": "1\n" });
     git("switch", "-qc", "feature");
-    const read = commit({ "new.js": "1\n", "other.js": "2\n" });
-    commit({ "test/a.js": "2\n" });
-    assert.ok(same(read), "tests");
+    const read = commit({ "app.js": "2\n", "worker/a.js": "2\n" });
+    commit({ "app.js": "3\n" });
+    assert.ok(same(read), "app code");
     git("switch", "-q", "main");
-    commit({ "app.js": "safe\n", "test/a.js": "3\n" });
+    commit({ "app.js": "4\n", "worker/b.js": "2\n" });
     git("switch", "-q", "feature");
-    merge("main", { "test/a.js": "4\n" });
-    assert.ok(same(read), "main, with a conflict in a test");
+    merge({ "app.js": "5\n" });
+    assert.ok(same(read), "main, with a conflict in the app");
     git("tag", "merged");
-    for (const files of [{ "new.js": "2\n" }, { "app.js": "broken\n" }]) {
+    for (const files of [
+      { "worker/a.js": "3\n" },
+      { "worker/b.js": "1\n" },
+      { "wrangler.jsonc": "{}\n" },
+    ]) {
       commit(files);
-      assert.ok(!same(read), "new code, or main's change undone");
+      assert.ok(!same(read), "server code, or main's change undone");
       git("reset", "-q", "--hard", "merged");
     }
-    // Git leaves no marks in a file that one side deleted.
     git("switch", "-q", "main");
-    git("rm", "-q", "other.js");
-    git("commit", "-qm", "delete");
+    commit({ "worker/a.js": "main\n" });
     git("switch", "-q", "feature");
-    merge("main", { "other.js": "2\n" });
-    assert.ok(!same(read), "a file kept that main deleted");
-    git("reset", "-q", "--hard", "merged");
-    git("switch", "-q", "main");
-    git("reset", "-q", "--hard", "HEAD~1");
-    commit({ "new.js": "main\n" });
-    git("switch", "-q", "feature");
-    for (const text of ["1\n", "main\n", "both\n"]) {
-      merge("main", { "new.js": text });
-      assert.ok(!same(read), "a conflict resolved by hand");
-      git("reset", "-q", "--hard", "merged");
-    }
+    merge({ "worker/a.js": "2\n" });
+    assert.ok(!same(read), "a conflict in the server resolved by hand");
     assert.ok(!same("0".repeat(40)), "an unknown commit");
   } finally {
     rmSync(cwd, { recursive: true, force: true });

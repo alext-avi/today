@@ -1,5 +1,5 @@
 // Has Codex review a pull request's latest commit, and prints its report.
-//   node scripts/codex-review.mjs <number>
+//   node scripts/codex-review.mjs <number> [commit it already read]
 // It takes a few minutes, so run it in the background. Without a review it prints
 // "NOT RUN" and exits with 2, which is never a pass.
 import { execFileSync, spawn } from "node:child_process";
@@ -29,11 +29,11 @@ export const options = (folder, report) => [
 
 // The request and the test plan, without what earlier reviewers concluded.
 const intro = (body) => body.split(/^## /m)[0].trim();
-export function brief(pr, issues, base) {
+export function brief(pr, issues, base, read) {
   const plan = pr.body.split(/^## /m).find((t) => t.startsWith("Test plan"));
   return `You are reviewing a change to this repository before it merges. Find what is wrong with it.
 
-Read AGENTS.md first: its invariants outrank passing tests. Read the change with \`git diff ${base}...HEAD\`, then the code around it. Look for behavior that breaks, data that is lost or misreported, access or privacy holes, missing parts of the request, and tests that would pass without the change.
+Read AGENTS.md first: its invariants outrank passing tests. Read the change with \`git diff ${base}...HEAD\`, then the code around it.${read ? ` You already reviewed ${read}: report only on what changed since, with \`git diff ${read} HEAD\`, and skip what came from main.` : ""} Look for behavior that breaks, data that is lost or misreported, access or privacy holes, missing parts of the request, and tests that would pass without the change.
 
 Then review the cost, which only you check. Today must never cost money for five people on Cloudflare's free plans. Each day those allow 100,000 requests at 10 ms of CPU each, 5 million D1 rows read, 100,000 D1 rows written and 1,000 each of KV writes, deletes and lists. Estimate what the change adds for five busy people, and the total with what the app already uses, from the calls and queries you counted. Check rows scanned as history grows, polling, retries and loops, and any service that charges per use. The verdict is about this change. Report a cost problem that was there before in its own paragraph, and count it only if the change makes it worse.
 
@@ -100,7 +100,7 @@ async function review(number, temp, stop) {
   const child = start("codex", options(folder, report), { stdio }, stop);
   // Codex can stop before it reads this. Its exit status tells.
   child.stdin.on("error", () => {});
-  child.stdin.end(brief(pr, issues, base));
+  child.stdin.end(brief(pr, issues, base, process.argv[3]));
   const status = await new Promise((done, fail) =>
     child.on("error", fail).on("exit", done),
   );
@@ -133,4 +133,4 @@ export async function main(name, usage, review) {
 }
 
 if (import.meta.main ?? process.argv[1] === import.meta.filename)
-  await main("Codex", "codex-review.mjs <number>", review);
+  await main("Codex", "codex-review.mjs <number> [commit]", review);

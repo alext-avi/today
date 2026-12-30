@@ -56,7 +56,7 @@ const ours = (item) =>
 const isBot = (item) => item.author?.__typename === "Bot";
 const name = (item) => item.author?.login ?? "a deleted account";
 
-export function problems(pr, sameCode = () => false) {
+export function problems(pr, sameServer = () => false) {
   if (pr.state !== "OPEN") return [`It is already ${pr.state.toLowerCase()}.`];
   const found = [];
   if (pr.isCrossRepository || !pr.viewerDidAuthor)
@@ -113,9 +113,13 @@ export function problems(pr, sameCode = () => false) {
       `The "Review" section has no "- <reviewer>: <n> found, <n> fixed, <n> declined" or "- <reviewer>: nothing" line from ${silent.join(", ")}.`,
     );
 
-  if (!codexRead(pr, sameCode))
+  const docs = /\.md$|^\.(claude|codex|agents)\//;
+  if (
+    pr.files.nodes.some((file) => !docs.test(file.path)) &&
+    !codexRead(pr, sameServer)
+  )
     found.push(
-      `This repository's own rule, not GitHub's: there is no Codex review of ${short(pr.headRefOid)}, or of the same code before it took in main or changed tests, that says the cost fits.`,
+      "This repository's own rule, not GitHub's: there is no Codex review that says the cost fits, or server code changed after it.",
     );
 
   if (
@@ -170,7 +174,7 @@ export function problems(pr, sameCode = () => false) {
 }
 
 // The newest report of codex-review.mjs counts. Its last line is the verdict.
-function codexRead(pr, sameCode) {
+function codexRead(pr, sameServer) {
   const reads = /^Codex reviewed ([0-9a-f]{40}) with /;
   const body = [...pr.comments.nodes, ...pr.reviews.nodes]
     .filter(
@@ -183,11 +187,11 @@ function codexRead(pr, sameCode) {
     .at(-1)?.body;
   if (!/\nCost: fits\.?\s*<!-- codex -->\s*$/.test(body)) return false;
   const [, commit] = reads.exec(body);
-  return commit === pr.headRefOid || sameCode(commit);
+  return commit === pr.headRefOid || sameServer(commit);
 }
-// Whether a pull request only took in main or changed tests since `read`: the rest is
-// what Git makes of `read` and main by itself. Any conflict in it counts as a change.
-export function sameCode(read, head, main = "origin/main", cwd = ".") {
+// Whether a pull request's server code is still what it was at `read`, apart from what
+// main brought in. A conflict in it counts as a change.
+export function sameServer(read, head, main = "origin/main", cwd = ".") {
   const git = (...args) => spawnSync("git", args, { cwd, encoding: "utf8" });
   const base = git("merge-base", main, head).stdout.trim();
   const [merged, ...conflicts] = git(
@@ -197,11 +201,11 @@ export function sameCode(read, head, main = "origin/main", cwd = ".") {
     .stdout.trim()
     .split("\n");
   return (
-    conflicts.every((path) => /^(test|mobile\/e2e)\//.test(path)) &&
+    !conflicts.some((path) => /^(worker\/|wrangler\.jsonc$)/.test(path)) &&
     git(
       ...["diff", "--quiet", "--no-relative", "--no-textconv"],
       ...["--ignore-submodules=none", merged, head, "--"],
-      ...[":(top,exclude)test/", ":(top,exclude)mobile/e2e/"],
+      ...[":(top)worker/", ":(top)wrangler.jsonc"],
     ).status === 0
   );
 }
@@ -253,7 +257,7 @@ if (import.meta.main ?? process.argv[1] === import.meta.filename) {
     nodes: [],
   };
   execFileSync("git", ["fetch", "-q", "origin", "main", `pull/${number}/head`]);
-  const found = problems(pr, (read) => sameCode(read, pr.headRefOid));
+  const found = problems(pr, (read) => sameServer(read, pr.headRefOid));
   console.log(report(number, pr, found).join("\n"));
   process.exit(found.length ? 1 : 0);
 }
