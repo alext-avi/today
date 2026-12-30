@@ -414,11 +414,11 @@ test("changing time zone keeps the current day's meals in view", async () => {
     { zone: "America/New_York" },
     landed,
   );
-  const { training } = await env.DB.prepare(
+  const training = await env.DB.prepare(
     "SELECT activity_training AS training FROM settings WHERE user_id=?",
   )
     .bind(ann.who.userId)
-    .first();
+    .first("training");
   assert.equal(training, null);
   // Neither the current day nor the next one may show the old zone's total.
   for (const time of ["2026-12-28T01:00:00Z", "2026-12-28T17:00:00Z"]) {
