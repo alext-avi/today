@@ -40,9 +40,9 @@ struct Face: View {
       if let s = item.summary, s.day.isEmpty || s.valid(item.date), s.goals != nil {
         if let t = s.metrics.first(where: { $0.key == key.rawValue }) {
           let pace = s.marker(t, item.date)
-          Text(t.label + " · " + t.state(pace)).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+          t.title.font(.headline).lineLimit(1).minimumScaleFactor(0.7)
           PaceBar(s, t, marker: pace, palette: palette)
-          Text(t.intake + t.missing).font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
+          Text(t.amounts).font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
         } else {
           Text("Pick a target in Today")
         }

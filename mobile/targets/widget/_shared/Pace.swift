@@ -131,6 +131,15 @@ struct DailyTarget: Codable {
   var intake: String {
     quantityTotal(total, unit, unknown: unknown) + " / " + quantity(amount, unit) + " " + unit
   }
+  // Beside the name "Calories", the number needs no unit.
+  var amounts: String { key == "calories" ? intake.replacingOccurrences(of: " kcal", with: "") : intake }
+  // The name, with a check once a minimum is met and an exclamation mark over a maximum.
+  var title: Text {
+    let least = direction == "min"
+    guard least ? total >= amount : total > amount else { return Text(label) }
+    let symbol = Image(systemName: least ? "checkmark" : "exclamationmark")
+    return Text(label) + Text(" ") + Text(symbol).accessibilityLabel(least ? "met" : "over")
+  }
   var missing: String { unknown > 0 ? " · " + String(unknown) + " unknown" : "" }
   // Distance from the pace marker, without the noise of decimal arithmetic.
   func gap(_ fraction: Double) -> Double {
@@ -448,6 +457,8 @@ struct PaceBar: View {
   @Environment(\.redactionReasons) private var redacted
   let fraction, marker, added: Double
   let tint, activity: Color
+  // What the bar shows, in words for VoiceOver.
+  let detail: String
   init(_ s: Summary, _ t: DailyTarget, marker: Double, palette: TodayPalette) {
     let calories = t.key == "calories"
     fraction = t.total / t.amount
@@ -455,10 +466,11 @@ struct PaceBar: View {
     self.marker = marker
     tint = calories ? palette.calories : palette.protein
     activity = palette.protein
+    detail = t.direction + ", " + t.detail(marker).replacingOccurrences(of: "✓ ", with: "").replacingOccurrences(of: " · ", with: ", ")
   }
   var spoken: String {
     let share = Int((added * 100).rounded())
-    return "Progress \(Int(fraction*100)) percent, pace \(Int(marker*100)) percent"
+    return detail + ". Progress \(Int(fraction*100)) percent, pace \(Int(marker*100)) percent"
       + (added > 0
         ? ", \(share > 0 ? "\(share)" : "less than 1") percent of the goal from activity" : "")
   }
@@ -477,7 +489,7 @@ struct PaceBar: View {
               x: max(0, geo.size.width - 2) * marker)
         }.opacity(hidden ? 0 : 1)
       }.frame(height: geo.size.height)
-    }.frame(height: 6).accessibilityLabel(hidden ? "Progress hidden" : spoken)
+    }.frame(height: 8).accessibilityLabel(hidden ? "Progress hidden" : spoken)
   }
 }
 

@@ -53,15 +53,19 @@ export function Metric({
     unit = nutrient ? catalog[nutrient][1] : "kcal",
     pace = nutrient ? round(goal * marker) : Math.round(goal * marker),
     state = status(direction, value, goal, pace, unknown);
+  // Beside the name "Calories", a number needs no unit.
+  const suffix = nutrient ? " " + unit : "";
   const [base, added] = activity ? activityText(activity).split(" + ") : [];
   return (
     <View style={{ gap: 9 }}>
       <View style={s.group}>
         <Text style={[s.bold, { color: "white" }]}>
-          {nutrient ? catalog[nutrient][0] : "Calories"} · {direction}
+          {nutrient ? catalog[nutrient][0] : "Calories"}
+          {state === "met" && <Text style={{ color }}> ✓</Text>}
         </Text>
         <Text style={[s.small, { color: "#ffffffde" }]}>
-          {shownTotal(value, unit, unknown)} / {shown(goal, unit)} {unit}
+          {shownTotal(value, unit, unknown)} / {shown(goal, unit)}
+          {suffix}
         </Text>
       </View>
       {activity && (
@@ -70,7 +74,12 @@ export function Metric({
           {!!added && <Text style={{ color: mint }}> + {added}</Text>}
         </Text>
       )}
-      <View style={s.track}>
+      <View
+        style={s.track}
+        accessible
+        role="img"
+        aria-label={`${direction}, ${nutrient ? "at this intake" : "by now"} ${shown(nutrient ? goal * marker : pace, unit)} ${unit}, ${state}${unknown ? `, ${unknown} ${unknown === 1 ? "meal" : "meals"} unknown` : ""}`}
+      >
         {!!activity?.calories && (
           <View
             testID="day-activity"
@@ -106,15 +115,6 @@ export function Metric({
           }}
         />
       </View>
-      <Text style={[s.small, { color: "#ffffffde" }]}>
-        {nutrient ? "At this intake" : "By now"} ·{" "}
-        {shown(nutrient ? goal * marker : pace, unit)} {unit} ·{" "}
-        {state === "met" ? "✓ Met" : state}
-        {!!unknown &&
-          " · " +
-            unknown +
-            (unknown === 1 ? " meal unknown" : " meals unknown")}
-      </Text>
       <View
         style={{
           flexDirection: "row",
@@ -131,7 +131,7 @@ export function Metric({
             : shownGap(goal, value, unit)}
         </Text>
         <Text style={[s.bold, { color }]}>
-          {unit}{" "}
+          {nutrient && unit + " "}
           {unknown
             ? "known"
             : state === "met"
