@@ -114,6 +114,8 @@ export function server(diary, write, requestId = "") {
       async (args) => {
         try {
           const result = await diary.apply(action, args);
+          // Chat apps get what activity added, never how much was exercise.
+          if (result.activity) delete result.activity.workouts;
           return {
             content: [{ type: "text", text: JSON.stringify(result) }],
             structuredContent: result,

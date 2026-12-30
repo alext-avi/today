@@ -52,6 +52,10 @@ export async function chat(
             JSON.stringify({
               ...summary,
               slots: undefined,
+              activity: summary.activity && {
+                ...summary.activity,
+                workouts: undefined,
+              },
               entries: summary.entries.map(({ slotId, ...meal }) => meal),
             }),
         },

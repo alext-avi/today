@@ -446,6 +446,11 @@ export function cachedToday(raw: string | null): Today | null {
             !(
               Number.isFinite(d.activity.calories) && d.activity.calories >= 0
             )) ||
+          (d.activity.workouts != null &&
+            !(
+              d.activity.workouts >= 0 &&
+              d.activity.workouts <= (d.activity.calories ?? 0)
+            )) ||
           d.activity.goal !== d.goals.calories + (d.activity.calories ?? 0)))
     )
       return null;

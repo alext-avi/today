@@ -1,7 +1,7 @@
 import React from "react";
 import { View, Text } from "react-native";
 import type { Activity } from "../activity";
-import { activityText } from "./ActivityChoice";
+import { activityParts, activityText } from "./ActivityChoice";
 import { useTheme } from "./Theme";
 import {
   catalog,
@@ -53,7 +53,17 @@ export function Metric({
     unit = nutrient ? catalog[nutrient][1] : "kcal",
     pace = nutrient ? round(goal * marker) : Math.round(goal * marker),
     state = status(direction, value, goal, pace, unknown);
-  const [base, added] = activity ? activityText(activity).split(" + ") : [];
+  const added = activity?.calories ? activityParts(activity) : [];
+  // Each part of the goal fills as the day's food reaches it, so its color stays visible.
+  let start = 0;
+  const parts = [
+    { kcal: goal - (activity?.calories ?? 0), color, id: undefined },
+    ...added.map((p) => ({ ...p, id: "day-activity" })),
+  ].map((p) => {
+    const eaten = Math.min(1, Math.max(0, (value - start) / p.kcal));
+    start += p.kcal;
+    return { ...p, eaten };
+  });
   return (
     <View style={{ gap: 9 }}>
       <View style={s.group}>
@@ -66,33 +76,38 @@ export function Metric({
       </View>
       {activity && (
         <Text style={[s.small, { color: "#ffffffde" }]}>
-          {base}
-          {!!added && <Text style={{ color: mint }}> + {added}</Text>}
+          {activityText(activity).split(" + ")[0]}
+          {added.map((p) => (
+            <Text key={p.color} style={{ color: p.color }}>
+              {" + " + p.text}
+            </Text>
+          ))}
         </Text>
       )}
       <View style={s.track}>
-        {!!activity?.calories && (
-          <View
-            testID="day-activity"
-            style={{
-              position: "absolute",
-              right: 0,
-              height: 9,
-              borderRadius: 6,
-              backgroundColor: mint,
-              opacity: 0.55,
-              width: ((activity.calories / goal) * 100 + "%") as `${number}%`,
-            }}
-          />
-        )}
-        <View
-          style={{
-            backgroundColor: color,
-            height: 9,
-            borderRadius: 6,
-            width: (Math.min(100, (value / goal) * 100) + "%") as `${number}%`,
-          }}
-        />
+        <View style={{ flexDirection: "row", gap: 2 }}>
+          {parts.map((p) => (
+            <View
+              key={p.color}
+              testID={p.id}
+              style={{
+                flex: p.kcal,
+                height: 9,
+                borderRadius: 6,
+                backgroundColor: p.id ? p.color + "66" : "#ffffff25",
+              }}
+            >
+              <View
+                style={{
+                  backgroundColor: p.color,
+                  height: 9,
+                  borderRadius: 6,
+                  width: (p.eaten * 100 + "%") as `${number}%`,
+                }}
+              />
+            </View>
+          ))}
+        </View>
         <View
           style={{
             position: "absolute",

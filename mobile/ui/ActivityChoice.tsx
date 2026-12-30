@@ -9,6 +9,7 @@ import {
 import { levels, share, type Activity, type Level } from "../activity";
 import { validCalories } from "../welcome";
 import { Button, Field } from "./Controls";
+import { added as colors } from "./palettes";
 import { useTheme } from "./Theme";
 
 const names = {
@@ -19,15 +20,46 @@ const names = {
 const n = (v: number) => v.toLocaleString("en-US");
 // Amounts come in steps of 10, and a small one isn't none.
 const amount = (v: number) => (v ? n(v) : "less than 10");
+type Added = Pick<Activity, "calories" | "workouts">;
+// What activity adds, workouts last. Without workouts, or with an older saved diary, it
+// is one part.
+export function activityParts({ calories, workouts }: Added) {
+  const other = (calories ?? 0) - (workouts ?? 0);
+  return [
+    ...(other || !workouts
+      ? [
+          {
+            kcal: other,
+            text: `${amount(other)} ${workouts ? "movement" : "activity"}`,
+            color: colors.other,
+          },
+        ]
+      : []),
+    ...(workouts
+      ? [
+          {
+            kcal: workouts,
+            text: `${amount(workouts)} workouts`,
+            color: colors.workouts,
+          },
+        ]
+      : []),
+  ];
+}
 // How the day's calorie goal is made up.
-export const activityText = ({ calories, goal }: Activity) =>
-  calories === null
+export const activityText = (a: Activity) =>
+  a.calories === null
     ? "Activity isn’t included yet"
-    : `${n(goal - calories)} base + ${amount(calories)} activity`;
+    : [
+        `${n(a.goal - a.calories)} base`,
+        ...activityParts(a).map((p) => p.text),
+      ].join(" + ");
 
-// The base and the activity as parts of one bar. null draws the activity as an outline.
-function DayBar({ base, added }: { base: number; added: number | null }) {
-  const { s, green, mint, dim } = useTheme();
+// The base and the activity as parts of one bar. No reading draws the activity as an
+// outline.
+function DayBar({ base, added }: { base: number; added: Added | null }) {
+  const { s, green, dim } = useTheme();
+  const parts = added?.calories == null ? null : activityParts(added);
   const part = (color: string, text: string) => (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
       <View
@@ -44,27 +76,54 @@ function DayBar({ base, added }: { base: number; added: number | null }) {
   return (
     <View
       accessible
-      accessibilityLabel={`${n(base)} base + ${added === null ? "" : amount(added) + " "}activity`}
+      accessibilityLabel={[
+        `${n(base)} base`,
+        ...(parts?.map((p) => p.text) ?? ["activity"]),
+      ].join(" + ")}
       style={{ gap: 10 }}
     >
       <View style={{ flexDirection: "row", gap: 4, height: 28 }}>
         <View style={{ flex: base, borderRadius: 8, backgroundColor: green }} />
-        <View
-          testID="bar-activity"
-          style={[
-            { flex: added ?? base / 4, borderRadius: 8, borderColor: dim },
-            added === null
-              ? { borderWidth: 2, borderStyle: "dashed" }
-              : !!added && { borderWidth: 1, backgroundColor: mint },
-          ]}
-        />
+        {parts ? (
+          parts.map(
+            (p) =>
+              !!p.kcal && (
+                <View
+                  key={p.color}
+                  testID="bar-activity"
+                  style={{
+                    flex: p.kcal,
+                    borderRadius: 8,
+                    borderColor: dim,
+                    borderWidth: 1,
+                    backgroundColor: p.color,
+                  }}
+                />
+              ),
+          )
+        ) : (
+          <View
+            testID="bar-activity"
+            style={{
+              flex: base / 4,
+              borderRadius: 8,
+              borderColor: dim,
+              borderWidth: 2,
+              borderStyle: "dashed",
+            }}
+          />
+        )}
       </View>
       <View style={s.row}>
         {part(green, `${n(base)} base`)}
-        {added === null ? (
-          <Text style={s.bold}>+ activity</Text>
+        {parts ? (
+          parts.map((p) => (
+            <React.Fragment key={p.color}>
+              {part(p.color, p.text)}
+            </React.Fragment>
+          ))
         ) : (
-          part(mint, `${amount(added)} activity`)
+          <Text style={s.bold}>+ activity</Text>
         )}
       </View>
     </View>
@@ -165,7 +224,7 @@ export function ActivityChoice({
       {stack && no}
       <DayBar
         base={validCalories(base) && !activity ? Number(base) : goal}
-        added={activity?.calories ?? null}
+        added={activity}
       />
       {!!problem && (
         <Text accessibilityLiveRegion="polite" style={s.bold}>
@@ -248,7 +307,7 @@ export function ActivityChoice({
         </More>
       )}
       <More title="How it works">
-        {`${names[chosen][0]} adds ${moving * 100}% of the active calories from runs, walks, rides and other distance workouts, and ${other * 100}% of everything else.\n\nThese are starting points, so let your weight over a few weeks guide you.\n\nA maintenance number already includes normal movement, so it would count twice as a base.\n\nToday’s server gets two totals for the day, about hourly even while Today is closed: active calories from distance workouts, and from everything else. It never gets single workouts, times or routes. Chat apps you connect see what activity added today.`}
+        {`${names[chosen][0]} adds ${moving * 100}% of the active calories from runs, walks, rides and other distance workouts, and ${other * 100}% of everything else.\n\nThese are starting points, so let your weight over a few weeks guide you.\n\nA maintenance number already includes normal movement, so it would count twice as a base.\n\nToday’s server gets three totals for the day, about hourly even while Today is closed: active calories from distance workouts, from other workouts, and from everything else. It never gets single workouts, times or routes. Chat apps you connect see what activity added today.`}
       </More>
     </>
   );

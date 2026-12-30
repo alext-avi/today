@@ -246,12 +246,18 @@ struct WidgetChoices {
   }
 }
 
+// What activity added to the calorie goal, and how much of that came from workouts.
+struct AddedCalories: Codable {
+  let calories, workouts: Int
+}
 struct Summary: Codable {
   let day, zone, asOf: String
   let calories: Int
   let protein: Double
   let goals: Goals?
   var targets: [DailyTarget]? = nil
+  // Missing without activity, or from an older server.
+  var activity: AddedCalories? = nil
   var metrics: [DailyTarget] {
     var list = (targets ?? []).filter { $0.nutrient != nil && $0.amount > 0 }
     if let g = goals, g.calories > 0 {
@@ -441,20 +447,59 @@ struct SunriseMark: View {
     }.aspectRatio(734 / 626, contentMode: .fit).accessibilityHidden(true)
   }
 }
+// One goal's progress. What activity added to the calorie goal comes last, in its own
+// colors. Each part fills as the day's food reaches it, and gaps keep the parts apart
+// where iOS draws a widget in one color.
 struct PaceBar: View {
+  struct Part {
+    let share: Double
+    let color: Color
+    var label: String? = nil
+  }
   let fraction, marker: Double
-  let tint: Color
+  let parts: [Part]
+  init(_ s: Summary, _ t: DailyTarget, marker: Double, palette: TodayPalette) {
+    fraction = t.total / t.amount
+    self.marker = marker
+    let calories = t.key == "calories"
+    let added = calories ? s.activity : nil
+    let workouts = Double(added?.workouts ?? 0)
+    let other = Double(added?.calories ?? 0) - workouts
+    parts = [
+      Part(share: 1 - (workouts + other) / t.amount, color: calories ? palette.calories : palette.protein),
+      Part(
+        share: other / t.amount, color: TodayPalette.movement,
+        label: "\(Int(other)) kilocalories from \(workouts > 0 ? "other " : "")activity"),
+      Part(
+        share: workouts / t.amount, color: TodayPalette.workouts,
+        label: "\(Int(workouts)) kilocalories from workouts"),
+    ].filter { $0.share > 0 }
+  }
+  private var spoken: String {
+    (["Progress \(Int(fraction*100)) percent, pace \(Int(marker*100)) percent"]
+      + parts.compactMap(\.label)).joined(separator: ", ")
+  }
   var body: some View {
     GeometryReader { geo in
+      let gap = 1.5
+      let width = max(0, geo.size.width - gap * Double(parts.count - 1))
       ZStack(alignment: .leading) {
-        Capsule().fill(.white.opacity(0.22))
-        Capsule().fill(tint).frame(width: geo.size.width * min(1, max(0, fraction)))
+        HStack(spacing: gap) {
+          ForEach(parts.indices, id: \.self) { i in
+            let part = parts[i]
+            let start = parts[..<i].reduce(0) { $0 + $1.share }
+            let eaten = min(1, max(0, (fraction - start) / part.share))
+            ZStack(alignment: .leading) {
+              Capsule().fill(part.label == nil ? .white.opacity(0.22) : part.color.opacity(0.4))
+              Capsule().fill(part.color).frame(width: width * part.share * eaten)
+            }.frame(width: width * part.share)
+          }
+        }
         Capsule().fill(.white).frame(width: 2, height: geo.size.height + 5)
           .shadow(color: .black.opacity(0.6), radius: 1).offset(
             x: max(0, geo.size.width - 2) * marker)
       }.frame(height: geo.size.height)
-    }.frame(height: 6).accessibilityLabel(
-      "Progress \(Int(fraction*100)) percent, pace \(Int(marker*100)) percent")
+    }.frame(height: 6).accessibilityLabel(spoken)
   }
 }
 
@@ -470,6 +515,9 @@ func noteOutcome(_ source: String, _ operation: String, _ status: Int) {
 
 // The phone sends a preference name, never a server-supplied color.
 struct TodayPalette {
+  // As in mobile/ui/palettes.ts, the same in every palette.
+  static let workouts = Color(red: 1, green: 0.69, blue: 0.79)
+  static let movement = Color(red: 0.84, green: 0.87, blue: 0.9)
   let name: String
   let night: Bool
   init(name preference: String, systemDark: Bool) {

@@ -1,3 +1,5 @@
+// What activity adds to the calorie bars, the same in every palette. Swift has them too.
+export const added = { workouts: "#ffb0ca", other: "#d5dde6" };
 export const light = {
   Forest: {
     green: "#143f35",

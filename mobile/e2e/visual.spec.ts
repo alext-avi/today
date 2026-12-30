@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { light, night } from "../ui/palettes";
+import { added, light, night } from "../ui/palettes";
 
 function luminance(hex: string, background = "#000000") {
   const rgb = [1, 3, 5].map((i) => {
@@ -27,7 +27,14 @@ test("text tokens meet 4.5:1 in both appearances", () => {
       check(p.warning, p.surface);
       check("#ffffff", p.green);
       for (const bg of p.card)
-        for (const fg of [p.amber, p.mint, "#ffffff", "#ffffffde"])
+        for (const fg of [
+          p.amber,
+          p.mint,
+          added.workouts,
+          added.other,
+          "#ffffff",
+          "#ffffffde",
+        ])
           check(fg, bg);
     }
 });

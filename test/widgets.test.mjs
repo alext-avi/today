@@ -94,6 +94,24 @@ test("logging, editing, removing and goal changes each refresh the widget", asyn
     await fetch("one", phone);
   }
 });
+
+test("a workout that changes only the bar's colors refreshes the widget", async () => {
+  const { t, diary, changed, fetch } = await setup();
+  const { activity, day, zone } = await diary().apply("set_activity", {
+    level: "standard",
+    calories: 1800,
+  });
+  const send = (reading) =>
+    diary().saveActivity({ id: activity.id, day, zone, reading });
+  await send({ moving: 0, other: 400 });
+  await fetch("one", phone);
+  t.now += 120000;
+  await changed();
+  assert.deepEqual(t.sent, []);
+  await send({ moving: 0, other: 400, training: 200 });
+  await changed();
+  assert.deepEqual(t.sent, [phone]);
+});
 test("changes a widget doesn't show, retries and reads send nothing", async () => {
   const { t, diary, changed, cron } = await setup();
   const first = meal(crypto.randomUUID());

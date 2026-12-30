@@ -23,6 +23,7 @@ func covered(_ spans: [DateInterval], in day: DateInterval) -> [DateInterval] {
 }
 private func seconds(_ spans: [DateInterval]) -> Double { spans.reduce(0) { $0 + $1.duration } }
 
+// `training` is the part of `other` from workouts without distance, such as strength.
 // `energy` is active energy in short steps, from midnight or from the start of a workout that
 // crosses it. Steps during workouts with distance are moving. Minutes of a workout without
 // energy, which can arrive later or never, count what the workout says about itself, up to
@@ -31,12 +32,15 @@ private func seconds(_ spans: [DateInterval]) -> Double { spans.reduce(0) { $0 +
 func dayActivity(energy: [(span: DateInterval, kcal: Double)], workouts: [DayWorkout], day: DateInterval)
   -> [String: Double]?
 {
-  var sums = ["moving": 0.0, "other": 0.0]
+  var sums = ["moving": 0.0, "other": 0.0, "training": 0.0]
   let runs = covered(workouts.filter(\.distance).map(\.span), in: day)
+  let all = covered(workouts.map(\.span), in: day)
   for step in energy where step.span.start >= day.start {
     let part = step.kcal * seconds(covered(runs, in: step.span)) / step.span.duration
+    let inWorkouts = step.kcal * seconds(covered(all, in: step.span)) / step.span.duration
     sums["moving"]! += part
     sums["other"]! += step.kcal - part
+    sums["training"]! += inWorkouts - part
   }
   var counted = covered(energy.map(\.span), in: day)
   // Where two workouts overlap, the one with distance keeps the time they share, then the
@@ -54,8 +58,8 @@ func dayActivity(energy: [(span: DateInterval, kcal: Double)], workouts: [DayWor
     }
     // Quiet minutes in a workout that Health did measure add nothing, also when it was
     // measured before midnight.
-    sums[workout.distance ? "moving" : "other"]! +=
-      min(rate * (seconds(next) - seconds(counted)), max(0, kcal - measured))
+    let missing = min(rate * (seconds(next) - seconds(counted)), max(0, kcal - measured))
+    for total in workout.distance ? ["moving"] : ["other", "training"] { sums[total]! += missing }
     counted = next
   }
   return counted.isEmpty ? nil : sums
@@ -93,9 +97,15 @@ struct HourlyPlan: Codable {
     let next = reading.mapValues { Int($0.rounded()) }
     guard self.day == day, let sent else { return next }
     let recent = at.map { now.timeIntervalSince($0) < 600 } ?? false
-    return abs(counted(next) - counted(sent)) >= (recent ? 100 : 30) ? next : .none
+    // A workout that arrives after its energy changes only the split.
+    let change = max(
+      abs(counted(next) - counted(sent)), abs(workouts(next) - workouts(sent)))
+    return change >= (recent ? 100 : 30) ? next : .none
   }
   private func counted(_ totals: [String: Int]) -> Double {
     totals.reduce(0) { $0 + Double($1.value) * (share[$1.key] ?? 0) }
+  }
+  private func workouts(_ totals: [String: Int]) -> Double {
+    counted(["moving": totals["moving"] ?? 0, "other": totals["training"] ?? 0])
   }
 }

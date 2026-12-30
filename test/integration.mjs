@@ -912,7 +912,7 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     assert.equal(tool.annotations.destructiveHint, true);
     const now = await read("/v1/today", { headers: bobAuth });
     const { id } = now.activity;
-    const reading = { moving: 600, other: 200 };
+    const reading = { moving: 600, other: 200, training: 100 };
     const total = { id, day: now.day, zone: now.zone, reading };
     for (const token of [bob.widget, bob.log, bob.favorite, writer.key])
       await request("/v1/activity", json(total, as(token)), 401);
@@ -921,6 +921,7 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
       id,
       level: "standard",
       calories: 640,
+      workouts: 590,
       goal: 2440,
     });
     const chat = (await rpc("tools/call", today, writer.key)).structuredContent;
@@ -928,14 +929,17 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
       [chat.goals.calories, chat.activity.goal, chat.remaining.calories],
       [1800, 2440, 2439],
     );
+    assert.ok(!("workouts" in chat.activity));
     const shown = await read("/v1/widget", { headers: as(bob.widget) });
     assert.equal(shown.goals.calories, 2440);
-    assert.ok(!("activity" in shown));
+    assert.deepEqual(shown.activity, { calories: 640, workouts: 590 });
     const more = { ...total, reading: { moving: 600, other: 320 } };
+    // An app from before the strength total sends only two.
     // The hourly update has only Siri's key for goals, and gets the day's total back.
     const hourly = await read("/v1/activity", json(more, as(bob.targets)));
     assert.equal(hourly.goals.calories, 2500);
-    assert.ok(!("entries" in hourly) && !("activity" in hourly));
+    assert.ok(!("entries" in hourly));
+    assert.deepEqual(hourly.activity, { calories: 700, workouts: 540 });
     await read("/v1/activity", json(total, bobAuth));
     // Turned off from chat. The phone has to hear that, or it would keep sending.
     await read("/v1/set_activity", json({ level: "off" }, bobAuth));

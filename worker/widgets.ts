@@ -19,7 +19,7 @@ type Totals = Awaited<ReturnType<ReturnType<typeof diary>["totals"]>>;
 export const widgetInput = z.strictObject({ token: pushToken.nullable() });
 
 // Only what a widget draws, so other changes don't use up its refreshes.
-function digest({ day, zone, calories, goals, targets }: Totals) {
+function digest({ day, zone, calories, goals, targets, activity }: Totals) {
   const shown = [
     day,
     zone,
@@ -28,6 +28,7 @@ function digest({ day, zone, calories, goals, targets }: Totals) {
     targets
       .filter((t) => t.pinned)
       .map((t) => [t.key, t.direction, t.amount, t.total, t.unknown]),
+    ...(activity ? [activity.calories, activity.workouts] : []),
   ];
   return createHash("sha256").update(JSON.stringify(shown)).digest("base64url");
 }
