@@ -54,13 +54,13 @@ struct SummarySmoke {
     // Only the calorie bar has an activity part, and only with activity in the goal.
     let fiber = DailyTarget(
       key: "fiber", direction: "min", amount: 30, total: 15, unknown: 0, pinned: true)
-    func bar(_ goals: String, _ target: DailyTarget? = nil) throws -> PaceBar {
+    func bar(_ goals: String, _ target: DailyTarget? = nil, marker: Double = 0) throws -> PaceBar {
       let s = try summary(goals)
       return PaceBar(
-        s, target ?? s.metrics[0], marker: 0, palette: TodayPalette(name: "Coast", systemDark: false))
+        s, target ?? s.metrics[0], marker: marker, palette: TodayPalette(name: "Coast", systemDark: false))
     }
     let active = #"{"calories":2000,"protein":0,"activity":500}"#
-    let (calories, nutrient) = (try bar(active), try bar(active, fiber))
+    let (calories, nutrient) = (try bar(active), try bar(active, fiber, marker: 0.7))
     precondition(calories.added == 0.25 && calories.tint != calories.activity)
     precondition(calories.spoken.hasSuffix(", 25 percent of the goal from activity"))
     let little = try bar(#"{"calories":2410,"protein":0,"activity":10}"#)
@@ -68,13 +68,20 @@ struct SummarySmoke {
     precondition(nutrient.added == 0 && nutrient.fraction == 0.5)
     let off = try bar(#"{"calories":2000,"protein":0}"#)
     precondition(off.added == 0 && !off.spoken.contains("activity"))
-    // With private content hidden, every bar looks the same.
+    // With private content hidden, every bar looks the same. Drawn without a GPU, for CI.
     func drawn(_ bar: PaceBar, _ reasons: RedactionReasons) -> Data {
-      let view = bar.frame(width: 100).environment(\.redactionReasons, reasons)
-      return ImageRenderer(content: view).cgImage!.dataProvider!.data! as Data
+      let c = CGContext(
+        data: nil, width: 100, height: 20, bitsPerComponent: 8, bytesPerRow: 400,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+      ImageRenderer(
+        content: bar.frame(width: 100, height: 20).environment(\.redactionReasons, reasons)
+      ).render { _, draw in draw(c) }
+      return Data(bytes: c.data!, count: 8000)
     }
     precondition(drawn(calories, []) != drawn(nutrient, []))
     precondition(drawn(calories, .privacy) == drawn(nutrient, .privacy))
+    precondition(drawn(calories, .privacy) != Data(count: 8000), "the empty bar stays")
     func detail(_ goal: Double, _ total: Double, _ key: String = "protein") -> (String, String) {
       let t = DailyTarget(
         key: key, direction: "max", amount: goal, total: total, unknown: 0, pinned: true)
