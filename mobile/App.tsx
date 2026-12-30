@@ -48,6 +48,7 @@ import * as Crypto from "expo-crypto";
 import * as Picker from "expo-image-picker";
 import Storage from "@react-native-async-storage/async-storage";
 import {
+  type MealSlot,
   type Regular,
   Today,
   EventRow,
@@ -256,14 +257,17 @@ function Dashboard() {
   // Leaves the open panel for another one, or closes it.
   function go(to: Panel) {
     const leave = () => {
+      // Signed out while the question was open.
+      if (session.current !== key) return;
       // Discard an already displayed key. A response arriving after this
       // stays available for its first display on reopening.
       if (panel === "connections") setShownKey(null);
       setError("");
+      setSlot(null);
       if (to === "goals") editGoals();
       else setPanel(to);
     };
-    if (panel === "goals" && goalForm !== savedForm)
+    if (panel === "goals" && goalForm !== savedForm && !saving)
       confirm(
         "Discard your changes?",
         "Your new goals aren’t saved yet.",
@@ -273,6 +277,10 @@ function Dashboard() {
     else leave();
   }
   const closePanel = () => go(null);
+  // The meal slot being edited.
+  const [slot, setSlot] = useState<Partial<MealSlot> | null>(null);
+  // A change is on its way, so Back waits for the answer.
+  const [saving, setSaving] = useState(false);
   const [, tick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => tick((t) => t + 1), 60000);
@@ -362,7 +370,8 @@ function Dashboard() {
     read = activity,
     exp = write,
   ) {
-    let d = await api(k, action, input);
+    setSaving(action !== "today");
+    let d = await api(k, action, input).finally(() => setSaving(false));
     setData(d);
     noteHealth("");
     // Just chosen on this phone.
@@ -375,12 +384,18 @@ function Dashboard() {
       await Storage.removeItem("counting");
     }
     if (action !== "today" && action !== "set_activity")
-      setPanel(
-        ["save_pantry", "save_meal", "remove_saved", "remove_pantry"].includes(
-          action,
-        )
-          ? "library"
-          : null,
+      // Only the panel that sent the change closes, not one opened since.
+      setPanel((now) =>
+        now !== panel
+          ? now
+          : [
+                "save_pantry",
+                "save_meal",
+                "remove_saved",
+                "remove_pantry",
+              ].includes(action)
+            ? "library"
+            : null,
       );
     const store = () =>
       cache(d).catch(() => {
@@ -703,6 +718,8 @@ function Dashboard() {
         }
         try {
           await refresh(key, "set_activity", { level, calories });
+          // Goals may have been opened meanwhile, with the old goal in it.
+          if (calories) setCal(String(calories));
         } catch (e) {
           if (!(e instanceof ResponseError) || e.status !== 409) throw e;
           // Turned off elsewhere meanwhile. Setup then offers to turn it on.
@@ -1065,12 +1082,19 @@ function Dashboard() {
                   accessibilityRole="button"
                   accessibilityLabel="Back"
                   style={s.circle}
-                  onPress={() => go(page.from)}
+                  accessibilityState={{ disabled: saving }}
+                  disabled={saving}
+                  onPress={() => (slot ? setSlot(null) : go(page.from))}
                 >
                   {icon("chevron.left", ink)}
                 </Pressable>
               )}
-              <Text style={[s.section, { flex: 1 }]}>
+              <Text
+                accessibilityRole="header"
+                // Larger, the longest word no longer fits beside the buttons.
+                maxFontSizeMultiplier={page?.from ? 1.5 : undefined}
+                style={[s.section, { flex: 1 }]}
+              >
                 {page
                   ? page.title
                   : panel === "add"
@@ -1104,6 +1128,8 @@ function Dashboard() {
             {panel === "slots" && current?.slots && (
               <MealSlots
                 slots={current.slots}
+                draft={slot}
+                setDraft={setSlot}
                 zone={current.zone}
                 busy={busy}
                 save={(action, body) => run(() => refresh(key, action, body))}

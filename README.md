@@ -111,7 +111,7 @@ To run this version on an iPhone, enable Push Notifications for the TodayWidget 
 
 ### Meal slots
 
-Slots are optional named times of day for grouping meals. Each account starts with Breakfast (08:00), Lunch (12:30), Afternoon snack (15:30) and Dinner (18:30). Keep up to 12 slots with unique names of at most 40 characters and HH:MM times in the diary time zone. Manage them in Settings → Meal slots.
+Slots are optional named times of day for grouping meals. Each account starts with Breakfast (08:00), Lunch (12:30), Afternoon snack (15:30) and Dinner (18:30). Keep up to 12 slots with unique names of at most 40 characters and HH:MM times in the diary time zone. Manage them in Settings → Goals → Meal slots.
 
 Pick a slot in Quick add or when editing a meal, or leave it as No slot. A slot can hold several meals. Renaming a slot keeps its meals. Removing a slot keeps the meals and their nutrition and clears only the attribution. Slot changes never change goals, totals or Apple Health samples.
 
@@ -201,7 +201,7 @@ Food, times, goals, saved meals and revisions are private to each person's accou
 
 Delete account removes your diary, goals, keys, connections and diagnostics from the database and revokes the app's access at Apple. If Apple is unreachable, that step retries hourly for up to 30 days. Samples already in Apple Health stay there. Remove them in the Health app.
 
-Changing time zone under Account and connections moves the current day's meals to the day they fall on in the new zone. Days already finished in the old zone don't change, even if you switch back. If you count activity, today's total goes back to the base goal until the iPhone sends it again.
+Changing time zone under Settings → Account moves the current day's meals to the day they fall on in the new zone. Days already finished in the old zone don't change, even if you switch back. If you count activity, today's total goes back to the base goal until the iPhone sends it again.
 
 Revoke a lost phone, app or key from another signed-in iPhone. Do not publish deployment config, credentials, health records or screenshots of personal data.
 

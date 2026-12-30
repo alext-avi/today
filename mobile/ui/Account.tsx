@@ -28,19 +28,18 @@ type Props = {
   run: (work: () => Promise<void>, wait?: boolean) => Promise<void>;
   error: string;
 };
-const post = (token: string, route: string, body: unknown) =>
-  api<any>(token, route, body);
 function useProfile(
   { token, run }: Props,
   loaded: (profile: Profile) => void | Promise<void>,
 ) {
   const [profile, setProfile] = useState<Profile | null>(null);
+  // Waits for whatever is still running, such as the load of the page before.
   const load = () =>
     run(async () => {
       const next = await api<Profile>(token, "account");
       setProfile(next);
       await loaded(next);
-    });
+    }, true);
   useEffect(() => void load(), []);
   return { profile, setProfile, load };
 }
@@ -114,7 +113,9 @@ export function Connections({
                   () =>
                     void run(async () => {
                       setProfile(
-                        await post(token, "revoke_access", { id: a.id }),
+                        await api<Profile>(token, "revoke_access", {
+                          id: a.id,
+                        }),
                       );
                       if (shown?.id === a.id) setShown(null);
                       if (saved[a.id]) {
@@ -183,7 +184,7 @@ export function Connections({
         press={() =>
           run(async () => {
             setShown(
-              await post(token, "create_key", {
+              await api<any>(token, "create_key", {
                 name: name.trim(),
                 write,
                 days,
@@ -233,7 +234,7 @@ export function Account({
         press={() =>
           run(async () => {
             try {
-              await post(token, "sign_out", {});
+              await api(token, "sign_out", {});
             } catch (e) {
               if (e instanceof SignedOut) throw e;
               return confirm(
@@ -275,7 +276,7 @@ export function Account({
         press={() =>
           run(async () =>
             show(
-              await post(token, "profile", {
+              await api<Profile>(token, "profile", {
                 firstName: first,
                 lastName: last,
               }),
@@ -293,7 +294,7 @@ export function Account({
           disabled={busy}
           press={() =>
             run(async () => {
-              show(await post(token, "profile", { zone: deviceZone }));
+              show(await api<Profile>(token, "profile", { zone: deviceZone }));
               await changed();
             })
           }
@@ -312,7 +313,7 @@ export function Account({
             "Delete",
             () =>
               void run(async () => {
-                await post(token, "delete_account", {
+                await api(token, "delete_account", {
                   confirm: "delete my account",
                 });
                 await leave();

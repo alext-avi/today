@@ -337,16 +337,26 @@ test("saving other goals in Settings keeps a base goal set there", async ({
   page,
 }) => {
   await phone(page, { moving: 600, other: 200 });
+  let answer = () => {};
+  await page.route("**/v1/set_activity", async (r) => {
+    await new Promise<void>((done) => (answer = done));
+    await r.continue();
+  });
   await page.goto("/");
   await page.getByLabel("Settings", { exact: true }).click();
   await button(page, "Activity and Health").click();
   await page
     .getByLabel("Base if you barely move, not maintenance · kcal")
     .fill("1500");
+  const sent = page.waitForRequest("**/v1/set_activity");
   await button(page, "Count my activity").click();
-  await expect(parts(page, /1,500 base/)).toBeVisible();
-  await button(page, "Back").click();
+  await sent;
+  // Goals is opened before the answer, so it still shows the old goal.
+  await page.getByLabel("Close", { exact: true }).click();
+  await page.getByLabel("Settings", { exact: true }).click();
   await button(page, "Goals").click();
+  answer();
+  await expect(page.getByLabel("Calories · kcal")).toHaveValue("1500");
   await page.getByLabel("Protein · g").fill("99");
   await button(page, "Save goals").click();
   await expect(page.getByText(/ \/ 99 g$/)).toBeVisible();

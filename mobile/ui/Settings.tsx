@@ -4,7 +4,8 @@ import { icon, type Icon } from "./Controls";
 import { useTheme } from "./Theme";
 
 // Every page in Settings and the page it opens from. The menu lists the ones with
-// a symbol. To move a setting, move its lines in App.tsx to another page.
+// a symbol. To move a setting, move its lines in App.tsx to another page and update
+// both `about` texts.
 export const pages = {
   settings: { title: "Settings", from: null },
   goals: {
@@ -57,7 +58,7 @@ export function SettingsMenu({
   hidden: Page[];
   open: (page: Page) => void;
 }) {
-  const { s, green, dim, soft } = useTheme();
+  const { s, ink, dim, soft } = useTheme();
   return (
     <View style={{ gap: 10 }}>
       {(Object.keys(pages) as Page[]).map((page) => {
@@ -85,7 +86,7 @@ export function SettingsMenu({
                 backgroundColor: soft,
               }}
             >
-              {icon(row.symbol, green)}
+              {icon(row.symbol, ink)}
             </View>
             <View style={{ flex: 1, gap: 3 }}>
               <Text style={s.bold}>{row.title}</Text>

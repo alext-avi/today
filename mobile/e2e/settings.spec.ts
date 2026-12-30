@@ -67,6 +67,19 @@ test("goals that aren't saved are never dropped without asking", async ({
     await expect(calories).toHaveValue("1900");
   }
   expect(asked).toEqual(Array(3).fill("Discard your changes?"));
+  await calories.fill("2200");
+  for (const [field, typed] of [
+    ["Protein · g", "160"],
+    ["Wake · 24h", "05:15"],
+  ]) {
+    const input = page.getByLabel(field);
+    const old = await input.inputValue();
+    await input.fill(typed);
+    await click("Back");
+    await expect(input).toHaveValue(typed);
+    await input.fill(old);
+  }
+  expect(asked.splice(3)).toHaveLength(2);
   // Typing the old goal again leaves nothing to lose.
   await calories.fill("2200");
   await click("Back");
@@ -81,4 +94,62 @@ test("goals that aren't saved are never dropped without asking", async ({
   await click("Save goals");
   await expect(page.getByText(/ \/ 1,900 kcal/)).toBeVisible();
   expect(asked).toHaveLength(4);
+});
+
+test("a slow save can't close or refill a page opened since", async ({
+  page,
+  request,
+}) => {
+  await request.post("/v1/set_goals", {
+    headers: { authorization: "Bearer demo" },
+    data: { calories: 2200, protein: 150 },
+  });
+  const asked: string[] = [];
+  page.on("dialog", (d) => {
+    asked.push(d.message());
+    return d.dismiss();
+  });
+  let answer = () => {};
+  const hold = (route: string) =>
+    page.route("**/v1/" + route, async (r) => {
+      await new Promise<void>((done) => (answer = done));
+      await r.continue();
+    });
+  await hold("save_slot");
+  await hold("set_goals");
+  await page.goto("/");
+  await expect(page.getByText(/By now/)).toBeVisible();
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  const back = page.getByLabel("Back", { exact: true });
+  const calories = page.getByLabel("Calories · kcal");
+  await page.getByLabel("Settings", { exact: true }).click();
+  await click("Goals");
+  await click("Meal slots");
+  // Back leaves the slot first, then the list.
+  await click("Edit Lunch");
+  await back.click();
+  await expect(page.getByText("Add meal slot")).toBeVisible();
+  await click("Edit Lunch");
+  let sent = page.waitForRequest("**/v1/save_slot");
+  await click("Save slot");
+  await sent;
+  await expect(back).toBeDisabled();
+  await page.getByLabel("Close", { exact: true }).click();
+  await page.getByLabel("Settings", { exact: true }).click();
+  await click("Goals");
+  await calories.fill("1900");
+  answer();
+  await expect(back).toBeEnabled();
+  await expect(calories).toHaveValue("1900");
+  // Goals on their way aren't unsaved, so closing asks nothing.
+  sent = page.waitForRequest("**/v1/set_goals");
+  await click("Save goals");
+  await sent;
+  await expect(back).toBeDisabled();
+  await page.getByLabel("Close", { exact: true }).click();
+  await expect(calories).toHaveCount(0);
+  answer();
+  await expect(page.getByText(/ \/ 1,900 kcal/)).toBeVisible();
+  expect(asked).toEqual([]);
 });
