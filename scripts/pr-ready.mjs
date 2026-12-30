@@ -1,8 +1,7 @@
 // Says whether a pull request is ready to merge, and what is left if not.
 //   node scripts/pr-ready.mjs <number>
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 
-// GitHub requires only these checks. Everything else here is this repository's own rule.
 const required = ["build-date", "worker", "browser", "ios"];
 const reviewers = {
   "review-behavior": [/./],
@@ -186,52 +185,20 @@ function codexRead(pr, sameCode) {
   const [, commit] = reads.exec(body);
   return commit === pr.headRefOid || sameCode(commit);
 }
-// Whether a pull request only took in main or changed tests since `read`: its other files
-// are what Git makes of `read` and main by itself. A conflict that someone resolved counts
-// as a change, unless `read` had that version of main's file already, as when a pull
-// request it was built on gets squashed.
+// Whether a pull request only took in main or changed tests since `read`: the rest is
+// what Git makes of `read` and main by itself. A conflict leaves its marks in that, so
+// one that someone resolved counts as a change.
 export function sameCode(read, head, main = "origin/main", cwd = ".") {
-  const git = (...args) =>
-    execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
-  try {
-    git("merge-base", "--is-ancestor", read, head);
-    const base = git("merge-base", main, head);
-    let merged;
-    try {
-      merged = git("merge-tree", "--write-tree", read, base);
-    } catch (error) {
-      // 1 is a conflict. The tree still comes first.
-      if (error.status !== 1) throw error;
-      merged = error.stdout;
-    }
-    const differs = (from) =>
-      git(
-        ...[
-          "diff",
-          "--name-only",
-          "--no-renames",
-          "-z",
-          from,
-          head,
-          "--",
-          ":/",
-        ],
-        ...[":(top,exclude)test/", ":(top,exclude)mobile/e2e/"],
-      )
-        .split("\0")
-        .filter(Boolean);
-    const changed = differs(read);
-    return differs(merged.split("\n")[0]).every(
-      (path) =>
-        !changed.includes(path) &&
-        git(
-          ...["log", "-1", "-m", "--format=%H", read],
-          `--find-object=${git("rev-parse", `${base}:${path}`)}`,
-        ),
-    );
-  } catch {
-    return false;
-  }
+  const git = (...args) => spawnSync("git", args, { cwd, encoding: "utf8" });
+  const base = git("merge-base", main, head).stdout.trim();
+  const merged = git("merge-tree", "--write-tree", read, base).stdout;
+  return (
+    git(
+      ...["diff", "--quiet", "--no-relative", "--ignore-submodules=none"],
+      ...[merged.split("\n")[0], head, "--"],
+      ...[":(top,exclude)test/", ":(top,exclude)mobile/e2e/"],
+    ).status === 0
+  );
 }
 export const report = (number, pr, found) => [
   `PR ${number} at ${short(pr.headRefOid)}: ${found.length ? "NOT READY" : "READY"}`,

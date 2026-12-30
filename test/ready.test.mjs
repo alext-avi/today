@@ -343,34 +343,28 @@ test("only main and tests can follow a Codex review", () => {
     git("config", "user.name", "Test");
     git("config", "user.email", "test@example.com");
     mkdirSync(join(cwd, "test"));
-    commit({ "app.js": "1\n", "other.js": "1\n", "test/a.js": "1\n" });
-    git("switch", "-qc", "first");
-    const first = commit({ "app.js": "first\n" });
-    git("switch", "-qc", "second");
-    const read = commit({ "app.js": "second\n" });
+    commit({ "app.js": "safe\n", "other.js": "1\n", "test/a.js": "1\n" });
+    commit({ "app.js": "broken\n" });
+    git("switch", "-qc", "feature");
+    const read = commit({ "new.js": "1\n" });
     commit({ "test/a.js": "2\n" });
     assert.ok(same(read), "tests");
-    // The first one is squashed, and main has moved on.
     git("switch", "-q", "main");
-    commit({ "other.js": "2\n", "test/a.js": "3\n" });
-    git("merge", "-q", "--squash", "first");
-    git("commit", "-qm", "x");
-    git("switch", "-q", "second");
-    merge("main", { "app.js": "second\n", "test/a.js": "4\n" });
-    assert.ok(same(read), "main, with what the branch had already");
-    assert.ok(!same(first), "code before that");
+    commit({ "app.js": "safe\n", "test/a.js": "3\n" });
+    git("switch", "-q", "feature");
+    merge("main", { "test/a.js": "4\n" });
+    assert.ok(same(read), "main, with a conflict in a test");
     git("tag", "merged");
-    commit({ "other.js": "1\n" });
-    assert.ok(!same(read), "main's change undone");
-    git("reset", "-q", "--hard", "merged");
-    commit({ "app.js": "third\n" });
-    assert.ok(!same(read), "code");
-    git("reset", "-q", "--hard", "merged");
+    for (const files of [{ "new.js": "2\n" }, { "app.js": "broken\n" }]) {
+      commit(files);
+      assert.ok(!same(read), "new code, or main's change undone");
+      git("reset", "-q", "--hard", "merged");
+    }
     git("switch", "-q", "main");
-    commit({ "app.js": "new\n" });
-    git("switch", "-q", "second");
-    for (const text of ["second\n", "new\n", "both\n"]) {
-      merge("main", { "app.js": text });
+    commit({ "new.js": "main\n" });
+    git("switch", "-q", "feature");
+    for (const text of ["1\n", "main\n", "both\n"]) {
+      merge("main", { "new.js": text });
       assert.ok(!same(read), "a conflict resolved by hand");
       git("reset", "-q", "--hard", "merged");
     }

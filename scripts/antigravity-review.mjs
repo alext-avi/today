@@ -170,14 +170,16 @@ async function publish(number, temp, stop) {
       "It comes from someone else or a fork, so the owner decides.",
     );
   const [owner, repo] = pr.base.repo.full_name.split("/");
-  const reviews = () =>
+  const list = (what, field) =>
     gh(
-      ...["--paginate", `repos/${owner}/${repo}/pulls/${number}/reviews`],
-      ...["--jq", ".[]"],
+      ...["--paginate", `repos/${owner}/${repo}/pulls/${number}/${what}`],
+      ...["--jq", field],
     )
       .split("\n")
-      .filter(Boolean)
-      .map(JSON.parse);
+      .filter(Boolean);
+  if (!list("commits", ".[].sha").includes(commit))
+    throw new Error("The commit it reviewed isn't in this pull request.");
+  const reviews = () => list("reviews", ".[]").map((line) => JSON.parse(line));
 
   settle(temp);
   const review = { owner, repo, pullNumber: Number(number), commitID: commit };

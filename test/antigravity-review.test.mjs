@@ -138,7 +138,7 @@ test("it posts exactly the approved review, once, whatever the agent asks for", 
   const answer = (pr) =>
     write(
       "gh",
-      `case "$*" in *reviews*) cat "${bin}/reviews";; *user*) echo me;; *) echo '${JSON.stringify(pr)}';; esac`,
+      `case "$*" in *commits*) echo f00;; *reviews*) cat "${bin}/reviews";; *user*) echo me;; *) echo '${JSON.stringify(pr)}';; esac`,
     );
   answer(pr);
   const review = { id: 1, state: "COMMENTED", body: "Old", user: pr.user };
@@ -202,6 +202,9 @@ console.log(JSON.stringify({ status: "SUCCESS", response }));`);
   assert.equal(readFileSync(file("calls"), "utf8"), "");
   answer({ ...pr, head: { repo: { full_name: "fork/r" } } });
   assert.match(post("add();").out, /owner decides/);
+  answer(pr);
+  writeFileSync(file("report.md"), report.replace("f00", "abc"));
+  assert.match(post("add();").out, /isn't in this pull request/);
   writeFileSync(file("report.md"), "Codex reviewed f00");
   assert.match(run("--post", file("report.md")).out, /isn't a finished report/);
 });
