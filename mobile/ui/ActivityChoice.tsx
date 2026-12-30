@@ -233,7 +233,7 @@ export function ActivityChoice({
       ) : (
         <>
           <Text style={s.small}>
-            Next, iOS asks for access, if it hasn’t before.
+            Next, iOS asks for Apple Health access, if it hasn’t before.
           </Text>
           <Button
             text="Count my activity"
