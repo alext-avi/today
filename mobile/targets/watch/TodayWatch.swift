@@ -69,6 +69,11 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
     }
   }
 }
+struct TargetTitle: View {
+  @Environment(\.redactionReasons) private var redacted
+  let target: DailyTarget
+  var body: some View { target.title(redacted).font(.headline) }
+}
 @main struct TodayWatch: App {
   @AppStorage("appearance", store: UserDefaults(suiteName: group)) private var appearance = "Coast"
   @Environment(\.colorScheme) private var scheme
@@ -85,7 +90,7 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
               ForEach(s.metrics, id: \.key) { t in
                 let pace = s.marker(t, ctx.date)
                 VStack(alignment: .leading, spacing: 5) {
-                  t.title.font(.headline)
+                  TargetTitle(target: t)
                   Text(t.amounts).font(.body)
                   PaceBar(s, t, marker: pace, palette: palette)
                 }.fixedSize(horizontal: false, vertical: true)

@@ -23,7 +23,7 @@ struct PinnedGoals: EntityQuery {
       .compactMap { choices.ids[$0.key].map(PinnedGoal.init) } ?? []
   }
 }
-// What the header follows: calories, a pinned nutrient, or the default without a choice.
+// What VoiceOver reads first: calories, a pinned nutrient, or the default without a choice.
 struct PaceMetric: AppEntity {
   static var typeDisplayRepresentation: TypeDisplayRepresentation = "Pace"
   static var defaultQuery = PaceMetrics()
@@ -48,8 +48,8 @@ struct PaceMetrics: EntityQuery {
 struct ChooseGoals: WidgetConfigurationIntent {
   static var title: LocalizedStringResource = "Choose goals"
   static var description = IntentDescription(
-    "The pace at the top, and pinned nutrients to show beside calories.")
-  @Parameter(title: "Pace at top") var pace: PaceMetric?
+    "Pinned nutrients to show beside calories, and the pace VoiceOver reads first.")
+  @Parameter(title: "Pace VoiceOver reads first") var pace: PaceMetric?
   @Parameter(
     title: "Goals",
     size: [
@@ -118,7 +118,7 @@ struct GoalsWidget: Widget {
       TodayView(entry: $0.today, chosen: $0.chosen, metric: $0.metric)
     }
     .configurationDisplayName("Today goals")
-    .description("Calories, and the pace and pinned goals you choose.")
+    .description("Calories and the pinned goals you choose.")
     .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
   }
 }

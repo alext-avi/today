@@ -33,6 +33,7 @@ struct Face: View {
   @AppStorage("appearance", store: UserDefaults(suiteName: group)) private var appearance = "Coast"
   @Environment(\.colorScheme) private var scheme
   private var palette: TodayPalette { TodayPalette(name: appearance, systemDark: scheme == .dark) }
+  @Environment(\.redactionReasons) private var redacted
   let item: Snapshot
   let key: NutrientKey
   var body: some View {
@@ -40,7 +41,7 @@ struct Face: View {
       if let s = item.summary, s.day.isEmpty || s.valid(item.date), s.goals != nil {
         if let t = s.metrics.first(where: { $0.key == key.rawValue }) {
           let pace = s.marker(t, item.date)
-          t.title.font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+          t.title(redacted).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
           PaceBar(s, t, marker: pace, palette: palette)
           Text(t.amounts).font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
         } else {

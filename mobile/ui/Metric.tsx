@@ -53,7 +53,6 @@ export function Metric({
     unit = nutrient ? catalog[nutrient][1] : "kcal",
     pace = nutrient ? round(goal * marker) : Math.round(goal * marker),
     state = status(direction, value, goal, pace, unknown);
-  const height = 12;
   const name = nutrient ? catalog[nutrient][0] : "Calories";
   const [base, added] = activity ? activityText(activity).split(" + ") : [];
   const check = state === "met" ? " ✓" : "";
@@ -65,7 +64,12 @@ export function Metric({
           {check}
         </Text>
       )}
-      <View style={[s.group, !stack && { alignItems: "baseline" }]}>
+      <View
+        style={[
+          s.group,
+          !stack && { alignItems: "baseline", flexWrap: "wrap" },
+        ]}
+      >
         <View
           style={{
             flexDirection: "row",
@@ -84,7 +88,9 @@ export function Metric({
           <Text style={[s.bold, { color }]}>
             {nutrient && unit + " "}
             {unknown
-              ? "known"
+              ? state === "over"
+                ? "known, over"
+                : "known"
               : state === "met"
                 ? "logged"
                 : value > goal
@@ -105,7 +111,7 @@ export function Metric({
         </Text>
       )}
       <View
-        style={[s.track, { height }]}
+        style={s.track}
         accessible
         role="img"
         aria-label={`${name}, ${direction}, ${nutrient ? "at this intake" : "by now"} ${shown(nutrient ? goal * marker : pace, unit)} ${unit}, ${state}${unknown ? `, ${unknown} ${unknown === 1 ? "meal" : "meals"} unknown` : ""}`}
@@ -116,7 +122,7 @@ export function Metric({
             style={{
               position: "absolute",
               right: 0,
-              height,
+              height: 12,
               borderRadius: 6,
               backgroundColor: mint,
               opacity: 0.55,
@@ -127,7 +133,7 @@ export function Metric({
         <View
           style={{
             backgroundColor: color,
-            height,
+            height: 12,
             borderRadius: 6,
             width: (Math.min(100, (value / goal) * 100) + "%") as `${number}%`,
           }}
@@ -135,7 +141,7 @@ export function Metric({
         <View
           style={{
             position: "absolute",
-            height: height + 8,
+            height: 20,
             width: 3,
             top: -4,
             borderRadius: 2,

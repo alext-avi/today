@@ -146,12 +146,12 @@ struct TodayView: View {
           VStack(alignment: .leading, spacing: inner) {
             ViewThatFits(in: .horizontal) {
               HStack(spacing: 0) {
-                t.title.bold()
+                t.title(redacted).bold()
                 Spacer(minLength: 5)
                 Text(t.amounts)
               }
               // As one text, the name and amount shrink together.
-              (t.title.bold() + Text("  " + t.amounts)).minimumScaleFactor(0.5)
+              (t.title(redacted).bold() + Text("  " + t.amounts)).minimumScaleFactor(0.5)
             }.font(.caption).lineLimit(1)
             PaceBar(s, t, marker: marker, palette: palette)
           }
@@ -180,7 +180,7 @@ struct TodayWidget: Widget {
   }
   private var configuration: some WidgetConfiguration {
     StaticConfiguration(kind: "TodayWidget", provider: Provider()) { TodayView(entry: $0) }
-      .configurationDisplayName("Today").description("Pace, calories and pinned daily targets.")
+      .configurationDisplayName("Today").description("Calories and pinned daily targets.")
       .supportedFamilies([.systemSmall, .systemMedium])
   }
 }

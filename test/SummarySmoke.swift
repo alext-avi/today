@@ -66,6 +66,15 @@ struct SummarySmoke {
     let little = try bar(#"{"calories":2410,"protein":0,"activity":10}"#)
     precondition(little.spoken.hasSuffix(", less than 1 percent of the goal from activity"))
     precondition(nutrient.added == 0 && nutrient.fraction == 0.5)
+    // Drawn without a GPU, for CI.
+    func picture(_ view: some View) -> Data {
+      let c = CGContext(
+        data: nil, width: 100, height: 20, bitsPerComponent: 8, bytesPerRow: 400,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+      ImageRenderer(content: view.frame(width: 100, height: 20)).render { _, draw in draw(c) }
+      return Data(bytes: c.data!, count: 8000)
+    }
     // The words that aren't drawn are still spoken.
     precondition(nutrient.spoken == "min, Behind, 15 g left. Progress 50 percent, pace 70 percent")
     let amounts = try summary(active).metrics[0].amounts
@@ -77,19 +86,18 @@ struct SummarySmoke {
       let t = DailyTarget(
         key: "fiber", direction: direction, amount: 30, total: total, unknown: 0, pinned: true)
       precondition(t.outcome == outcome, "\(direction) \(total)")
+      let mark = outcome.map { $0 == "met" ? "✓" : "!" }
+      func words(_ reasons: RedactionReasons) -> Data {
+        picture(t.title(reasons).font(.system(size: 12)))
+      }
+      precondition(words([]) == picture(Text("Fiber" + (mark.map { " " + $0 } ?? "")).font(.system(size: 12))))
+      precondition(words(.privacy) == picture(Text("Fiber").font(.system(size: 12))), "no mark when hidden")
     }
     let off = try bar(#"{"calories":2000,"protein":0}"#)
     precondition(off.added == 0 && !off.spoken.contains("activity"))
-    // With private content hidden, every bar looks the same. Drawn without a GPU, for CI.
+    // With private content hidden, every bar looks the same.
     func drawn(_ bar: PaceBar, _ reasons: RedactionReasons) -> Data {
-      let c = CGContext(
-        data: nil, width: 100, height: 20, bitsPerComponent: 8, bytesPerRow: 400,
-        space: CGColorSpaceCreateDeviceRGB(),
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-      ImageRenderer(
-        content: bar.frame(width: 100, height: 20).environment(\.redactionReasons, reasons)
-      ).render { _, draw in draw(c) }
-      return Data(bytes: c.data!, count: 8000)
+      picture(bar.environment(\.redactionReasons, reasons))
     }
     precondition(drawn(calories, []) != drawn(nutrient, []))
     precondition(drawn(calories, .privacy) == drawn(nutrient, .privacy))
@@ -97,7 +105,7 @@ struct SummarySmoke {
     func detail(_ goal: Double, _ total: Double, _ key: String = "protein") -> (String, String) {
       let t = DailyTarget(
         key: key, direction: "max", amount: goal, total: total, unknown: 0, pinned: true)
-      return (t.intake, t.detail(1))
+      return (t.amounts, t.detail(1))
     }
     precondition(detail(30, 18.462) == ("18 / 30 g", "Within · 12 g left"))
     precondition(detail(30, 18.5) == ("19 / 30 g", "Within · 11 g left"), "the amounts add up")
@@ -145,7 +153,7 @@ struct SummarySmoke {
     // Repeats, unpinned and removed goals are skipped, and never leave it empty.
     check(three, ["fiber", "fiber", "iron", "sodium"], 2, ["calories", "fiber"], 0)
     check(three, ["iron", "sodium"], 1, ["calories", "protein"], 2)
-    precondition(three.shown(["vitaminD"], limit: 1).rows[1].intake == "2+ / 10 µg")
+    precondition(three.shown(["vitaminD"], limit: 1).rows[1].amounts == "2+ / 10 µg")
     // Pace in the widget header. Waking hours are 07:00 to 23:00, so half are gone at 15:00.
     let clock = ISO8601DateFormatter()
     let mid = clock.date(from: "2026-12-28T15:00:00Z")!

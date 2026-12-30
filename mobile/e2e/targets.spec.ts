@@ -70,11 +70,20 @@ test("calorie minimum with optional fiber and saturated fat, including unknown",
         description: "Fruit",
         serving: "1",
         estimated: true,
-        calories: 120,
+        calories: 1300,
+        nutrients: { saturatedFat: 3 },
       },
     });
+    // Just wide enough for one column. Long amounts move below the number in one piece.
+    await page.setViewportSize({ width: 340, height: 800 });
     await page.reload();
     await expect(page.getByLabel(/meals? unknown/).first()).toBeVisible();
+    await expect(page.getByText("known, over")).toBeVisible();
+    await expect(page.getByText("logged ✓")).toBeVisible();
+    const box = (text: RegExp) => page.getByText(text).boundingBox();
+    expect((await box(/ \/ 2,000$/))!.height).toBe(
+      (await box(/ \/ 10 g$/))!.height,
+    );
     await page.screenshot({ path: info.outputPath("targets.png") });
     const summary = await (await request.get("/v1/today", { headers })).json();
     for (const m of summary.entries.filter(

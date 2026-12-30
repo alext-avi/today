@@ -128,20 +128,20 @@ struct DailyTarget: Codable {
   var nutrient: NutrientKey? { NutrientKey(rawValue: key) }
   var label: String { nutrient?.label ?? key }
   var unit: String { nutrient?.unit ?? "" }
-  var intake: String {
-    quantityTotal(total, unit, unknown: unknown) + " / " + quantity(amount, unit) + " " + unit
-  }
   // Beside the name "Calories", the number needs no unit.
-  var amounts: String { key == "calories" ? intake.replacingOccurrences(of: " kcal", with: "") : intake }
+  var amounts: String {
+    quantityTotal(total, unit, unknown: unknown) + " / " + quantity(amount, unit)
+      + (key == "calories" ? "" : " " + unit)
+  }
   // A minimum that is met or a maximum that is passed.
   var outcome: String? {
     direction == "min" ? (total >= amount ? "met" : nil) : (total > amount ? "over" : nil)
   }
-  // The name, with a check or an exclamation mark for that.
-  var title: Text {
-    guard let outcome else { return Text(label) }
-    let symbol = Image(systemName: outcome == "met" ? "checkmark" : "exclamationmark")
-    return Text(label) + Text(" ") + Text(symbol).accessibilityLabel(outcome)
+  // The name, with a check or an exclamation mark for that. As text, the mark shrinks with
+  // the name. iOS hides private text block by block, so an extra block would give it away.
+  func title(_ redacted: RedactionReasons) -> Text {
+    guard let outcome, !redacted.contains(.privacy) else { return Text(label) }
+    return Text(label) + Text(outcome == "met" ? " ✓" : " !").accessibilityLabel(", " + outcome)
   }
   var missing: String { unknown > 0 ? " · " + String(unknown) + " unknown" : "" }
   // Distance from the pace marker, without the noise of decimal arithmetic.
@@ -149,12 +149,11 @@ struct DailyTarget: Codable {
     ((total - amount * fraction) * 1_000_000).rounded() / 1_000_000
   }
   func state(_ fraction: Double) -> String {
+    if let outcome { return outcome.capitalized }
     if direction == "min" {
-      if total >= amount { return "✓ Met" }
       if unknown > 0 { return "Incomplete" }
       return gap(fraction) < 0 ? "Behind" : "On pace"
     }
-    if total > amount { return "Over" }
     if total >= amount * 0.8 || gap(fraction) > 0 { return "Nearing" }
     return unknown > 0 ? "Incomplete" : "Within"
   }
@@ -469,7 +468,7 @@ struct PaceBar: View {
     self.marker = marker
     tint = calories ? palette.calories : palette.protein
     activity = palette.protein
-    detail = t.direction + ", " + t.detail(marker).replacingOccurrences(of: "✓ ", with: "").replacingOccurrences(of: " · ", with: ", ")
+    detail = t.direction + ", " + t.detail(marker).replacingOccurrences(of: " · ", with: ", ")
   }
   var spoken: String {
     let share = Int((added * 100).rounded())
@@ -492,7 +491,7 @@ struct PaceBar: View {
               x: max(0, geo.size.width - 2) * marker)
         }.opacity(hidden ? 0 : 1)
       }.frame(height: geo.size.height)
-    }.frame(height: 8).accessibilityLabel(hidden ? "Progress hidden" : spoken)
+    }.frame(height: 8).accessibilityElement().accessibilityLabel(hidden ? "Progress hidden" : spoken)
   }
 }
 
