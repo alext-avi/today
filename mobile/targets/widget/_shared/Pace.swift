@@ -490,7 +490,7 @@ struct PaceBar: View {
             let start = parts[..<i].reduce(0) { $0 + $1.share }
             let eaten = min(1, max(0, (fraction - start) / part.share))
             ZStack(alignment: .leading) {
-              Capsule().fill(part.label == nil ? .white.opacity(0.22) : part.color.opacity(0.4))
+              Capsule().fill(part.label == nil ? .white.opacity(0.22) : part.color.opacity(0.6))
               Capsule().fill(part.color).frame(width: width * part.share * eaten)
             }.frame(width: width * part.share)
           }

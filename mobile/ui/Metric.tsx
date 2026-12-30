@@ -94,7 +94,7 @@ export function Metric({
                 flex: p.kcal,
                 height: 9,
                 borderRadius: 6,
-                backgroundColor: p.id ? p.color + "66" : "#ffffff25",
+                backgroundColor: p.id ? p.color + "99" : "#ffffff25",
               }}
             >
               <View
