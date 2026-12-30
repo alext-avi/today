@@ -21,8 +21,8 @@ import {
 import {
   asShown,
   credit,
-  share,
   levels,
+  share,
   type Activity,
   type Level,
 } from "../mobile/activity.ts";
@@ -287,12 +287,36 @@ export function diary(
   // can create a regular. Replays and stale revisions change zero rows.
   const favoriteGuard =
     "NOT EXISTS (SELECT 1 FROM regulars WHERE user_id=? AND name=?) AND (SELECT count(*) FROM regulars WHERE user_id=?)<100";
+  // The goals that apply today, for later. Belongs in the batch of every change to a
+  // goal or activity, and of a logged meal. The same goals write nothing.
+  const keepGoals = () =>
+    sql(
+      `INSERT INTO day_goals(user_id,day,calories,direction,targets)
+      SELECT ?1,?2,
+        settings.calories+coalesce(iif(activity_day=?2,
+          CAST(round((activity_moving*json_extract(?4,'$.'||activity||'.moving')
+            +activity_other*json_extract(?4,'$.'||activity||'.other'))/10)*10 AS INTEGER),NULL),0),
+        direction,
+        (SELECT json_group_array(json_object('key',key,'amount',amount,'direction',direction))
+          FROM (SELECT key,amount,direction FROM nutrient_targets WHERE user_id=?1 ORDER BY key))
+      FROM users LEFT JOIN settings ON user_id=users.id WHERE users.id=?1 AND zone=?3
+      ON CONFLICT(user_id,day) DO UPDATE SET calories=excluded.calories,
+        direction=excluded.direction,targets=excluded.targets
+      WHERE (day_goals.calories,day_goals.direction,day_goals.targets)
+        IS NOT (excluded.calories,excluded.direction,excluded.targets)`,
+      user,
+      day,
+      zone,
+      JSON.stringify(share),
+    );
+  const change = async (...queries: D1PreparedStatement[]) =>
+    (await db.batch([...queries, keepGoals()]))[0];
   async function writeMeal(
     statement: D1PreparedStatement,
     favorite: string | undefined,
     item: z.infer<typeof food> | null,
   ) {
-    if (!favorite) return statement.run();
+    if (!favorite) return change(statement);
     if (!item) throw new Conflict("Missing food");
     const regular = food.parse({
       description: item.description,
@@ -301,7 +325,7 @@ export function diary(
       nutrients: values(item),
       estimated: item.estimated,
     });
-    const [result] = await db.batch([
+    return change(
       statement,
       sql(
         "INSERT INTO regulars(user_id,name,food) SELECT ?,?,? WHERE changes()=1",
@@ -309,8 +333,7 @@ export function diary(
         favorite,
         JSON.stringify(regular),
       ),
-    ]);
-    return result;
+    );
   }
   const goalsQuery = () =>
     sql(
@@ -412,35 +435,9 @@ export function diary(
       ),
     );
   }
-  // The day's calories and the targets in effect, read from the diary as it is now.
-  // A day only gets a row when something changes, and equal numbers write nothing.
-  const saveDay = () =>
-    sql(
-      `INSERT INTO days(user_id,day,calories,goal,direction,targets)
-      SELECT ?1,?2,
-        (SELECT coalesce(sum(calories),0) FROM entries WHERE user_id=?1 AND day=?2 AND deleted=0),
-        settings.calories+coalesce(iif(activity_day=?2,
-          CAST(round((activity_moving*json_extract(?4,'$.'||activity||'.moving')
-            +activity_other*json_extract(?4,'$.'||activity||'.other'))/10)*10 AS INTEGER),NULL),0),
-        direction,
-        (SELECT json_group_array(json_object('key',key,'amount',amount,'direction',direction))
-          FROM (SELECT key,amount,direction FROM nutrient_targets WHERE user_id=?1 ORDER BY key))
-      FROM users LEFT JOIN settings ON user_id=users.id WHERE users.id=?1 AND zone=?3
-      ON CONFLICT(user_id,day) DO UPDATE SET calories=excluded.calories,goal=excluded.goal,
-        direction=excluded.direction,targets=excluded.targets
-      WHERE (days.calories,days.goal,days.direction,days.targets)
-        IS NOT (excluded.calories,excluded.goal,excluded.direction,excluded.targets)`,
-      user,
-      day,
-      zone,
-      JSON.stringify(share),
-    );
-  const today = () => refreshed([]);
-  const changed = () => refreshed([saveDay()]);
-  async function refreshed(first: D1PreparedStatement[]) {
-    const [goals, meals, saved, frequent, pantryRows, slotRows, targetRows] = (
+  async function today() {
+    const [goals, meals, saved, frequent, pantryRows, slotRows, targetRows] =
       await db.batch<Record<string, unknown>>([
-        ...first,
         goalsQuery(),
         sql(
           "SELECT " +
@@ -468,8 +465,7 @@ export function diary(
           user,
         ),
         targetsQuery(),
-      ])
-    ).slice(first.length);
+      ]);
     const entries = (meals.results as Meal[]).map((m) => ({
       ...decode(m),
       estimated: !!m.estimated,
@@ -632,18 +628,23 @@ export function diary(
       }
       case "remove_target": {
         const { key } = removeTarget.parse(input);
-        await sql(
-          "DELETE FROM nutrient_targets WHERE user_id=? AND key=?",
-          user,
-          key,
-        ).run();
+        await change(
+          sql(
+            "DELETE FROM nutrient_targets WHERE user_id=? AND key=?",
+            user,
+            key,
+          ),
+        );
         break;
       }
       case "set_target": {
         const t = setTarget.parse(input),
           amount = convert(t);
-        if (t.key === "calories") await saveSettings(amount, t.direction).run();
-        else await upsert({ ...t, key: t.key, amount }).run();
+        await change(
+          t.key === "calories"
+            ? saveSettings(amount, t.direction)
+            : upsert({ ...t, key: t.key, amount }),
+        );
         break;
       }
       case "set_goals": {
@@ -673,21 +674,23 @@ export function diary(
           queries.push(
             upsert({ key: "protein", amount: g.protein, direction: "min" }),
           );
-        await db.batch(queries);
+        await change(...queries);
         break;
       }
       case "set_activity": {
         const { level, calories } = schemas.set_activity.parse(input);
         // An existing goal may already assume some activity. Never start adding to
         // it without a base goal given for this.
-        const { meta } = await sql(
-          level === "off"
-            ? "UPDATE settings SET calories=coalesce(?2,calories),activity=NULL,activity_id=NULL,activity_day=NULL,activity_moving=NULL,activity_other=NULL WHERE user_id=?1"
-            : "UPDATE settings SET calories=coalesce(?2,calories),activity=?3,activity_id=coalesce(activity_id,?4) WHERE user_id=?1 AND (activity IS NOT NULL OR ?2 IS NOT NULL)",
-          user,
-          calories ?? null,
-          ...(level === "off" ? [] : [level, crypto.randomUUID()]),
-        ).run();
+        const { meta } = await change(
+          sql(
+            level === "off"
+              ? "UPDATE settings SET calories=coalesce(?2,calories),activity=NULL,activity_id=NULL,activity_day=NULL,activity_moving=NULL,activity_other=NULL WHERE user_id=?1"
+              : "UPDATE settings SET calories=coalesce(?2,calories),activity=?3,activity_id=coalesce(activity_id,?4) WHERE user_id=?1 AND (activity IS NOT NULL OR ?2 IS NOT NULL)",
+            user,
+            calories ?? null,
+            ...(level === "off" ? [] : [level, crypto.randomUUID()]),
+          ),
+        );
         if (!meta.changes && !(await today()).goals)
           throw new Conflict("Set a calorie goal first.");
         if (!meta.changes)
@@ -821,7 +824,7 @@ export function diary(
             ).all<{ id: string }>()
           ).results.map((r) => r.id);
         const reply = async (ids: string[]) => {
-          const result = await changed();
+          const result = await today();
           return {
             ...result,
             logged: result.entries.filter((e) => ids.includes(e.id)),
@@ -1003,7 +1006,7 @@ export function diary(
       default:
         throw new Conflict("Unknown operation");
     }
-    return action === "get_today" ? today() : changed();
+    return today();
   }
   return {
     user,
@@ -1016,16 +1019,18 @@ export function diary(
     async saveActivity(raw: unknown) {
       const total = activityTotal.parse(raw);
       if (total.day === day)
-        await sql(
-          "UPDATE settings SET activity_day=?2,activity_moving=?3,activity_other=?4 WHERE user_id=?1 AND activity_id=?5 AND EXISTS(SELECT 1 FROM users WHERE id=?1 AND zone=?6)",
-          user,
-          day,
-          total.reading?.moving ?? null,
-          total.reading?.other ?? null,
-          total.id,
-          total.zone,
-        ).run();
-      return changed();
+        await change(
+          sql(
+            "UPDATE settings SET activity_day=?2,activity_moving=?3,activity_other=?4 WHERE user_id=?1 AND activity_id=?5 AND EXISTS(SELECT 1 FROM users WHERE id=?1 AND zone=?6)",
+            user,
+            day,
+            total.reading?.moving ?? null,
+            total.reading?.other ?? null,
+            total.id,
+            total.zone,
+          ),
+        );
+      return today();
     },
     async welcomeGoals(raw: unknown) {
       const patch = welcomeGoals.parse(raw);
@@ -1061,7 +1066,7 @@ export function diary(
           ),
         );
       try {
-        await db.batch(queries);
+        await change(...queries);
       } catch (error) {
         if (
           error instanceof Error &&
@@ -1074,7 +1079,7 @@ export function diary(
           );
         throw error;
       }
-      return changed();
+      return today();
     },
     changes: async (after: number) =>
       (
