@@ -72,7 +72,7 @@ private func whole(_ value: Double) -> Double { thousandths(value).rounded() }
 // iron isn't 1. `shown` in nutrients.ts matches it.
 func quantity(_ value: Double, _ unit: String) -> String {
   let v = unit == "g" ? whole(value) : thousandths(value)
-  return value > 0 && v == 0 ? "<1" : v.formatted()
+  return value > 0 && v == 0 ? "<" + 1.formatted() : v.formatted()
 }
 // The same for Siri, which says so when that isn't exactly the amount.
 func spokenQuantity(_ value: Double, _ unit: String) -> String {
@@ -89,7 +89,7 @@ func quantityTotal(_ value: Double, _ unit: String, unknown: Int) -> String {
 func quantityGap(_ goal: Double, _ value: Double, _ unit: String) -> String {
   guard unit == "g" else { return quantity(abs(goal - value), unit) }
   let exact = thousandths(abs(goal - value))
-  if exact < 1 { return exact > 0 ? "<1" : "0" }
+  if exact < 1 { return quantity(exact > 0 ? 0.1 : 0, unit) }
   return quantity(abs(whole(goal) - whole(value)), unit)
 }
 struct DailyTarget: Codable {
@@ -148,14 +148,16 @@ struct HeaderPace {
     let rule: FloatingPointRoundingRule =
       t.unknown == 0 ? .toNearestOrAwayFromZero : least && diff < 0 ? .up : .down
     let amount = ((size * scale * 10000).rounded() / 10000).rounded(rule) / scale
-    // Over the limit, match the row.
+    // Match the row where it shows the same gap: over the limit, and once the marker is at
+    // the end.
+    let same = t.unit == "g" ? t.unknown == 0 && (over || fraction == 1) : over
     let shown =
-      over && (t.unknown == 0 || t.unit != "g")
+      same
       ? quantityGap(t.amount, t.total, t.unit) : quantity(amount, t.unit)
     // Foods with an unknown amount can only raise the total.
     let rest = " under, \(t.unknown) unknown"
     let mayRise = !least && diff < 0 && t.unknown > 0
-    guard shown != "0" else {
+    guard shown != quantity(0, t.unit) else {
       self.init(
         label: label,
         gap: over
@@ -175,7 +177,8 @@ struct HeaderPace {
       ? "over limit"
       : least ? (diff < 0 ? "behind" : "ahead") : (diff < 0 ? "under pace" : "over pace")
     var unit = t.nutrient?.spokenUnit ?? t.unit
-    if shown == "1" || shown == "<1" { unit = String(unit.dropLast()) }
+    let one = quantity(1, t.unit)
+    if shown == one || shown == "<" + one { unit = String(unit.dropLast()) }
     let said = shown.replacingOccurrences(of: "<", with: "less than ")
     if mayRise {
       self.init(

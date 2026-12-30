@@ -174,6 +174,10 @@ struct SummarySmoke {
       "Fat pace, less than 1 gram over limit")
     pace(
       day(1000, [goal("fat", "max", 65, 75.6, unknown: 1)]), "fat", "Fat pace · 10+ g over limit")
+    // Once the day's calories are eaten, what's behind is also what's left.
+    pace(day(2000, [goal("fiber", "min", 30, 18.5)]), "fiber", "Fiber pace · 11 g behind")
+    pace(day(2000, [goal("fiber", "min", 30, 29.5)]), "fiber", "Fiber pace · <1 g behind")
+    pace(day(2000, [goal("fat", "max", 65, 40.5)]), "fat", "Fat pace · 24 g under pace")
     pace(day(1000, [goal("fiber", "min", 30, 12.7)]), "fiber", "Fiber pace · 2 g behind")
     pace(day(1000, [goal("fiber", "min", 30, 14.7)]), "fiber", "Fiber pace · just behind")
     pace(
