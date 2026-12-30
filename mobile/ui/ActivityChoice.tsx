@@ -149,12 +149,12 @@ export function ActivityChoice({
     ? ""
     : reading === "off"
       ? "This iPhone isn’t sending your activity."
-      : activity.calories !== null || reading === "waiting"
-        ? ""
-        : reading === "failed"
-          ? "Couldn’t read Apple Health. Today will try again."
-          : reading === "unsent"
-            ? "Couldn’t update your activity. Today will try again."
+      : reading === "unsent"
+        ? "Couldn’t update your activity. Today will try again."
+        : activity.calories !== null || reading === "waiting"
+          ? ""
+          : reading === "failed"
+            ? "Couldn’t read Apple Health. Today will try again."
             : "No activity found in Apple Health yet.";
   const no = skip && !activity && (
     <Button muted text="No thanks" disabled={busy} press={skip} />

@@ -53,6 +53,9 @@ import Foundation
     check(
       [], [workout(6.5, 7.25, 90, distance: false), run], 600, 60,
       "a run isn't lost to a workout that overlaps it")
+    let second = workout(7, 8, 400)
+    check([], [run, second], 600, 0, "two recordings with the same start count the larger")
+    check([], [second, run], 600, 0, "whichever Health lists first")
     check([], [workout(-1, 1, 400)], 200, 0, "a workout across midnight is shared between days")
     check(
       steps((-0.5, 0, 500), (0, 1 / 6, 100)), [workout(-0.5, 0.5, 600)], 100, 0,
