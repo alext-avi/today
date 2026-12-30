@@ -92,7 +92,6 @@ struct TodayView: View {
   private var palette: TodayPalette { TodayPalette(name: appearance, systemDark: scheme == .dark) }
   let entry: Entry
   var chosen: [String] = []
-  var metric: String? = nil
   @Environment(\.widgetFamily) var family
   @Environment(\.redactionReasons) private var redacted
   @ScaledMetric(relativeTo: .caption) private var mark = 14.0
@@ -120,7 +119,7 @@ struct TodayView: View {
   }
   // The pace is only spoken. The bars show it.
   private func header(_ hidden: Int) -> some View {
-    let pace = ready?.pace(metric, entry.date)
+    let pace = ready?.pace(entry.date)
     // Without goals, the widget asks for them. If that is old news, say so.
     let since = (ready ?? entry.summary.flatMap { $0.valid(entry.date) ? $0 : nil })?.staleSince(
       entry.date)

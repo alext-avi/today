@@ -179,7 +179,14 @@ struct SummarySmoke {
     func pace(
       _ s: Summary, _ key: String?, _ text: String, _ spoken: String? = nil, at date: Date? = nil
     ) {
-      let got = s.pace(key, date ?? mid)
+      // With a key, that metric's own wording. Without one, what a widget speaks.
+      let at = date ?? mid
+      let got =
+        key == nil
+        ? s.pace(at)
+        : s.metrics.first { $0.key == key }.map {
+          HeaderPace($0, label: HeaderPace.label($0.key)!, fraction: s.marker($0, at))
+        }
       let line = got.map { $0.label + " · " + $0.gap } ?? "none"
       precondition(line == text, "\(line) is not \(text)")
       if let spoken { precondition(got?.spoken == spoken, "\(got?.spoken ?? "") is not \(spoken)") }
@@ -208,8 +215,8 @@ struct SummarySmoke {
     pace(day(1000, []), "calories", "Calorie pace · on pace")
     // Minimums and maximums.
     pace(day(1000, [goal("fiber", "min", 30, 20)]), "fiber", "Fiber pace · 5 g ahead")
-    // A chosen nutrient wins over protein, which is only the default.
-    pace(day(1000, [protein, goal("fiber", "min", 30, 20)]), "fiber", "Fiber pace · 5 g ahead")
+    // Protein comes first, wherever it is in the list.
+    pace(day(1000, [goal("fiber", "min", 30, 20), protein]), nil, "Protein pace · 10 g behind")
     pace(day(1000, [goal("fiber", "min", 30, 30)]), "fiber", "Fiber pace · 15 g ahead")
     pace(day(1000, [goal("sodium", "max", 2300, 900)]), "sodium", "Sodium pace · 250 mg under pace")
     pace(day(1000, [goal("sodium", "max", 2300, 1200)]), "sodium", "Sodium pace · 50 mg over pace")
@@ -305,16 +312,10 @@ struct SummarySmoke {
     // 3 * 0.6 is a hair less than 1.8.
     precondition(goal("iron", "max", 3, 1.8).state(day(1200, []).proteinFraction) == "Within")
     pace(day(2000, [], direction: "min"), "calories", "Calorie pace · " + quantity(1000, "kcal") + " kcal ahead")
-    // Unpinning and removing have identical header output.
-    pace(day(1000, [protein]), "iron", "Calorie pace · on pace")
-    pace(
-      day(1000, [protein, goal("iron", "min", 18, 2, pinned: false)]), "iron",
-      "Calorie pace · on pace")
-    pace(day(1000, [protein]), "retired", "Protein pace · 10 g behind")
     pace(day(0, [], budget: 0), nil, "none")
     // Yesterday's totals say nothing about today.
     let tomorrow = mid.addingTimeInterval(86400)
-    pace(day(1000, [protein]), "protein", "none", at: tomorrow)
+    pace(day(1000, [protein]), nil, "none", at: tomorrow)
     // A widget refreshes about every 20 minutes. Only show the time when that stopped.
     let s = day(1000, [])
     precondition(s.staleSince(mid) == nil)
@@ -323,7 +324,7 @@ struct SummarySmoke {
     precondition(day(1000, [], asOf: "").staleSince(mid) == nil)
     precondition(HeaderPace.label("calories") == "Calorie pace")
     precondition(HeaderPace.label("retired") == nil)
-    print("The widget header shows the pace of one metric")
+    print("The widget header speaks the pace of one metric")
     print("Widgets show the chosen goals and count the hidden ones")
     print("New accounts are asked to set goals, not refresh")
   }
