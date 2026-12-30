@@ -153,4 +153,49 @@ test("a slow save can't close a page opened since, and Goals waits for it", asyn
   answer();
   await expect(page.getByText(/ \/ 1,900 kcal/)).toBeVisible();
   expect(asked).toEqual([]);
+  // An edit made after tapping Save goals stays, still unsaved.
+  await page.getByLabel("Settings", { exact: true }).click();
+  await goals.click();
+  await calories.fill("1800");
+  sent = page.waitForRequest("**/v1/set_goals");
+  await click("Save goals");
+  await sent;
+  await calories.fill("1700");
+  await page.getByLabel("Close", { exact: true }).click();
+  answer();
+  await expect(back).toBeEnabled();
+  await back.click();
+  await expect(calories).toHaveValue("1700");
+  expect(asked).toEqual(Array(2).fill("Discard your changes?"));
+  // Neither are goals that couldn't be saved.
+  await page.unroute("**/v1/set_goals");
+  await page.route("**/v1/set_goals", (r) => r.abort());
+  await click("Save goals");
+  await expect(back).toBeEnabled();
+  await back.click();
+  await expect(calories).toHaveValue("1700");
+  expect(asked).toHaveLength(3);
+});
+
+test("diagnostics opened while an account page loads still arrive", async ({
+  page,
+}) => {
+  let answer = () => {};
+  await page.route("**/v1/account", async (r) => {
+    await new Promise<void>((done) => (answer = done));
+    await r.continue();
+  });
+  await page.goto("/");
+  await expect(page.getByText(/By now/)).toBeVisible();
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await page.getByLabel("Settings", { exact: true }).click();
+  const asked = page.waitForRequest("**/v1/account");
+  await click("Account");
+  await asked;
+  await click("Back");
+  await click("Diagnostics");
+  const events = page.waitForResponse("**/v1/diagnostics");
+  answer();
+  await events;
 });

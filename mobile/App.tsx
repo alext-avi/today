@@ -148,7 +148,7 @@ function Dashboard() {
       await flush(key);
       const result = await api<{ events: EventRow[] }>(key, "diagnostics");
       setEvents(result.events);
-    });
+    }, true);
   }
   const [panel, setPanel] = useState<Panel>(null),
     // Shows active energy on this phone. Counting it is a separate choice.
@@ -267,7 +267,7 @@ function Dashboard() {
       if (to === "goals") editGoals();
       else setPanel(to);
     };
-    if (panel === "goals" && goalForm !== savedForm && !saving)
+    if (panel === "goals" && goalForm !== savedForm)
       confirm(
         "Discard your changes?",
         "Your new goals aren’t saved yet.",
@@ -386,9 +386,10 @@ function Dashboard() {
       await Storage.removeItem("counting");
     }
     if (action !== "today" && action !== "set_activity")
-      // Only the panel that sent the change closes, not one opened since.
+      // Only the panel that sent the change closes, not one opened since or goals
+      // edited since.
       setPanel((now) =>
-        now !== panel
+        now !== panel || (now === "goals" && form.current !== goalForm)
           ? now
           : [
                 "save_pantry",
@@ -601,6 +602,9 @@ function Dashboard() {
     wake < sleep;
   // What Save goals sends, to tell whether anything is unsaved.
   const goalForm = JSON.stringify([cal, mode, list, wake, sleep]);
+  const form = useRef("");
+  form.current = goalForm;
+  // The goals on the server, or on their way there.
   const [savedForm, setSavedForm] = useState("");
   function editGoals() {
     const goals = data?.goals;
@@ -1506,8 +1510,9 @@ function Dashboard() {
                     !validHours
                   }
                   press={() =>
-                    run(() =>
-                      refresh(key, "set_goals", {
+                    run(() => {
+                      setSavedForm(goalForm);
+                      return refresh(key, "set_goals", {
                         calories: Number(cal),
                         calorieDirection: mode,
                         targets: chosen.map((t) => ({
@@ -1516,8 +1521,11 @@ function Dashboard() {
                         })),
                         wake,
                         sleep,
-                      }),
-                    )
+                      }).catch((e) => {
+                        setSavedForm("");
+                        throw e;
+                      });
+                    })
                   }
                 />
                 {current?.slots && (
