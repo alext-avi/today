@@ -383,6 +383,17 @@ test("server code can't change after the Codex review", () => {
     git("switch", "-q", "feature");
     merge({ "worker/a.js": "2\n" });
     assert.ok(!same(read), "a conflict in the server resolved by hand");
+    git("switch", "-q", "main");
+    commit({ "worker/é.js": "1\n" });
+    git("switch", "-qc", "accent");
+    const accent = commit({ "worker/é.js": "2\n" });
+    assert.ok(!same(read), "another pull request's commit");
+    git("switch", "-q", "main");
+    git("rm", "-q", "worker/é.js");
+    git("commit", "-qm", "x");
+    git("switch", "-q", "accent");
+    merge({ "worker/é.js": "2\n" });
+    assert.ok(!same(accent), "a conflict on a name that Git quotes");
     assert.ok(!same("0".repeat(40)), "an unknown commit");
   } finally {
     rmSync(cwd, { recursive: true, force: true });

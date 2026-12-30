@@ -196,12 +196,11 @@ export function sameServer(read, head, main = "origin/main", cwd = ".") {
   const git = (...args) => spawnSync("git", args, { cwd, encoding: "utf8" });
   const base = git("merge-base", main, head).stdout.trim();
   const [merged, ...conflicts] = git(
-    ...["merge-tree", "--write-tree", "--name-only", "--no-messages"],
+    ...["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z"],
     ...[read, base],
-  )
-    .stdout.trim()
-    .split("\n");
+  ).stdout.split("\0");
   return (
+    git("merge-base", "--is-ancestor", read, head).status === 0 &&
     !conflicts.some((path) => server.some((s) => path.startsWith(s))) &&
     git(
       ...["diff", "--quiet", "--no-relative", "--no-textconv"],
