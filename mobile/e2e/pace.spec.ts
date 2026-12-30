@@ -6,7 +6,8 @@ test("set and persist a waking window", async ({ page }) => {
     bed = page.getByLabel("Bedtime · 24h");
   await wake.fill("06:00");
   await bed.fill("05:00");
-  await page.getByLabel("Calories · kcal").fill("2000");
+  const calories = page.getByLabel("Calories · kcal");
+  await calories.fill("2000");
   await page.getByLabel("Protein · g").fill("150");
   const save = page.getByRole("button", { name: "Save goals" });
   await expect(save).toBeDisabled();
@@ -18,4 +19,12 @@ test("set and persist a waking window", async ({ page }) => {
   await page.getByLabel("Settings", { exact: true }).click();
   await expect(wake).toHaveValue("06:00");
   await expect(bed).toHaveValue("23:00");
+  // The demo day has at least 360 kcal.
+  await calories.fill("350");
+  await save.click();
+  await expect(page.getByText("over", { exact: true })).toBeVisible();
+  await page.getByLabel("Settings", { exact: true }).click();
+  await calories.fill("2000");
+  await save.click();
+  await expect(page.getByText(/ \/ 2,000$/)).toBeVisible();
 });

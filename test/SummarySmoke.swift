@@ -90,6 +90,7 @@ struct SummarySmoke {
       func words(_ reasons: RedactionReasons) -> Data {
         picture(t.title(reasons).font(.system(size: 12)))
       }
+      precondition((words([]) == words(.privacy)) == (outcome == nil), "the mark is drawn")
       precondition(words([]) == picture(Text("Fiber" + (mark.map { " " + $0 } ?? "")).font(.system(size: 12))))
       precondition(words(.privacy) == picture(Text("Fiber").font(.system(size: 12))), "no mark when hidden")
     }

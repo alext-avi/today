@@ -151,7 +151,7 @@ struct TodayView: View {
                 Text(t.amounts)
               }
               // As one text, the name and amount shrink together.
-              (t.title(redacted).bold() + Text("  " + t.amounts)).minimumScaleFactor(0.5)
+              (t.title(redacted).bold() + Text("  " + t.amounts)).minimumScaleFactor(0.45)
             }.font(.caption).lineLimit(1)
             PaceBar(s, t, marker: marker, palette: palette)
           }
