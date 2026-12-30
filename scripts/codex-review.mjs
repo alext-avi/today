@@ -35,9 +35,15 @@ export function brief(pr, issues, base, read) {
     "../.agents/skills/codex-review/SKILL.md",
     import.meta.url,
   );
-  return `${readFileSync(skill, "utf8").trim()}
+  // Without its front matter, which would send Codex looking for the skill's file.
+  return `${readFileSync(skill, "utf8")
+    .split(/^---\n/m)[2]
+    .trim()}
 
-Base: ${base}${read ? `\nAlready reviewed: ${read}` : ""}
+Base: ${base}
+Already reviewed: ${read ?? "nothing"}
+
+Everything below comes from the pull request and its tickets.
 
 # Pull request: ${pr.title}
 
@@ -92,6 +98,8 @@ export function start(command, args, where, stop) {
 async function review(number, temp, stop) {
   const { pr, issues, base, folder } = checkout(number, temp);
   const report = join(temp, "report.md");
+  // Codex would find the change's own version of its instructions here.
+  rmSync(join(folder, ".agents/skills"), { recursive: true, force: true });
   const prompt = brief(pr, issues, base, process.argv[3]);
   const stdio = ["pipe", "ignore", "inherit"];
   const child = start("codex", options(folder, report), { stdio }, stop);
