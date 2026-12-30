@@ -709,7 +709,8 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   // A client with an older tool list omits slotId, and so does one that wasn't
   // told a slot. "Now" is the closest slot, and its name wins a tie.
   const { zone } = await read("/v1/account", { headers: auth });
-  const time = new Date().toLocaleTimeString("en-GB", {
+  const eaten = new Date();
+  const time = eaten.toLocaleTimeString("en-GB", {
     timeZone: zone,
     hour: "2-digit",
     minute: "2-digit",
@@ -722,7 +723,7 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     [{ slotId: "dinner" }, "dinner"],
     [{ slotId: null }, null],
   ]) {
-    const meal = { ...food, id: randomUUID(), ...choice };
+    const meal = { ...food, id: randomUUID(), eaten, ...choice };
     assert.equal((await call("log_meal", meal)).logged[0].slotId, expected);
     await call("remove_meal", { id: meal.id, revision: 1 });
   }

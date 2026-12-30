@@ -378,6 +378,11 @@ test("tool listing leaves the slot to the server and older calls still work", as
       /ambiguous, ask.*Otherwise leave slotId out/,
     );
   assert.match(tools.log_meal.description, /two or more, use log_items/);
+  // A "Breakfast burrito" that is usually lunch stays lunch.
+  assert.match(
+    tools.log_saved.description,
+    /user names a slot, or if the regular has no slotId and its name says one/,
+  );
   for (const [name, tool] of Object.entries(tools))
     assert.ok(tool.description, name);
   const old = await tools.log_meal.inputSchema["~standard"].validate({
