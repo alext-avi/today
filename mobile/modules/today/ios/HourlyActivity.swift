@@ -133,7 +133,6 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
     guard plan.today() == day, let totals = plan.toSend(reading, on: day) else { return true }
     // Noted first. The server may keep the totals even if its answer gets lost.
     let turn: Int? = VoiceSync.withSnapshot {
-      // If the app has sent something since this reading began, that is newer.
       guard var next = self.plan, next.id == plan.id, next.zone == plan.zone,
         next.turn == plan.turn
       else { return nil }
@@ -142,7 +141,12 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
       self.plan = next
       return next.turn
     }
-    guard let turn else { return false }
+    // The app has sent something since this reading began. Nobody knows which of the two is
+    // newer, so read once more.
+    guard let turn else {
+      await MainActor.run { again = true }
+      return true
+    }
     var request = URLRequest(url: url, timeoutInterval: 10)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
