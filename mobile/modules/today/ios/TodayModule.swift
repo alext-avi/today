@@ -92,7 +92,7 @@ public final class TodayModule: Module {
       if MealReminders.enabled { try await MealReminders.sync(json) }
     }
 
-    AsyncFunction("authorize") { 
+    AsyncFunction("authorize") {
       (export: Bool, nutrients: [String], workouts: Bool) async throws in
       guard HKHealthStore.isHealthDataAvailable() else { throw TodayError.unavailable }
       let write: Set<HKSampleType> =
@@ -100,7 +100,7 @@ public final class TodayModule: Module {
         ? Set<HKSampleType>(
           nutrients.compactMap { NutrientKey(rawValue: $0).flatMap { dietary[$0] } }
         ).union([energy]) : []
-      try await self.store.requestAuthorization(toShare: write, 
+      try await self.store.requestAuthorization(toShare: write,
         read: export ? [] : workouts ? [active, .workoutType()] : [active])
       if export
         && !write.allSatisfy({ self.store.authorizationStatus(for: $0) == .sharingAuthorized })
