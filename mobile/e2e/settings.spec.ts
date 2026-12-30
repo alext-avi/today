@@ -96,7 +96,7 @@ test("goals that aren't saved are never dropped without asking", async ({
   expect(asked).toHaveLength(4);
 });
 
-test("a slow save can't close or refill a page opened since", async ({
+test("a slow save can't close a page opened since, and Goals waits for it", async ({
   page,
   request,
 }) => {
@@ -137,11 +137,12 @@ test("a slow save can't close or refill a page opened since", async ({
   await expect(back).toBeDisabled();
   await page.getByLabel("Close", { exact: true }).click();
   await page.getByLabel("Settings", { exact: true }).click();
-  await click("Goals");
-  await calories.fill("1900");
+  const goals = page.getByRole("button", { name: "Goals", exact: true });
+  await expect(goals).toBeDisabled();
   answer();
-  await expect(back).toBeEnabled();
-  await expect(calories).toHaveValue("1900");
+  // The answer leaves the menu open.
+  await goals.click();
+  await calories.fill("1900");
   // Goals on their way aren't unsaved, so closing asks nothing.
   sent = page.waitForRequest("**/v1/set_goals");
   await click("Save goals");

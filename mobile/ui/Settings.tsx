@@ -53,9 +53,11 @@ export type Page = keyof typeof pages;
 
 export function SettingsMenu({
   hidden,
+  disabled,
   open,
 }: {
   hidden: Page[];
+  disabled: Page[];
   open: (page: Page) => void;
 }) {
   const { s, ink, dim, soft } = useTheme();
@@ -70,10 +72,13 @@ export function SettingsMenu({
             accessibilityRole="button"
             accessibilityLabel={row.title}
             accessibilityHint={row.about}
+            accessibilityState={{ disabled: disabled.includes(page) }}
+            disabled={disabled.includes(page)}
             onPress={() => open(page)}
             style={[
               s.box,
               { flexDirection: "row", alignItems: "center", gap: 14 },
+              disabled.includes(page) && { opacity: 0.5 },
             ]}
           >
             <View

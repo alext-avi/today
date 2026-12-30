@@ -351,11 +351,12 @@ test("saving other goals in Settings keeps a base goal set there", async ({
   const sent = page.waitForRequest("**/v1/set_activity");
   await button(page, "Count my activity").click();
   await sent;
-  // Goals is opened before the answer, so it still shows the old goal.
+  // Until the answer, Goals would still show the old goal.
   await page.getByLabel("Close", { exact: true }).click();
   await page.getByLabel("Settings", { exact: true }).click();
-  await button(page, "Goals").click();
+  await expect(button(page, "Goals")).toBeDisabled();
   answer();
+  await button(page, "Goals").click();
   await expect(page.getByLabel("Calories · kcal")).toHaveValue("1500");
   await page.getByLabel("Protein · g").fill("99");
   await button(page, "Save goals").click();

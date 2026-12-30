@@ -279,7 +279,8 @@ function Dashboard() {
   const closePanel = () => go(null);
   // The meal slot being edited.
   const [slot, setSlot] = useState<Partial<MealSlot> | null>(null);
-  // A change is on its way, so Back waits for the answer.
+  // A change is on its way. Until it's done, Back waits and Goals can't be opened,
+  // so the form never starts from old values or closes under someone typing.
   const [saving, setSaving] = useState(false);
   const [, tick] = useState(0);
   useEffect(() => {
@@ -315,6 +316,7 @@ function Dashboard() {
       setError(text);
     } finally {
       setBusy(false);
+      setSaving(false);
       lock.current = false;
     }
   }
@@ -370,8 +372,8 @@ function Dashboard() {
     read = activity,
     exp = write,
   ) {
-    setSaving(action !== "today");
-    let d = await api(k, action, input).finally(() => setSaving(false));
+    if (action !== "today") setSaving(true);
+    let d = await api(k, action, input);
     setData(d);
     noteHealth("");
     // Just chosen on this phone.
@@ -706,6 +708,7 @@ function Dashboard() {
   ) {
     return run(
       async () => {
+        setSaving(true);
         // Choosing the current level again is how a phone starts reading. Another level
         // only changes what counts. iOS asks only for what it hasn't asked before.
         const on = data?.activity;
@@ -718,8 +721,6 @@ function Dashboard() {
         }
         try {
           await refresh(key, "set_activity", { level, calories });
-          // Goals may have been opened meanwhile, with the old goal in it.
-          if (calories) setCal(String(calories));
         } catch (e) {
           if (!(e instanceof ResponseError) || e.status !== 409) throw e;
           // Turned off elsewhere meanwhile. Setup then offers to turn it on.
@@ -950,7 +951,11 @@ function Dashboard() {
           </LinearGradient>
         ) : current ? (
           <>
-            <Button text="Set daily goals" press={editGoals} />
+            <Button
+              text="Set daily goals"
+              disabled={saving}
+              press={editGoals}
+            />
             {current.targets?.map((t) => (
               <Text key={t.key} style={s.body}>
                 {catalog[t.key][0]} ·{" "}
@@ -1084,9 +1089,11 @@ function Dashboard() {
                   style={s.circle}
                   accessibilityState={{ disabled: saving }}
                   disabled={saving}
-                  onPress={() => (slot ? setSlot(null) : go(page.from))}
+                  onPress={() =>
+                    panel === "slots" && slot ? setSlot(null) : go(page.from)
+                  }
                 >
-                  {icon("chevron.left", ink)}
+                  {icon("chevron.left", saving ? dim : ink)}
                 </Pressable>
               )}
               <Text
@@ -1433,7 +1440,11 @@ function Dashboard() {
             )}
             {panel === "settings" && (
               <>
-                <SettingsMenu hidden={health ? [] : ["activity"]} open={go} />
+                <SettingsMenu
+                  hidden={health ? [] : ["activity"]}
+                  disabled={saving ? ["goals"] : []}
+                  open={go}
+                />
                 <View style={s.group}>
                   <View style={s.fill}>
                     <Button
@@ -1510,7 +1521,12 @@ function Dashboard() {
                   }
                 />
                 {current?.slots && (
-                  <Button muted text="Meal slots" press={() => go("slots")} />
+                  <Button
+                    muted
+                    text="Meal slots"
+                    disabled={saving}
+                    press={() => go("slots")}
+                  />
                 )}
               </>
             )}
