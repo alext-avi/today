@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { chmodSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -25,19 +33,24 @@ test("Codex gets the request and test plan, not earlier conclusions", () => {
   const issue = { number: 7, title: "Need a goal", body: "Because." };
   const text = brief({ title: "Goals", body }, [issue], "abc123");
   for (const part of [
-    ...["Adds a goal", "Try zero", "Because.", "abc123..."],
-    ...["free plans", "Cost: fits"],
+    "# Pull request: Goals",
+    "Adds a goal",
+    "Try zero",
+    "# Ticket 7: Need a goal",
+    "Because.",
   ])
     assert.ok(text.includes(part), part);
   for (const part of ["review-behavior", "A phone", "Small."])
     assert.ok(!text.includes(part), part);
+  assert.ok(text.includes("Base: abc123\nAlready reviewed: nothing\n"));
   const again = brief({ title: "Goals", body }, [issue], "abc123", "def456");
-  assert.ok(again.includes("def456..HEAD ^abc123"));
+  assert.ok(again.includes("Base: abc123\nAlready reviewed: def456"));
 });
 
 // Runs the script with stand-ins for gh, git and codex.
 async function run({ codex, author = "me", fork = false, stop }) {
   const bin = mkdtempSync(join(tmpdir(), "codex-test-"));
+  mkdirSync(join(bin, "skills"));
   const pr = {
     title: "T",
     body: "Too long for a pipe to hold. ".repeat(9000),
@@ -48,7 +61,8 @@ async function run({ codex, author = "me", fork = false, stop }) {
   writeFileSync(join(bin, "pr.json"), JSON.stringify(pr));
   const tools = {
     gh: `case "$*" in *user*) echo me;; *) cat "${bin}/pr.json";; esac`,
-    git: "echo base",
+    // The clone's .agents is a link that leads out of it.
+    git: `if [ "$1" = clone ]; then for to; do :; done; mkdir -p "$to"; ln -s "${bin}" "$to/.agents"; fi; echo base`,
     codex: `while [ "$1" != --output-last-message ]; do shift; done; ${codex}`,
   };
   if (!codex) delete tools.codex;
@@ -59,6 +73,7 @@ async function run({ codex, author = "me", fork = false, stop }) {
   const path = new URL("../scripts/codex-review.mjs", import.meta.url).pathname;
   const temp = mkdtempSync(join(tmpdir(), "codex-test-"));
   const child = spawn(process.execPath, [path, "5"], {
+    cwd: bin,
     env: { PATH: `${bin}:/bin:/usr/bin`, TMPDIR: temp, SECRET: "s3cret" },
   });
   let out = "";
@@ -68,8 +83,30 @@ async function run({ codex, author = "me", fork = false, stop }) {
   const code = await new Promise((done) => child.on("close", done));
   clearTimeout(slow);
   assert.deepEqual(readdirSync(temp), [], "leaves nothing behind");
+  assert.ok(existsSync(join(bin, "skills")), "deletes only in the clone");
   return { code, out };
 }
+
+test("Codex gets its instructions from the script's checkout only", async () => {
+  const file = new URL(
+    "../.agents/skills/codex-review/SKILL.md",
+    import.meta.url,
+  );
+  const [, about, skill] = readFileSync(file, "utf8").split(/^---\n/m);
+  assert.match(about, /^name: codex-review\ndescription: .+\n$/);
+  // pr-ready.mjs reads the verdict. The rest keeps a review safe and in scope.
+  for (const part of [
+    ...["Cost: fits", "Cost: too much", "Cost: unclear"],
+    ...["`today`", "<already-reviewed>..HEAD ^<base>"],
+  ])
+    assert.ok(skill.includes(part), part);
+  const { code, out } = await run({
+    codex: 'cat > "$2"; ls -A "${2%/*}/today" >> "$2"',
+  });
+  assert.equal(code, 0);
+  assert.ok(out.includes(`\n\n${skill.trim()}\n\nBase: base\n`));
+  assert.doesNotMatch(out, /name: codex-review|^\.agents$/m);
+});
 
 test("only a finished run counts as a review", async () => {
   const good = await run({ codex: 'echo "Nothing. $SECRET." > "$2"' });

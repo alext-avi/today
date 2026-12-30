@@ -21,7 +21,7 @@ Work only on pull requests that this GitHub account opened from this repository.
 
 ## Codex
 
-`node scripts/codex-review.mjs <number>` has Codex read the latest commit. Its usage is limited, so run it once, in the background, when Claude's reviews are finished and everything else is fixed. AGENTS.md says when to skip it and when it reads again. For a second read, add the full commit it read last, so that it reports only on the changes. Read the report. If it holds anything private, don't post it, and tell the owner. Otherwise save it to a file, post it unchanged with `gh pr comment <number> --body-file <file>` and work its findings like any others. When it prints NOT RUN, say so on the board, with the reason.
+`node scripts/codex-review.mjs <number>`, run from an up-to-date checkout of `main`, has Codex read the latest commit. Its usage is limited, so run it once, in the background, when Claude's reviews are finished and everything else is fixed. AGENTS.md says when to skip it and when it reads again. For a second read, add the full commit it read last, so that it reports only on the changes. Read the report. If it holds anything private, don't post it, and tell the owner. Otherwise save it to a file, post it unchanged with `gh pr comment <number> --body-file <file>` and work its findings like any others. When it prints NOT RUN, say so on the board, with the reason.
 
 ## Antigravity
 
