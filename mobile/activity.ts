@@ -50,7 +50,8 @@ export function toSend(
     };
 }
 
-// What places that only show the day get: one calorie goal, activity included.
+// What places that only show the day get: one calorie goal, activity included, and how
+// much of it is activity, for their bars.
 export const asShown = <G extends { calories: number }, T>(d: {
   day: string;
   zone: string;
@@ -67,6 +68,7 @@ export const asShown = <G extends { calories: number }, T>(d: {
   goals: d.goals && {
     ...d.goals,
     calories: d.activity?.goal ?? d.goals.calories,
+    ...(d.activity?.calories && { activity: d.activity.calories }),
   },
   calories: d.calories,
   protein: d.protein,

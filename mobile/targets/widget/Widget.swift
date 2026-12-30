@@ -209,9 +209,7 @@ struct TodayView: View {
               // As one text, the name and amount shrink together.
               (Text(t.label).bold() + Text("  " + intake)).minimumScaleFactor(0.5)
             }.font(.caption).lineLimit(1)
-            PaceBar(
-              fraction: t.total / t.amount, marker: marker,
-              tint: t.key == "calories" ? palette.calories : palette.protein)
+            PaceBar(s, t, marker: marker, palette: palette)
             Text(t.direction + " · " + t.detail(marker)).font(.caption2).lineLimit(1)
               .minimumScaleFactor(0.78)
           }

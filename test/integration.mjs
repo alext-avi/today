@@ -929,7 +929,7 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
       [1800, 2440, 2439],
     );
     const shown = await read("/v1/widget", { headers: as(bob.widget) });
-    assert.equal(shown.goals.calories, 2440);
+    assert.deepEqual([shown.goals.calories, shown.goals.activity], [2440, 640]);
     assert.ok(!("activity" in shown));
     const more = { ...total, reading: { moving: 600, other: 320 } };
     // The hourly update has only Siri's key for goals, and gets the day's total back.

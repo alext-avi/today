@@ -87,9 +87,7 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
                 VStack(alignment: .leading, spacing: 5) {
                   Text(t.label + " · " + t.direction).font(.headline)
                   Text(t.intake).font(.body)
-                  PaceBar(
-                    fraction: t.total / t.amount, marker: pace,
-                    tint: t.key == "calories" ? palette.calories : palette.protein)
+                  PaceBar(s, t, marker: pace, palette: palette)
                   Text(t.detail(pace)).font(.caption)
                 }.fixedSize(horizontal: false, vertical: true)
               }

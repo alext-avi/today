@@ -41,9 +41,7 @@ struct Face: View {
         if let t = s.metrics.first(where: { $0.key == key.rawValue }) {
           let pace = s.marker(t, item.date)
           Text(t.label + " · " + t.state(pace)).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
-          PaceBar(
-            fraction: t.total / t.amount, marker: pace,
-            tint: key == .calories ? palette.calories : palette.protein)
+          PaceBar(s, t, marker: pace, palette: palette)
           Text(t.intake + t.missing).font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
         } else {
           Text("Pick a target in Today")

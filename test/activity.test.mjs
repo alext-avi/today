@@ -109,6 +109,7 @@ test("the day's activity raises calories left, pace and what widgets get", async
   assert.deepEqual([protein.amount, protein.pace], [100, 25]);
   const widget = await d.totals();
   assert.equal(widget.goals.calories, 2400);
+  assert.equal(widget.goals.activity, 600);
   assert.equal(widget.activity, undefined);
   assert.deepEqual(asShown(t), widget);
 });

@@ -24,7 +24,13 @@ function digest({ day, zone, calories, goals, targets }: Totals) {
     day,
     zone,
     calories,
-    goals && [goals.calories, goals.calorieDirection, goals.wake, goals.sleep],
+    goals && [
+      goals.calories,
+      goals.calorieDirection,
+      goals.wake,
+      goals.sleep,
+      goals.activity,
+    ],
     targets
       .filter((t) => t.pinned)
       .map((t) => [t.key, t.direction, t.amount, t.total, t.unknown]),

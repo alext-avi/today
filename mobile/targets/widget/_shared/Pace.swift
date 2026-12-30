@@ -227,6 +227,8 @@ struct Goals: Codable {
   var calorieDirection: String? = nil
   var wake: String? = nil
   var sleep: String? = nil
+  // How much of `calories` is activity. Missing without any, or from an older server.
+  var activity: Int? = nil
 }
 // WidgetKit persists configuration after sign-out. Only opaque choices from
 // the current sign-in may resolve to nutrients.
@@ -441,20 +443,41 @@ struct SunriseMark: View {
     }.aspectRatio(734 / 626, contentMode: .fit).accessibilityHidden(true)
   }
 }
+// Like the day view's bar, the calorie one ends with what activity added to the goal.
 struct PaceBar: View {
-  let fraction, marker: Double
-  let tint: Color
+  @Environment(\.redactionReasons) private var redacted
+  let fraction, marker, added: Double
+  let tint, activity: Color
+  init(_ s: Summary, _ t: DailyTarget, marker: Double, palette: TodayPalette) {
+    let calories = t.key == "calories"
+    fraction = t.total / t.amount
+    added = calories ? Double(s.goals?.activity ?? 0) / t.amount : 0
+    self.marker = marker
+    tint = calories ? palette.calories : palette.protein
+    activity = palette.protein
+  }
+  var spoken: String {
+    let share = Int((added * 100).rounded())
+    return "Progress \(Int(fraction*100)) percent, pace \(Int(marker*100)) percent"
+      + (added > 0
+        ? ", \(share > 0 ? "\(share)" : "less than 1") percent of the goal from activity" : "")
+  }
   var body: some View {
+    // iOS hides private text by itself, but not what a bar shows or says.
+    let hidden = redacted.contains(.privacy)
     GeometryReader { geo in
       ZStack(alignment: .leading) {
         Capsule().fill(.white.opacity(0.22))
-        Capsule().fill(tint).frame(width: geo.size.width * min(1, max(0, fraction)))
-        Capsule().fill(.white).frame(width: 2, height: geo.size.height + 5)
-          .shadow(color: .black.opacity(0.6), radius: 1).offset(
-            x: max(0, geo.size.width - 2) * marker)
+        Group {
+          Capsule().fill(activity.opacity(0.55)).frame(width: geo.size.width * added)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+          Capsule().fill(tint).frame(width: geo.size.width * min(1, max(0, fraction)))
+          Capsule().fill(.white).frame(width: 2, height: geo.size.height + 5)
+            .shadow(color: .black.opacity(0.6), radius: 1).offset(
+              x: max(0, geo.size.width - 2) * marker)
+        }.opacity(hidden ? 0 : 1)
       }.frame(height: geo.size.height)
-    }.frame(height: 6).accessibilityLabel(
-      "Progress \(Int(fraction*100)) percent, pace \(Int(marker*100)) percent")
+    }.frame(height: 6).accessibilityLabel(hidden ? "Progress hidden" : spoken)
   }
 }
 
