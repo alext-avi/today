@@ -91,3 +91,91 @@ test("rename preserves attribution, removal keeps totals and does not export to 
   });
   assert.equal(late.slots.at(-1).remindAt, "23:59");
 });
+
+// Chat apps leave the slot to the server. Default slots are 08:00, 12:30, 15:30 and 18:30.
+const chat = (d, action, input) => d.apply(action, input, undefined, true);
+const slotsOf = (r) => [...new Set(r.logged.map((e) => e.slotId))];
+test("a chat meal without a slot goes by when it was eaten, in the person's zone", async () => {
+  const db = database();
+  const d = person(db, zone, new Date("2026-07-02T03:30:00Z")); // 23:30
+  const names = Object.fromEntries(
+    (await d.today()).slots.map((s) => [s.id, s.name]),
+  );
+  for (const [clock, expected] of [
+    ["05:59", undefined],
+    ["06:00", "Breakfast"],
+    ["10:00", "Breakfast"],
+    ["10:15", undefined],
+    ["10:30", "Lunch"],
+    ["12:10", "Lunch"],
+    ["14:00", "Lunch"], // As close to the snack. The earlier slot wins.
+    ["14:01", "Afternoon snack"],
+    ["20:30", "Dinner"],
+    ["20:31", undefined],
+  ]) {
+    const { logged } = await chat(d, "log_meal", {
+      ...toast,
+      id: "at-" + clock.replace(":", "-"),
+      eaten: `2026-07-01T${clock}:00-04:00`,
+    });
+    assert.equal(names[logged[0].slotId], expected, clock);
+  }
+  // No time given means now, which is far from any slot.
+  const late = { ...toast, id: "late-toast" };
+  assert.deepEqual(slotsOf(await chat(d, "log_meal", late)), [null]);
+});
+test("a named slot and no slot both win over the time", async () => {
+  const d = person(database(), zone, new Date("2026-07-01T16:30:00Z"));
+  const items = [toast, { ...toast, description: "Egg" }];
+  for (const [key, slot, expected] of [
+    ["named", { slotId: "dinner" }, "dinner"],
+    ["none", { slotId: null }, null],
+    ["unsaid", {}, "lunch"],
+  ])
+    for (const [action, food] of [
+      ["log_meal", toast],
+      ["log_items", { items: items.map(({ protein, ...i }) => i) }],
+    ]) {
+      const id = action + "-" + key;
+      assert.deepEqual(
+        slotsOf(await chat(d, action, { ...food, id, ...slot })),
+        [expected],
+        id,
+      );
+    }
+});
+test("a regular's usual slot comes before the time", async () => {
+  const d = person(database(), zone, new Date("2026-07-01T16:30:00Z"));
+  await d.apply("save_meal", { ...toast, name: "Toast" });
+  const { protein, ...item } = toast;
+  await d.apply("save_items", {
+    name: "Usual",
+    slotId: "breakfast",
+    items: [item],
+  });
+  const log = async (name) =>
+    slotsOf(await chat(d, "log_saved", { name, id: "regular-" + name }));
+  assert.deepEqual(await log("Usual"), ["breakfast"]);
+  assert.deepEqual(await log("Toast"), ["lunch"]);
+});
+test("a later retry keeps the first slot and adds nothing", async () => {
+  const db = database();
+  const meal = { ...toast, id: "retried-toast" };
+  const at = (iso) => person(db, zone, new Date(iso));
+  await chat(at("2026-07-01T17:55:00Z"), "log_meal", meal);
+  const again = await chat(at("2026-07-01T18:30:00Z"), "log_meal", meal);
+  assert.equal(again.entries.length, 1);
+  assert.deepEqual(slotsOf(again), ["lunch"]);
+});
+test("only a chat app gets a slot by time, and only the person's own", async () => {
+  const db = database();
+  const now = new Date("2026-07-01T16:30:00Z");
+  const a = person(db, zone, now);
+  const app = await a.apply("log_meal", { ...toast, id: "from-the-app" });
+  assert.deepEqual(slotsOf(app), [null]);
+  for (const { id, revision } of app.slots)
+    await a.apply("remove_slot", { id, revision });
+  person(db, zone, now, "person-two");
+  const meal = { ...toast, id: "from-a-chat" };
+  assert.deepEqual(slotsOf(await chat(a, "log_meal", meal)), [null]);
+});

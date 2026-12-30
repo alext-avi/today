@@ -31,6 +31,8 @@ import {
   saveSlot,
   removeSlot,
   save as saveMealSlot,
+  minutesOf,
+  nearest,
   summarize,
 } from "./slots.ts";
 import { z } from "zod";
@@ -118,11 +120,7 @@ export const schemas = {
       .describe(
         "Fresh unique request ID for the whole meal. Reuse only when retrying the same request.",
       ),
-    slotId: slotId
-      .nullable()
-      .describe(
-        "The slot's id from get_today for every item, or null if none is intended.",
-      ),
+    slotId: slotId.nullish().describe("One slot for every item."),
     eaten: z.iso.datetime({ offset: true }).optional(),
     items: items.describe("One item per distinct food or drink."),
   }),
@@ -165,6 +163,13 @@ export function localDay(date: Date, zone: string) {
     day: "2-digit",
   }).format(date);
 }
+const localTime = (date: Date, zone: string) =>
+  new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone,
+    hourCycle: "h23",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
 const fields =
   "id,eaten,description,serving,calories,protein,nutrients,estimated,revision";
 type Meal = Omit<z.infer<typeof schemas.update_meal>, "nutrients"> & {
@@ -457,21 +462,14 @@ export function diary(
           protein: Math.round((target.protein - protein) * 10) / 10,
         }
       : null;
-    const parts = new Intl.DateTimeFormat("en-GB", {
-      timeZone: zone,
-      hourCycle: "h23",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(now);
-    const minutes = (clock: string) =>
-      Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
+    const parts = localTime(now, zone);
     const elapsed = target
       ? Math.min(
           1,
           Math.max(
             0,
-            (minutes(parts) - minutes(target.wake)) /
-              (minutes(target.sleep) - minutes(target.wake)),
+            (minutesOf(parts) - minutesOf(target.wake)) /
+              (minutesOf(target.sleep) - minutesOf(target.wake)),
           ),
         )
       : 0;
@@ -502,7 +500,7 @@ export function diary(
             ),
           }
         : null,
-      slots: summarize(slotRows.results, entries, minutes(parts)),
+      slots: summarize(slotRows.results, entries, minutesOf(parts)),
       remaining,
       pantry,
       suggestions: ideas(
@@ -553,6 +551,9 @@ export function diary(
     action: Action,
     input: unknown,
     reviewedVersion?: string,
+    // Chat apps leave the slot out when nobody named one. The iPhone app leaves
+    // it out to mean No slot.
+    slotByTime = false,
   ) {
     switch (action) {
       case "get_today":
@@ -846,10 +847,17 @@ export function diary(
         const favorite = "favorite" in args ? args.favorite : undefined;
         // An explicit slot must exist. A default one may have been removed since.
         // Siri only gets the slot it read aloud, never an unspoken default.
-        const slot =
+        let slot =
           args.slotId === undefined && reviewedVersion === undefined
             ? (saved?.slotId ?? null)
             : (args.slotId ?? null);
+        if (slotByTime && args.slotId === undefined && !slot) {
+          const slots = await sql(
+            "SELECT id,time FROM slots WHERE user_id=? ORDER BY time,name",
+            user,
+          ).all<{ id: string; time: string }>();
+          slot = nearest(slots.results, localTime(eaten, zone));
+        }
         // One statement writes every item or none of them.
         const result = await writeMeal(
           sql(

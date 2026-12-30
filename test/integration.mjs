@@ -319,10 +319,17 @@ for (const name of [
 {
   // What a client sees over the wire: slots, separate foods and every nutrient.
   const schema = (name) => listing.find((t) => t.name === name).inputSchema;
-  for (const name of ["log_meal", "log_items", "attribute_meal"])
-    assert.ok(schema(name).required.includes("slotId"), name);
-  for (const name of ["update_meal", "log_saved", "save_items"])
+  assert.ok(schema("attribute_meal").required.includes("slotId"));
+  for (const name of [
+    "log_meal",
+    "log_items",
+    "log_saved",
+    "update_meal",
+    "save_items",
+  ]) {
     assert.ok(schema(name).properties.slotId, name);
+    assert.ok(!schema(name).required.includes("slotId"), name);
+  }
   for (const food of [
     schema("log_meal"),
     schema("save_meal"),
@@ -699,10 +706,35 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     bobBefore.calories,
   );
   assert.equal((await call("get_today")).calories, initial.calories);
-  // A client with an older tool list omits slotId.
-  const older = { ...food, id: randomUUID() };
-  assert.equal((await call("log_meal", older)).logged[0].slotId, null);
-  await call("remove_meal", { id: older.id, revision: 1 });
+  // A client with an older tool list omits slotId, and so does one that wasn't
+  // told a slot. "Now" is the closest slot, and its name wins a tie.
+  const { zone } = await read("/v1/account", { headers: auth });
+  const time = new Date().toLocaleTimeString("en-GB", {
+    timeZone: zone,
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const now = (
+    await call("save_slot", { name: "A now slot", time, remind: false })
+  ).slots.find((s) => s.name === "A now slot");
+  for (const [choice, expected] of [
+    [{}, now.id],
+    [{ slotId: "dinner" }, "dinner"],
+    [{ slotId: null }, null],
+  ]) {
+    const meal = { ...food, id: randomUUID(), ...choice };
+    assert.equal((await call("log_meal", meal)).logged[0].slotId, expected);
+    await call("remove_meal", { id: meal.id, revision: 1 });
+  }
+  // The app leaves it out to mean No slot.
+  const unassigned = { ...food, id: randomUUID() };
+  const fromApp = await read("/v1/log_meal", json(unassigned, auth));
+  assert.equal(
+    fromApp.entries.find((e) => e.id === unassigned.id).slotId,
+    null,
+  );
+  await call("remove_meal", { id: unassigned.id, revision: 1 });
+  await call("remove_slot", { id: now.id, revision: now.revision });
   console.log("Local MCP goal, write, retry, edit and undo passed");
 }
 {
