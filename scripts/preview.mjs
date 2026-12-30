@@ -93,10 +93,15 @@ const mime = {
 createServer(async (req, res) => {
   const path = new URL(req.url, "http://127.0.0.1:4187").pathname;
   const started = Date.now();
+  const widgetReport =
+    path === "/v1/widget" &&
+    req.headers["x-today-receipt"] === "report" &&
+    req.method === "POST";
   const send = (status, data, type = "application/json") => {
     const op = path.slice(4);
     if (
       status === 200 &&
+      !widgetReport &&
       (["widget", "today", "changes", "welcome_goals"].includes(op) ||
         Object.hasOwn(schemas, op))
     ) {
@@ -127,11 +132,7 @@ createServer(async (req, res) => {
   try {
     if (req.headers.host !== host) return send(403, {});
     if (path.startsWith("/v1/")) {
-      if (
-        path === "/v1/widget" &&
-        req.headers["x-today-receipt"] === "report" &&
-        req.method === "POST"
-      ) {
+      if (widgetReport) {
         if (req.headers.authorization !== "Bearer " + tokens.widget)
           return send(401, {});
         const data = await previewBody(req, 512);

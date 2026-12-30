@@ -4,6 +4,21 @@ import Foundation
 @main
 struct SummarySmoke {
   static func main() throws {
+    let suite = "today-reports-" + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    DispatchQueue.concurrentPerform(iterations: 16) { n in
+      _ = WidgetReports.save(["requestId": String(n), "at": n+1], in: UserDefaults(suiteName: suite))
+    }
+    let ids = (0..<16).compactMap {
+      defaults.dictionary(forKey: "diag.timeline." + String($0))?["requestId"] as? String
+    }
+    precondition(Set(ids).count == 16, "concurrent refreshes keep distinct reports")
+    let slot = WidgetReports.save(["requestId": "new", "at": 17], in: defaults)
+    WidgetReports.acknowledge(slot, id: "0", in: defaults)
+    precondition(defaults.dictionary(forKey: slot)?["requestId"] as? String == "new")
+    WidgetReports.acknowledge(slot, id: "new", in: defaults)
+    precondition(defaults.object(forKey: slot) == nil)
     let signedOut = WidgetChoices.next(["iron": "a"], signedIn: false)
     precondition(signedOut.isEmpty)
     let first = WidgetChoices(ids: WidgetChoices.next(signedOut, signedIn: true))

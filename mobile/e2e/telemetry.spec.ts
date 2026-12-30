@@ -28,6 +28,7 @@ test("owner can filter diagnostic sources without diary content", async ({
     },
   });
   expect(report.ok()).toBeTruthy();
+  expect(report.headers()["x-today-request-id"]).toBeUndefined();
   await page.goto("/");
   await page.getByLabel("Settings", { exact: true }).click();
   await page.getByRole("button", { name: "Diagnostics", exact: true }).click();

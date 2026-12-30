@@ -36,19 +36,12 @@ private func reportTimeline(_ id: UUID, _ request: URLRequest, result: String, s
   ]
   guard let data = try? JSONSerialization.data(withJSONObject: report) else { return }
   let defaults = UserDefaults(suiteName: group)
-  // Fill unused slots first, then replace the oldest pending report.
-  let slots = (0..<16).map { "diag.timeline." + String($0) }
-  func stamp(_ key: String) -> Double {
-    (defaults?.dictionary(forKey: key)?["at"] as? NSNumber)?.doubleValue ?? 0
-  }
-  let slot = slots.min { stamp($0) < stamp($1) }!
-  defaults?.set(report, forKey: slot)
+  let slot = WidgetReports.save(report, in: defaults)
   var ack = request
   ack.httpBody = data
   URLSession.shared.dataTask(with: ack) { _, response, _ in
-    if (response as? HTTPURLResponse)?.statusCode == 200,
-      defaults?.dictionary(forKey: slot)?["requestId"] as? String == id.uuidString.lowercased() {
-      defaults?.removeObject(forKey: slot)
+    if (response as? HTTPURLResponse)?.statusCode == 200 {
+      WidgetReports.acknowledge(slot, id: id.uuidString.lowercased(), in: defaults)
     }
   }.resume()
 }

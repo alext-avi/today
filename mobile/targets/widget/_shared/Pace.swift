@@ -4,6 +4,33 @@ import SwiftUI
 import WidgetKit
 
 let group = "group.com.alexanderjthomas.today"
+
+// Both widget providers run in the same extension. Serialize selection and
+// replacement, including the check before a late upload clears its slot.
+enum WidgetReports {
+  private static let lock = NSLock()
+  private static let slots = (0..<16).map { "diag.timeline." + String($0) }
+
+  static func save(_ report: [String: Any], in defaults: UserDefaults?) -> String {
+    lock.withLock {
+      func stamp(_ key: String) -> Double {
+        (defaults?.dictionary(forKey: key)?["at"] as? NSNumber)?.doubleValue ?? 0
+      }
+      let slot = slots.min { stamp($0) < stamp($1) }!
+      defaults?.set(report, forKey: slot)
+      return slot
+    }
+  }
+
+  static func acknowledge(_ slot: String, id: String, in defaults: UserDefaults?) {
+    lock.withLock {
+      if defaults?.dictionary(forKey: slot)?["requestId"] as? String == id {
+        defaults?.removeObject(forKey: slot)
+      }
+    }
+  }
+}
+
 enum NutrientKey: String, Codable, CaseIterable {
   case calories, protein, fiber, carbohydrate, fat, saturatedFat, sugar, addedSugar, sodium,
     potassium, calcium, iron, vitaminD
