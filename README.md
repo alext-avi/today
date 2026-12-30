@@ -255,9 +255,15 @@ Install the CodeRabbit GitHub App for your repository to activate automatic revi
 
 ## Diagnostics
 
-Open Settings → Diagnostics for the latest 100 events. Filter by client or turn on Issues only to see failures and unavailable device operations. A short reference on app or MCP errors links related events. HTTP 200 on an MCP transport can accompany a tool-level 409 for a stale edit. An unavailable connection is shown as 204 and a cached response as 304 for device outcomes. Durations measure Worker handling time. Device observations have no measured duration.
+Open Settings → Diagnostics for the latest 100 events. Filter by client or turn on Issues only to see failures and unavailable device operations. A short reference on app or MCP errors links related events. HTTP 200 on an MCP transport can accompany a tool-level 409 for a stale edit. An unavailable connection is shown as 204 and a cached response as 304 for device outcomes. Events without a paired report show only Worker handling time.
 
 The operator can see events for the whole deployment, without user ids. With the private .env.operator file configured, run `npm run diagnostics` from the repository root, `npm run diagnostics -- --issues` to query issues across the retained rows, or `npm run diagnostics -- ab12cd34` with the eight-character reference. In the app you see only your own events. OAuth tools, secret keys and the widget credential can't read the feed.
+
+Diagnostics pairs the app or widget report with the original request ID. Server time covers handling the request. App time covers the round trip through JSON decoding. Widget time covers preparing the timeline, including the fetch. A timeline report means the widget prepared fresh data. It cannot confirm when iOS painted the Home Screen or whether a push caused a refresh. Cached and unavailable reports appear under Issues only. Superseded means another refresh replaced the snapshot in flight. An HTTP refusal still produces a separate device refresh note. Apple accepting a push is a separate event.
+
+Successful Health export pages keep server timing only, so replaying a long history adds no client reports. Failed HTTP responses still accept client timings.
+
+The widget posts a small receipt using its existing credential and queues a bounded fallback for the app. The app batches reports on sync or when you open Diagnostics. If the device is offline or suspended, a report may arrive late or be missing. Reports contain only the request ID, fixed labels, completion time and duration. They expire with the server request.
 
 The Worker records a random request ID, timestamp, fixed source and operation labels, status and elapsed milliseconds. Source labels are diagnostic hints. Clients without a recognizable callback, user agent or origin appear as mcp. Failures before sign-in belong to nobody, so only the operator sees them. They are sampled once per source and operation per five minutes per running Worker isolate. The event table never receives meal content, photos, health values, credentials, raw URLs, exception text or chat transcripts. Reads exclude events older than seven days. Each insert caps the table at 20,000 rows for the whole deployment, and an hourly scheduled cleanup deletes expired rows.
 

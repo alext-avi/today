@@ -1,4 +1,9 @@
-import { ResponseError, uploadOutcomes, type Outcome } from "./outcomes";
+import {
+  ResponseError,
+  uploadOutcomes,
+  type Report,
+  queueReport,
+} from "./outcomes";
 import {
   catalog,
   keys,
@@ -92,10 +97,13 @@ export type EventRow = {
   at: number;
   status: number;
   duration: number;
+  clientAt?: number | null;
+  clientMs?: number | null;
+  clientResult?: string | null;
   id: string;
 };
 
-const pending = new Map<string, Outcome>();
+const pending = new Map<string, Report>();
 export function failure(source: string, operation: string, status = 503) {
   pending.set(source + operation, {
     source,
@@ -109,16 +117,18 @@ export function flush(key: string) {
   if (uploading) return uploading;
   uploading = (async () => {
     const through = Date.now();
-    const queued = [...pending.values()];
+    const queued = [...pending.entries()];
     const device = (await native?.outcomes()) ?? [];
-    const events = [...queued, ...device.filter((e) => e.at <= through)];
+    const events = [
+      ...queued.map(([, item]) => item),
+      ...device.filter((e) => e.at <= through),
+    ];
     await uploadOutcomes(events, (events) =>
       api(key, "diagnostics", { events }),
     );
     if (device.length) await native?.acknowledge(through);
-    for (const item of queued)
-      if (pending.get(item.source + item.operation) === item)
-        pending.delete(item.source + item.operation);
+    for (const [id, item] of queued)
+      if (pending.get(id) === item) pending.delete(id);
   })()
     .catch(() => {})
     .finally(() => {
@@ -135,7 +145,7 @@ export const native = requireOptionalNativeModule<{
   enableSlotAlerts: (value: boolean) => Promise<boolean>;
   syncSlotAlerts: (json: string) => Promise<void>;
   setTheme: (name: string) => Promise<void>;
-  outcomes: () => Promise<Outcome[]>;
+  outcomes: () => Promise<Report[]>;
   acknowledge: (through: number) => Promise<void>;
   authorize: (
     write: boolean,
@@ -285,6 +295,15 @@ export async function api<T = Today>(
     route === "chat" ? 45000 : route === "session" ? 30000 : 12000,
   );
   let connected = false;
+  const measure = ![
+    "session",
+    "diagnostics",
+    "sign_out",
+    "delete_account",
+  ].includes(route);
+  const started = performance.now();
+  let ref: string | null = null;
+  let result = "decode_error";
   try {
     const response = await fetch(endpoint + "/v1/" + route, {
       headers: {
@@ -297,7 +316,13 @@ export async function api<T = Today>(
       body: body ? JSON.stringify(body) : undefined,
       signal: controller.signal,
     });
-    const data = await response.json();
+    if (measure && !(route.split("?")[0] === "changes" && response.ok))
+      ref = response.headers.get("X-Today-Request-Id");
+    result = "network_error";
+    const raw = await response.text();
+    result = "decode_error";
+    const data = JSON.parse(raw);
+    result = response.ok ? "decoded" : "http_error";
     connected = true;
     if (response.status === 401 && data.code === "signed_out")
       throw new SignedOut("You’ve been signed out. Sign in again.");
@@ -312,6 +337,7 @@ export async function api<T = Today>(
       );
     return data;
   } catch (e) {
+    if (!connected && controller.signal.aborted) result = "timeout";
     if (!connected && route !== "diagnostics")
       failure("app", "network", controller.signal.aborted ? 408 : 503);
     if (!connected && controller.signal.aborted)
@@ -319,6 +345,23 @@ export async function api<T = Today>(
     throw e;
   } finally {
     clearTimeout(timeout);
+    if (
+      ref &&
+      /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(
+        ref,
+      )
+    ) {
+      queueReport(pending, ref, {
+        source: "app",
+        requestId: ref,
+        result,
+        at: Date.now(),
+        ms: Math.min(
+          120000,
+          Math.max(0, Math.round(performance.now() - started)),
+        ),
+      });
+    }
   }
 }
 // Treat an interrupted or older cache write as a miss. Always try the live diary.

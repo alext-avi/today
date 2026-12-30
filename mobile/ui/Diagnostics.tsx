@@ -15,10 +15,13 @@ export function Diagnostics({
   const { s, ink, warning: warningColor } = useTheme();
   const [issues, setIssues] = useState(false);
   const [source, setSource] = useState("All");
+  const clientIssue = (e: EventRow) =>
+    !!e.clientResult &&
+    !["decoded", "timeline", "superseded"].includes(e.clientResult);
   const rows = events.filter(
     (e) =>
       (source === "All" || source === e.source) &&
-      (!issues || e.status >= 400 || e.status === 204),
+      (!issues || e.status >= 400 || e.status === 204 || clientIssue(e)),
   );
   return (
     <>
@@ -64,9 +67,22 @@ export function Diagnostics({
             </Text>
           </View>
           <Text style={s.small} selectable>
-            {new Date(e.at).toLocaleString()} · {e.duration} ms ·{" "}
-            {e.id.slice(0, 8)}
+            {new Date(e.at).toLocaleString()} ·{" "}
+            {e.clientResult ? "Server " : ""}
+            {e.duration} ms · {e.id.slice(0, 8)}
           </Text>
+          {e.clientResult && (
+            <Text
+              style={[s.small, clientIssue(e) && { color: warningColor }]}
+              selectable
+            >
+              {e.source === "widget" ? "Widget" : "App"} ·{" "}
+              {e.clientResult.replaceAll("_", " ")} · {e.clientMs} ms
+              {e.clientAt
+                ? " · " + new Date(e.clientAt).toLocaleTimeString()
+                : ""}
+            </Text>
+          )}
         </View>
       ))}
     </>

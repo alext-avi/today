@@ -79,7 +79,68 @@ assert.match(
 await request("/v1/today", { headers: widget }, 401);
 await request("/v1/account", { headers: widget }, 401);
 await request("/v1/push", { method: "POST", headers: widget, body: "{}" }, 401);
-assert.ok(!("entries" in (await read("/v1/widget", { headers: widget }))));
+{
+  // Keep the high-volume diary scenario on its own rate-limit bucket.
+  const widget = as(bob.widget),
+    auth = bobAuth;
+  const measured = async (path, headers, source) => {
+    const response = await request(path, {
+      headers: {
+        ...headers,
+        "X-Today-Source": source,
+        "X-Today-Receipt": "1",
+      },
+    });
+    if (source === "widget")
+      assert.equal(response.headers.get("X-Today-Receipt"), "supported");
+    if (source === "widget") assert.ok(!("entries" in (await response.json())));
+    return response.headers.get("X-Today-Request-Id");
+  };
+  const requestId = await measured("/v1/widget", widget, "widget");
+  const appId = await measured("/v1/today", auth, "app");
+  const receipt = {
+    requestId,
+    source: "widget",
+    result: "timeline",
+    ms: 320,
+    at: Date.now(),
+  };
+  const endpoint = "/v1/widget";
+  const report = { ...widget, "X-Today-Receipt": "report" };
+  await request(endpoint, json(receipt), 401);
+  await request("/v1/diagnostics", { headers: widget }, 401);
+  await request(endpoint, json({ ...receipt, result: "decoded" }, report), 400);
+  await request(
+    endpoint,
+    json({ ...receipt, extra: "x".repeat(600) }, report),
+    413,
+  );
+  await request(
+    endpoint,
+    json(
+      { ...receipt, result: "cached" },
+      { ...as(ann.widget), "X-Today-Receipt": "report" },
+    ),
+  );
+  assert.deepEqual(await read(endpoint, json(receipt, report)), { ok: true });
+  await request(
+    "/v1/diagnostics",
+    json(
+      {
+        events: [
+          { ...receipt, source: "app", requestId: appId, result: "decoded" },
+        ],
+      },
+      auth,
+    ),
+  );
+  const { events } = await read("/v1/diagnostics", { headers: auth });
+  assert.equal(events.find((e) => e.id === requestId).clientResult, "timeline");
+  assert.equal(events.find((e) => e.id === appId).clientMs, 320);
+  console.log(
+    "Widget timeline and app receipts matched authenticated requests",
+  );
+}
 console.log("Invites, Apple sign-in and limited credentials passed");
 // Body limits must hold when a client streams without Content-Length.
 async function streamedPost(path, data, status) {
