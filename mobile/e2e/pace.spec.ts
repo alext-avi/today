@@ -13,6 +13,7 @@ test("set and persist a waking window", async ({ page }) => {
   await bed.fill("23:00");
   await save.click();
   await expect(page.getByText(/At this intake/)).toBeVisible();
+  await expect(page.getByText(/ \/ 2,000 kcal/)).toBeVisible();
   await page.reload();
   await page.getByLabel("Settings", { exact: true }).click();
   await expect(wake).toHaveValue("06:00");

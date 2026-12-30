@@ -42,7 +42,10 @@ struct VoiceFood: Codable, Sendable {
   var estimated: Bool
   var nutrients: [String: Double]
   var spoken: String {
-    let protein = nutrients["protein"].map { ", \($0.formatted()) grams of protein" } ?? ""
+    let protein =
+      nutrients["protein"].map {
+        ", \(spokenQuantity($0, "g")) \($0 > 0 && $0.rounded() <= 1 ? "gram" : "grams") of protein"
+      } ?? ""
     return "\(description), \(serving), \(estimated ? "about " : "")\(calories) calories\(protein)"
   }
   func checked() throws -> Self {

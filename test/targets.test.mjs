@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { database, person } from "./database.mjs";
+import { shown, shownGap, shownTotal } from "../mobile/nutrients.ts";
 const meal = {
   description: "Soup",
   serving: "1 bowl",
@@ -236,6 +237,38 @@ test("legacy availability changes preserve pantry nutrients", async () => {
   assert.deepEqual(s.pantry[0].nutrients, { fiber: 3 });
   assert.equal(s.pantry[0].available, false);
 });
+
+test("grams are shown whole", () => {
+  assert.equal(shown(18.462, "g"), "18");
+  assert.equal(shown(0.3, "g"), "<1");
+  assert.equal(shown(0, "g"), "0");
+  // The amount left adds up with the two amounts beside it.
+  assert.equal(shownGap(30, 18.5, "g"), "11");
+  for (const value of [30.2, 29.6, 29.5])
+    assert.equal(shownGap(30, value, "g"), "<1");
+  assert.equal(shownGap(10.49, 10.5, "g"), "<1", "not 1 over");
+  assert.equal(shownGap(10.1, 9.1, "g"), "1", "without the noise of decimals");
+  assert.equal(shownGap(30, 30, "g"), "0");
+  // Multiplied, 14.5 comes out as 14.499999999999998.
+  assert.equal(shown((580 / 2000) * 50, "g"), "15");
+  assert.equal(shownGap(20, (580 / 2000) * 50, "g"), "5");
+  assert.equal(shownTotal(0.7 * 10 + 0.1 * 30, "g", 1), "10+");
+  assert.equal(shownTotal((0.1 + 0.7) * 10, "g", 1), "8+");
+  // At least 29 is known, not 30.
+  assert.equal(shownTotal(29.6, "g", 1), "29+");
+  assert.equal(shownTotal(29.6, "g", 0), "30");
+  assert.equal(shownTotal(0.3, "g", 1), "0+");
+  assert.equal(shown(1.44, "mg"), "1.44");
+  assert.equal(shown(1200.44, "mg"), "1,200.44");
+  assert.equal(shownGap(10.49, 10.01, "mg"), "0.48");
+});
+
+test("the diary keeps the exact grams", async () => {
+  const d = await setup();
+  await d.apply("log_meal", { ...log, nutrients: { protein: 18.462 } });
+  assert.equal((await d.today()).entries[0].nutrients.protein, 18.462);
+});
+
 test("a vitamin D goal is added, corrected and removed without touching the others", async () => {
   const d = person(database(), "UTC");
   await d.apply("set_goals", { calories: 2000, protein: 120 });

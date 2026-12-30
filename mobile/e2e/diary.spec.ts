@@ -20,13 +20,17 @@ test("set fixed goals, add a favorite, edit, reload, remove and reuse", async ({
   await page.getByLabel("Food", { exact: true }).fill("Eggs on toast");
   await amounts("-1", "18");
   await expect(button("Log meal")).toBeDisabled();
-  await amounts("360", "18");
+  await amounts("360", "18.462");
   await page.getByLabel(/Save as a favorite/).fill("Breakfast");
   await button("Log meal").click();
   await expect(text("1,840")).toBeVisible();
+  // Shown whole, but editing still has the exact amount.
   await expect(text("132")).toBeVisible();
+  await expect(text("18 / 150 g")).toBeVisible();
+  await expect(page.getByText(/18\.4/)).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("dashboard.png") });
   await text("Eggs on toast").click();
+  await expect(page.getByLabel("Protein · g")).toHaveValue("18.462");
   await amounts("430", "25");
   await button("Save changes").click();
   await expect(text("1,770")).toBeVisible();

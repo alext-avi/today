@@ -65,8 +65,32 @@ extension NutrientKey {
     }
   }
 }
-func quantity(_ value: Double) -> String {
-  value.formatted(.number.precision(.fractionLength(0...3)))
+private func thousandths(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }
+// Rounded twice, because a computed 14.5 can be 14.499999999999998.
+private func whole(_ value: Double) -> Double { thousandths(value).rounded() }
+// An amount as people read it. Grams are whole. mg and µg stay exact, because 1.4 mg of
+// iron isn't 1. `shown` in nutrients.ts matches it.
+func quantity(_ value: Double, _ unit: String) -> String {
+  let v = unit == "g" ? whole(value) : thousandths(value)
+  return value > 0 && v == 0 ? "<" + 1.formatted() : v.formatted()
+}
+// The same for Siri, which says so when that isn't exactly the amount.
+func spokenQuantity(_ value: Double, _ unit: String) -> String {
+  let shown = quantity(value, unit)
+  if shown.hasPrefix("<") { return "less than \(shown.dropFirst())" }
+  return (shown == value.formatted() ? "" : "about ") + shown
+}
+// A total. With unknown amounts it's at least that, such as 12+, so it rounds down.
+func quantityTotal(_ value: Double, _ unit: String, unknown: Int) -> String {
+  guard unknown > 0 else { return quantity(value, unit) }
+  return quantity(unit == "g" ? thousandths(value).rounded(.down) : value, unit) + "+"
+}
+// What's left or over. From 1 g up it adds up with the two amounts shown beside it.
+func quantityGap(_ goal: Double, _ value: Double, _ unit: String) -> String {
+  guard unit == "g" else { return quantity(abs(goal - value), unit) }
+  let exact = thousandths(abs(goal - value))
+  if exact < 1 { return quantity(exact > 0 ? 0.1 : 0, unit) }
+  return quantity(abs(whole(goal) - whole(value)), unit)
 }
 struct DailyTarget: Codable {
   let key: String
@@ -78,7 +102,7 @@ struct DailyTarget: Codable {
   var label: String { nutrient?.label ?? key }
   var unit: String { nutrient?.unit ?? "" }
   var intake: String {
-    quantity(total) + (unknown > 0 ? "+" : "") + " / " + quantity(amount) + " " + unit
+    quantityTotal(total, unit, unknown: unknown) + " / " + quantity(amount, unit) + " " + unit
   }
   var missing: String { unknown > 0 ? " · " + String(unknown) + " unknown" : "" }
   // Distance from the pace marker, without the noise of decimal arithmetic.
@@ -99,7 +123,7 @@ struct DailyTarget: Codable {
     let diff = amount - total
     let remaining =
       unknown > 0 || (direction == "min" && diff <= 0)
-      ? "" : " · " + quantity(abs(diff)) + " " + unit + (diff < 0 ? " over" : " left")
+      ? "" : " · " + quantityGap(amount, total, unit) + " " + unit + (diff < 0 ? " over" : " left")
     return state(fraction) + missing + remaining
   }
 }
@@ -119,15 +143,21 @@ struct HeaderPace {
     let over = !least && t.total > t.amount
     let diff = over ? t.total - t.amount : t.gap(fraction)
     let size = abs(diff)
-    // Over the limit, match the row. With unknown amounts, "up to" rounds up, the rest down.
-    let scale: Double = over ? 1000 : t.key == "calories" || size >= 10 ? 1 : 10
+    // With unknown amounts, "up to" rounds up, the rest down.
+    let scale: Double = t.key == "calories" || t.unit == "g" || size >= 10 ? 1 : 10
     let rule: FloatingPointRoundingRule =
-      over || t.unknown == 0 ? .toNearestOrAwayFromZero : least && diff < 0 ? .up : .down
-    let amount = ((size * scale * 10000).rounded() / 10000).rounded(rule) / scale
+      t.unknown == 0 ? .toNearestOrAwayFromZero : least && diff < 0 ? .up : .down
+    let amount = ((size * scale * 1_000_000).rounded() / 1_000_000).rounded(rule) / scale
+    // Match the row where it shows the same gap: over the limit, and once the marker is at
+    // the end.
+    let same = t.unit == "g" ? t.unknown == 0 && (over || fraction == 1) : over
+    let shown =
+      same
+      ? quantityGap(t.amount, t.total, t.unit) : quantity(amount, t.unit)
     // Foods with an unknown amount can only raise the total.
     let rest = " under, \(t.unknown) unknown"
     let mayRise = !least && diff < 0 && t.unknown > 0
-    guard amount > 0 else {
+    guard shown != quantity(0, t.unit) else {
       self.init(
         label: label,
         gap: over
@@ -147,19 +177,21 @@ struct HeaderPace {
       ? "over limit"
       : least ? (diff < 0 ? "behind" : "ahead") : (diff < 0 ? "under pace" : "over pace")
     var unit = t.nutrient?.spokenUnit ?? t.unit
-    if amount == 1 { unit = String(unit.dropLast()) }
+    let one = quantity(1, t.unit)
+    if shown == one || shown == "<" + one { unit = String(unit.dropLast()) }
+    let said = shown.replacingOccurrences(of: "<", with: "less than ")
     if mayRise {
       self.init(
-        label: label, gap: quantity(amount) + " " + t.unit + rest,
-        spoken: quantity(amount) + " " + unit + rest)
+        label: label, gap: shown + " " + t.unit + rest,
+        spoken: said + " " + unit + rest)
       return
     }
     let limit = t.unknown == 0 ? "" : diff < 0 ? "up to " : "at least "
     self.init(
       label: label,
-      gap: (diff < 0 ? limit : "") + quantity(amount) + (diff > 0 && t.unknown > 0 ? "+ " : " ")
+      gap: (diff < 0 ? limit : "") + shown + (diff > 0 && t.unknown > 0 ? "+ " : " ")
         + t.unit + " " + place,
-      spoken: limit + quantity(amount) + " " + unit + " " + place)
+      spoken: limit + said + " " + unit + " " + place)
   }
 }
 struct Goals: Codable {
@@ -227,8 +259,8 @@ struct Summary: Codable {
   func marker(_ t: DailyTarget, _ date: Date) -> Double {
     t.key == "calories" ? elapsed(date) : proteinFraction
   }
-  // Missing and unpinned choices both fall back to calories. The push
-  // digest deliberately excludes unpinned goals, including their removal.
+  // Protein until someone chooses. Without that goal, or once it's unpinned, calories. The
+  // push digest deliberately excludes unpinned goals, including their removal.
   func pace(_ chosen: String?, _ date: Date) -> HeaderPace? {
     guard day.isEmpty || valid(date), goals != nil else { return nil }
     let list = metrics.filter { $0.pinned }

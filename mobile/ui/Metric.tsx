@@ -4,8 +4,11 @@ import type { Activity } from "../activity";
 import { activityText } from "./ActivityChoice";
 import { useTheme } from "./Theme";
 import {
-  round,
   catalog,
+  shown,
+  shownGap,
+  shownTotal,
+  round,
   status,
   type Direction,
   type Nutrient,
@@ -49,8 +52,7 @@ export function Metric({
   const color = nutrient ? mint : amber,
     unit = nutrient ? catalog[nutrient][1] : "kcal",
     pace = nutrient ? round(goal * marker) : Math.round(goal * marker),
-    state = status(direction, value, goal, pace, unknown),
-    diff = round(goal - value);
+    state = status(direction, value, goal, pace, unknown);
   const [base, added] = activity ? activityText(activity).split(" + ") : [];
   return (
     <View style={{ gap: 9 }}>
@@ -59,8 +61,7 @@ export function Metric({
           {nutrient ? catalog[nutrient][0] : "Calories"} · {direction}
         </Text>
         <Text style={[s.small, { color: "#ffffffde" }]}>
-          {value}
-          {unknown ? "+" : ""} / {goal} {unit}
+          {shownTotal(value, unit, unknown)} / {shown(goal, unit)} {unit}
         </Text>
       </View>
       {activity && (
@@ -106,7 +107,8 @@ export function Metric({
         />
       </View>
       <Text style={[s.small, { color: "#ffffffde" }]}>
-        {nutrient ? "At this intake" : "By now"} · {pace} {unit} ·{" "}
+        {nutrient ? "At this intake" : "By now"} ·{" "}
+        {shown(nutrient ? goal * marker : pace, unit)} {unit} ·{" "}
         {state === "met" ? "✓ Met" : state}
         {!!unknown &&
           " · " +
@@ -125,8 +127,8 @@ export function Metric({
           style={[s.h, { fontSize: nutrient ? 27 : stack ? 30 : 43, color }]}
         >
           {unknown || state === "met"
-            ? value.toLocaleString("en-US") + (unknown ? "+" : "")
-            : Math.abs(diff).toLocaleString("en-US")}
+            ? shownTotal(value, unit, unknown)
+            : shownGap(goal, value, unit)}
         </Text>
         <Text style={[s.bold, { color }]}>
           {unit}{" "}
@@ -134,7 +136,7 @@ export function Metric({
             ? "known"
             : state === "met"
               ? "logged"
-              : diff < 0
+              : value > goal
                 ? "over"
                 : "left"}
         </Text>
