@@ -499,10 +499,11 @@ struct PaceBar: View {
               }.frame(width: width * part.share)
             }
           }
-          Capsule().fill(.white).frame(width: 2, height: geo.size.height + 5)
-            .shadow(color: .black.opacity(0.6), radius: 1).offset(
-              x: max(0, geo.size.width - 2) * marker)
         }
+        Capsule().fill(.white).frame(width: 2, height: geo.size.height + 5)
+          .shadow(color: .black.opacity(0.6), radius: 1).offset(
+            x: max(0, geo.size.width - 2) * marker
+          ).opacity(hidden ? 0 : 1)
       }.frame(height: geo.size.height)
     }.frame(height: 6).accessibilityLabel(hidden ? "Progress hidden" : spoken)
   }

@@ -188,6 +188,19 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   await expect(page.getByTestId("day-activity")).toHaveCount(0);
 });
 
+test("a goal below one unit still has a whole bar", async ({
+  page,
+  request,
+}) => {
+  const iron = { key: "iron", amount: 0.5, direction: "min", pinned: true };
+  await request.post("/v1/set_target", { headers, data: iron });
+  await page.goto("/");
+  await expect(page.getByText("Iron · min")).toBeVisible();
+  const whole = await shares(page, "day-base");
+  expect(whole).toEqual(whole.map(() => 100));
+  await request.post("/v1/remove_target", { headers, data: { key: "iron" } });
+});
+
 test("a bar's activity fills once the day's food reaches it", async ({
   page,
   request,
@@ -374,7 +387,7 @@ test("a saved diary whose total doesn't add up isn't shown", async ({
   await page.reload();
   await expect(parts(page, counted)).toBeVisible();
   const saved = await page.evaluate(() => localStorage.getItem("today")!);
-  for (const wrong of [{ goal: 9000 }, { workouts: 900 }]) {
+  for (const wrong of [{ goal: 9000 }, { workouts: 900 }, { workouts: true }]) {
     const diary = JSON.parse(saved);
     Object.assign(diary.activity, wrong);
     await page.evaluate(

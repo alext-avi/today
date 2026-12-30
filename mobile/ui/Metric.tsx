@@ -57,7 +57,7 @@ export function Metric({
   // Each part of the goal fills as the day's food reaches it, so its color stays visible.
   let start = 0;
   const parts = [
-    { kcal: goal - (activity?.calories ?? 0), color, id: undefined },
+    { kcal: goal - (activity?.calories ?? 0), color, id: "day-base" },
     ...added.filter((p) => p.kcal).map((p) => ({ ...p, id: "day-activity" })),
   ].map((p) => {
     const eaten = Math.min(1, Math.max(0, (value - start) / p.kcal));
@@ -91,10 +91,12 @@ export function Metric({
               key={p.color}
               testID={p.id}
               style={{
-                flex: p.kcal,
+                // Below 1 in all, flex would leave part of the bar empty.
+                flex: (p.kcal / goal) * 100,
                 height: 9,
                 borderRadius: 6,
-                backgroundColor: p.id ? p.color + "99" : "#ffffff25",
+                backgroundColor:
+                  p.id === "day-base" ? "#ffffff25" : p.color + "99",
               }}
             >
               <View
