@@ -445,6 +445,8 @@ function Dashboard() {
           await store();
         } catch (e) {
           if (e instanceof SignedOut) throw e;
+          // It may still arrive, after what the phone sends once Today is closed.
+          hourly(d.day, null);
           // The next refresh sends it.
           setUnsent(true);
         }

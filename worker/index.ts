@@ -434,20 +434,18 @@ const routes = {
         }
         if (who.kind === "targets") {
           const input = await readJson(request, 1024);
-          const result =
-            path === "/v1/activity"
-              ? await store.saveActivity(input)
-              : await store.apply(
-                  path === "/v1/set_target" ? "set_target" : "remove_target",
-                  input,
-                );
+          if (path === "/v1/activity") {
+            const saved = await store.saveActivity(input);
+            // Tells a closed app to stop its hourly updates.
+            if (saved.activity?.id !== (input as { id?: string }).id)
+              throw new Conflict("Activity isn't counted.");
+            return json(asShown(saved));
+          }
+          const result = await store.apply(
+            path === "/v1/set_target" ? "set_target" : "remove_target",
+            input,
+          );
           if (!("day" in result)) throw new Error();
-          // Tells a closed app to stop its hourly updates.
-          if (
-            path === "/v1/activity" &&
-            result.activity?.id !== (input as { id?: string }).id
-          )
-            throw new Conflict("Activity isn't counted.");
           return json(asShown(result));
         }
         const me = account(env, who);

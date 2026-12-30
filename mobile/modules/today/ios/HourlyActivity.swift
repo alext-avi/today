@@ -59,6 +59,7 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
           appTurn = next.turn
         }
         let known = appTurn == next.turn ? sent : nil
+        if known == nil, sent != nil { next.turn += 1 }
         (next.day, next.sent, next.at) = (day, known, known.map { _ in Date() })
       }
       plan = next
