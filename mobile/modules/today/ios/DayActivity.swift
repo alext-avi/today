@@ -71,6 +71,8 @@ struct HourlyPlan: Codable {
   var day: String?
   var sent: [String: Int]?
   var at: Date?
+  // Counts the sends, from the app too. Only the newest one's answer says what is there.
+  var turn = 0
 
   func today(_ now: Date = Date()) -> String {
     var calendar = Calendar(identifier: .gregorian)

@@ -439,10 +439,9 @@ function Dashboard() {
           });
           setData(d);
           counting.current!.at = Date.now();
-          // After a withdrawal, nothing of this phone's is left to take back. An answer
-          // for another day or time zone doesn't confirm these totals.
+          // An answer for another day or time zone doesn't confirm these totals.
           const kept = d.day === sent.day && d.zone === sent.zone;
-          hourly(send ? sent.day : "", kept ? send : null);
+          hourly(sent.day, kept ? send : null);
           await store();
         } catch (e) {
           if (e instanceof SignedOut) throw e;

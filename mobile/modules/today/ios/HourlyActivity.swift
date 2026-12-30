@@ -50,7 +50,10 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
       // The server forgets the day's totals when the time zone changes.
       if next.zone != zone { (next.day, next.sent) = (nil, nil) }
       (next.zone, next.share) = (zone, share)
-      if let day { (next.day, next.sent, next.at) = (day, sent, sent.map { _ in Date() }) }
+      if let day {
+        (next.day, next.sent, next.at) = (day, sent, sent.map { _ in Date() })
+        next.turn += 1
+      }
       plan = next
       Task { @MainActor in watch() }
       return next.day ?? ""
@@ -121,13 +124,14 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
     do { reading = try await readActivity(store, zone: plan.zone) } catch { return false }
     guard plan.today() == day, let totals = plan.toSend(reading, on: day) else { return true }
     // Noted first. The server may keep the totals even if its answer gets lost.
-    let noted = VoiceSync.withSnapshot {
-      guard var next = self.plan, next.id == plan.id, next.zone == plan.zone else { return false }
+    let turn: Int? = VoiceSync.withSnapshot {
+      guard var next = self.plan, next.id == plan.id, next.zone == plan.zone else { return nil }
       (next.day, next.sent) = (day, nil)
+      next.turn += 1
       self.plan = next
-      return true
+      return next.turn
     }
-    guard noted else { return false }
+    guard let turn else { return false }
     var request = URLRequest(url: url, timeoutInterval: 10)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -136,23 +140,24 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
     request.httpBody = try? JSONSerialization.data(withJSONObject: [
       "id": plan.id, "day": day, "zone": plan.zone, "reading": totals.map { $0 as Any } ?? NSNull(),
     ])
-    guard let (body, response) = try? await URLSession.shared.data(for: request) else { return false }
-    let status = (response as? HTTPURLResponse)?.statusCode
-    let summary = status == 200 ? try? JSONDecoder().decode(Summary.self, from: body) : nil
+    let answer = try? await URLSession.shared.data(for: request)
+    let status = (answer?.1 as? HTTPURLResponse)?.statusCode
+    let summary =
+      status == 200 ? answer.flatMap { try? JSONDecoder().decode(Summary.self, from: $0.0) } : nil
     VoiceSync.withSnapshot {
       // Someone else may have signed in, or counting may have stopped, meanwhile.
       guard let now = credential(), now == (base, owner), var next = self.plan, next.id == plan.id
       else { return }
       // Counting was turned off elsewhere, even if it's on again, or this phone signed out.
       if status == 409 || status == 401 { return forget() }
-      // On another day or in another time zone, the server didn't keep the totals.
-      guard let summary, summary.day == day, summary.zone == plan.zone else { return }
       // Today was opened and has sent some too. Nobody knows which came last, so send again.
-      guard next.day == day, next.sent == nil else {
+      guard next.turn == turn else {
         next.sent = nil
         self.plan = next
         return
       }
+      // On another day or in another time zone, the server didn't keep the totals.
+      guard let summary, summary.day == day, summary.zone == plan.zone else { return }
       // After a withdrawal, nothing of this phone's is left there.
       (next.day, next.sent, next.at) = (totals == nil ? nil : day, totals, Date())
       self.plan = next
