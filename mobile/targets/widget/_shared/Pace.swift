@@ -457,16 +457,14 @@ struct PaceBar: View {
   }
   var spoken: String {
     "Progress \(Int(fraction*100)) percent, pace \(Int(marker*100)) percent"
-      + (added > 0 ? ", \(Int(added*100)) percent of the goal from activity" : "")
+      + (added > 0 ? ", \(max(1, Int((added*100).rounded()))) percent of the goal from activity" : "")
   }
   var body: some View {
     GeometryReader { geo in
       ZStack(alignment: .leading) {
         Capsule().fill(.white.opacity(0.22))
-        if added > 0 {
-          Capsule().fill(activity.opacity(0.55)).frame(width: geo.size.width * added)
-            .frame(maxWidth: .infinity, alignment: .trailing)
-        }
+        Capsule().fill(activity.opacity(0.55)).frame(width: geo.size.width * added)
+          .frame(maxWidth: .infinity, alignment: .trailing)
         Capsule().fill(tint).frame(width: geo.size.width * min(1, max(0, fraction)))
         Capsule().fill(.white).frame(width: 2, height: geo.size.height + 5)
           .shadow(color: .black.opacity(0.6), radius: 1).offset(

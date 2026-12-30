@@ -1,5 +1,4 @@
 import Foundation
-import SwiftUI
 
 // A summary without goals must not be mistaken for one that needs a refresh.
 @main
@@ -63,6 +62,8 @@ struct SummarySmoke {
     let (calories, nutrient) = (try bar(active), try bar(active, fiber))
     precondition(calories.added == 0.25 && calories.tint != calories.activity)
     precondition(calories.spoken.hasSuffix(", 25 percent of the goal from activity"))
+    let little = try bar(#"{"calories":2410,"protein":0,"activity":10}"#)
+    precondition(little.spoken.hasSuffix(", 1 percent of the goal from activity"), "never 0")
     precondition(nutrient.added == 0 && nutrient.fraction == 0.5)
     let off = try bar(#"{"calories":2000,"protein":0}"#)
     precondition(off.added == 0 && !off.spoken.contains("activity"))
