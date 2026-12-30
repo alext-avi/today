@@ -31,6 +31,8 @@ test("Codex gets the request and test plan, not earlier conclusions", () => {
     assert.ok(text.includes(part), part);
   for (const part of ["review-behavior", "A phone", "Small."])
     assert.ok(!text.includes(part), part);
+  const again = brief({ title: "Goals", body }, [issue], "abc123", "def456");
+  assert.ok(again.includes("def456..HEAD ^abc123"));
 });
 
 // Runs the script with stand-ins for gh, git and codex.

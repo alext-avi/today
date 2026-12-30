@@ -1,9 +1,9 @@
 // Has Codex review a pull request's latest commit, and prints its report.
-//   node scripts/codex-review.mjs <number>
+//   node scripts/codex-review.mjs <number> [commit it already read]
 // It takes a few minutes, so run it in the background. Without a review it prints
 // "NOT RUN" and exits with 2, which is never a pass.
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -29,11 +29,11 @@ export const options = (folder, report) => [
 
 // The request and the test plan, without what earlier reviewers concluded.
 const intro = (body) => body.split(/^## /m)[0].trim();
-export function brief(pr, issues, base) {
+export function brief(pr, issues, base, read) {
   const plan = pr.body.split(/^## /m).find((t) => t.startsWith("Test plan"));
   return `You are reviewing a change to this repository before it merges. Find what is wrong with it.
 
-Read AGENTS.md first: its invariants outrank passing tests. Read the change with \`git diff ${base}...HEAD\`, then the code around it. Look for behavior that breaks, data that is lost or misreported, access or privacy holes, missing parts of the request, and tests that would pass without the change.
+Read AGENTS.md first: its invariants outrank passing tests. Read the change with \`git diff ${base}...HEAD\`, then the code around it.${read ? ` You already reviewed ${read}, so report only findings about what changed since: \`git log -p --cc ${read}..HEAD ^${base}\`. The cost verdict still covers the whole pull request.` : ""} Look for behavior that breaks, data that is lost or misreported, access or privacy holes, missing parts of the request, and tests that would pass without the change.
 
 Then review the cost, which only you check. Today must never cost money for five people on Cloudflare's free plans. Each day those allow 100,000 requests at 10 ms of CPU each, 5 million D1 rows read, 100,000 D1 rows written and 1,000 each of KV writes, deletes and lists. Estimate what the change adds for five busy people, and the total with what the app already uses, from the calls and queries you counted. Check rows scanned as history grows, polling, retries and loops, and any service that charges per use. The verdict is about this change. Report a cost problem that was there before in its own paragraph, and count it only if the change makes it worse.
 
@@ -53,7 +53,9 @@ ${issues.map((issue) => `# Ticket ${issue.number}: ${issue.title}\n\n${issue.bod
 `;
 }
 
-async function review(number, temp, stop) {
+// The owner's pull request, its tickets, and a clone of its latest commit without
+// secrets or a way to push.
+export function checkout(number, temp) {
   const run = (command, ...args) =>
     execFileSync(command, args, { encoding: "utf8" }).trim();
   const fields = "title,body,baseRefName,headRefOid,isCrossRepository,author";
@@ -78,17 +80,27 @@ async function review(number, temp, stop) {
   run("git", "clone", "-q", "--shared", "--no-checkout", ".", folder);
   run("git", "-C", folder, "checkout", "-q", "--detach", pr.headRefOid);
   run("git", "-C", folder, "remote", "remove", "origin");
+  return { pr, issues, base, folder };
+}
 
-  const report = join(temp, "report.md");
+// Starts a reviewer without the secrets in this process's environment.
+export function start(command, args, where, stop) {
   const { HOME, PATH, TMPDIR, USER } = process.env;
-  const child = spawn("codex", options(folder, report), {
-    stdio: ["pipe", "ignore", "inherit"],
+  return spawn(command, args, {
+    ...where,
     env: { HOME, PATH, TMPDIR, USER },
     signal: AbortSignal.any([stop.signal, AbortSignal.timeout(45 * 60 * 1000)]),
   });
+}
+
+async function review(number, temp, stop) {
+  const { pr, issues, base, folder } = checkout(number, temp);
+  const report = join(temp, "report.md");
+  const stdio = ["pipe", "ignore", "inherit"];
+  const child = start("codex", options(folder, report), { stdio }, stop);
   // Codex can stop before it reads this. Its exit status tells.
   child.stdin.on("error", () => {});
-  child.stdin.end(brief(pr, issues, base));
+  child.stdin.end(brief(pr, issues, base, process.argv[3]));
   const status = await new Promise((done, fail) =>
     child.on("error", fail).on("exit", done),
   );
@@ -98,23 +110,27 @@ async function review(number, temp, stop) {
   return `Codex reviewed ${pr.headRefOid} with ${model}.\n\n${text}\n\n<!-- codex -->`;
 }
 
-if (import.meta.main ?? process.argv[1] === import.meta.filename) {
+// Prints the review of the pull request named on the command line, or NOT RUN.
+export async function main(name, usage, review) {
   const number = process.argv[2];
   if (!/^\d+$/.test(number ?? "")) {
-    console.error("Usage: node scripts/codex-review.mjs <number>");
+    console.error("Usage: node scripts/" + usage);
     process.exit(2);
   }
   // Without these, stopping the script would leave Codex running.
   const stop = new AbortController();
   for (const signal of ["SIGINT", "SIGTERM"])
     process.once(signal, () => stop.abort());
-  const temp = mkdtempSync(join(tmpdir(), "codex-review-"));
+  const temp = mkdtempSync(join(realpathSync(tmpdir()), "review-"));
   try {
     console.log(await review(number, temp, stop));
   } catch (error) {
-    console.log(`Codex review: NOT RUN. ${error.message}`);
+    console.log(`${name} review: NOT RUN. ${error.message}`);
     process.exitCode = 2;
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
 }
+
+if (import.meta.main ?? process.argv[1] === import.meta.filename)
+  await main("Codex", "codex-review.mjs <number> [commit]", review);

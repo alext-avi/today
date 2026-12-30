@@ -392,10 +392,34 @@ test("changing time zone keeps the current day's meals in view", async () => {
     id: "late-meal-28",
     eaten: "2026-12-28T00:30:00Z",
   });
+  const bob = await join(env, "bob", { zone: "Europe/London" });
+  const other = diary(env.DB, bob.who.userId, "Europe/London", landed);
+  await other.apply("set_goals", { calories: 1800 });
+  await other.apply("set_activity", { level: "standard", calories: 1800 });
+  await other.saveActivity({
+    id: (await other.today()).activity.id,
+    zone: "Europe/London",
+    day: "2026-12-28",
+    reading: { moving: 0, other: 1000 },
+  });
+  await london.apply("set_goals", { calories: 1800 });
+  await london.apply("set_activity", { level: "standard", calories: 1800 });
+  await london.saveActivity({
+    id: (await london.today()).activity.id,
+    zone: "Europe/London",
+    day: "2026-12-28",
+    reading: { moving: 0, other: 720 },
+  });
   const me = await account(env, ann.who).update(
     { zone: "America/New_York" },
     landed,
   );
+  // Neither the current day nor the next one may show the old zone's total.
+  for (const time of ["2026-12-28T01:00:00Z", "2026-12-28T17:00:00Z"]) {
+    const d = diary(env.DB, ann.who.userId, me.zone, at(time));
+    assert.equal((await d.today()).activity.calories, null);
+  }
+  assert.equal((await other.today()).activity.calories, 500);
   assert.equal(me.zone, "America/New_York");
   const home = diary(env.DB, ann.who.userId, me.zone, landed);
   const today = await home.today();
@@ -435,6 +459,19 @@ test("no action lets one person read or change another's diary", async () => {
     name: "Secret pantry",
     available: true,
   });
+  // Both count activity, so a query that forgets the person would hit Ann too.
+  await b.apply("set_goals", { calories: 5 });
+  for (const d of [a, b]) {
+    const calories = d === a ? 1234 : 5;
+    await d.apply("set_activity", { level: "standard", calories });
+  }
+  const counted = await a.today();
+  const { day } = await a.saveActivity({
+    id: counted.activity.id,
+    zone: counted.zone,
+    day: counted.day,
+    reading: { moving: 300, other: 100 },
+  });
   const strip = ({ asOf, ...rest }) => JSON.stringify(rest);
   const before = strip(await a.today());
   const feed = JSON.stringify(await a.changes(0));
@@ -446,6 +483,7 @@ test("no action lets one person read or change another's diary", async () => {
     set_target: { key: "calories", amount: 9, direction: "min" },
     remove_target: { key: "protein" },
     set_goals: { calories: 5, targets: [] },
+    set_activity: { level: "higher", calories: 6 },
     save_slot: { ...slot, id: slotId, revision: 1, name: "Taken" },
     remove_slot: { id: slotId, revision: 1 },
     attribute_meal: { id: "same-id-1", revision: 1, slotId: null },
@@ -475,6 +513,12 @@ test("no action lets one person read or change another's diary", async () => {
     assert.ok(!/Secret slot|1234/.test(JSON.stringify(seen)), action);
     assert.equal(strip(await a.today()), before, action);
   }
+  for (const { id } of [counted.activity, (await b.today()).activity]) {
+    const reading = { moving: 0, other: 1400 };
+    await b.saveActivity({ id, zone: counted.zone, day, reading });
+  }
+  await b.apply("set_activity", { level: "off" });
+  assert.equal(strip(await a.today()), before, "activity");
   assert.deepEqual(refused, [
     "save_slot",
     "remove_slot",
@@ -719,6 +763,33 @@ test("a concurrent insert makes zone reassignment retry and an old zone cannot l
     20,
   );
   await assert.rejects(stale.apply("log_meal", { ...meal, id: "late-id-1" }));
+});
+test("a zone change that loses to another keeps the activity sent since", async () => {
+  const env = setup(),
+    ann = await join(env, "racer", { zone: "UTC" });
+  const now = new Date("2026-12-28T17:00:00Z"),
+    zone = "America/New_York";
+  const mine = (zone) => diary(env.DB, ann.who.userId, zone, now);
+  await mine("UTC").apply("set_goals", { calories: 2000 });
+  const first = await mine("UTC").apply("set_activity", {
+    level: "standard",
+    calories: 1800,
+  });
+  const send = (zone) =>
+    mine(zone).saveActivity({
+      id: first.activity.id,
+      day: "2026-12-28",
+      zone,
+      reading: { moving: 0, other: 1000 },
+    });
+  await send("UTC");
+  // Both requests start in the old zone.
+  const [winner, loser] = [account(env, ann.who), account(env, ann.who)];
+  await winner.update({ zone }, now);
+  assert.equal((await mine(zone).today()).activity.calories, null);
+  await send(zone);
+  await assert.rejects(loser.update({ zone }, now), /Diary changed/);
+  assert.equal((await mine(zone).today()).activity.calories, 500);
 });
 test("account deletion while a sign-in finishes queues the orphan Apple token", async () => {
   const env = setup(),

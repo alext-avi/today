@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  mkdirSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { problems, report } from "../scripts/pr-ready.mjs";
+import { problems, report, sameServer } from "../scripts/pr-ready.mjs";
 
 const head = "c903f352f600378d599326404f168b7b00e67bf5";
 const check = (name, conclusion = "SUCCESS") => ({
@@ -35,7 +44,7 @@ const pr = (changes = {}) => ({
   viewerDidAuthor: true,
   isCrossRepository: false,
   baseRefName: "main",
-  files: list([{ path: "README.md" }]),
+  files: list([{ path: "test/pace.test.mjs" }]),
   body: `## Test plan\nUnit\n## Review\nReviewed commit: ${head.slice(0, 9)}\n- review-behavior: nothing\n- review-slop: nothing\n## Not tested\nNothing`,
   checks: list([
     check("build-date"),
@@ -269,9 +278,9 @@ test("only our own thumbs up or marked reply settles a comment or review", () =>
   assert.deepEqual(problems(pr({ comments: list(settled) })), []);
 });
 
-test("Codex's posted review must cover the latest commit and its cost", () => {
+test("a pull request with code needs a Codex review that says the cost fits", () => {
   const refused = (review) =>
-    only({ reviews: list(review ? [review] : []) }, /no Codex review of c903f/);
+    only({ reviews: list(review ? [review] : []) }, /no Codex review/);
   const text = (from, to) => ({
     ...codex(),
     body: codex().body.replace(from, to),
@@ -296,8 +305,99 @@ test("Codex's posted review must cover the latest commit and its cost", () => {
   // The newest report on a commit counts, wherever it was posted.
   const later = codex(head, "Cost: too much", "2026-01-02");
   only({ comments: list([later]) }, /no Codex review/);
+  // An earlier commit counts only if the server is the same.
+  const old = "0b41a6e4a231".padEnd(40, "0");
+  const earlier = pr({ reviews: list([codex(old)]) });
+  assert.deepEqual(
+    problems(earlier, (sha) => sha === old),
+    [],
+  );
+  assert.equal(problems(earlier, () => false).length, 1);
+  const costly = pr({ reviews: list([codex(old, "Cost: too much")]) });
+  assert.equal(problems(costly, () => true).length, 1);
+  const without = (...paths) =>
+    problems(
+      pr({ reviews: list([]), files: list(paths.map((path) => ({ path }))) }),
+    ).filter((problem) => problem.includes("Codex"));
+  assert.deepEqual(
+    without("AGENTS.md", ".claude/settings.json", ".agents/agents/post.md"),
+    [],
+  );
+  for (const path of ["scripts/pr-ready.mjs", "worker/index.ts"])
+    assert.equal(without("README.md", path).length, 1, path);
   const asComment = { reviews: list([]), comments: list([codex()]) };
   assert.deepEqual(problems(pr(asComment)), []);
+});
+
+test("server code can't change after the Codex review", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "ready-"));
+  const git = (...args) =>
+    execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  // Writes the files, commits them and returns the commit.
+  const commit = (files) => {
+    for (const [name, text] of Object.entries(files))
+      writeFileSync(join(cwd, name), text);
+    git("add", "-A");
+    git("commit", "-qm", "x");
+    return git("rev-parse", "HEAD");
+  };
+  const merge = (files) => {
+    try {
+      git("merge", "-q", "--no-commit", "--no-ff", "main");
+    } catch {}
+    return commit(files);
+  };
+  const same = (read) =>
+    sameServer(read, git("rev-parse", "HEAD"), "main", cwd);
+  try {
+    git("init", "-qb", "main");
+    git("config", "user.name", "Test");
+    git("config", "user.email", "test@example.com");
+    mkdirSync(join(cwd, "worker"));
+    mkdirSync(join(cwd, "mobile"));
+    commit({ "app.js": "1\n", "worker/a.js": "1\n", "worker/b.js": "1\n" });
+    git("switch", "-qc", "feature");
+    const read = commit({ "app.js": "2\n", "worker/a.js": "2\n" });
+    commit({ "app.js": "3\n" });
+    assert.ok(same(read), "app code");
+    git("switch", "-q", "main");
+    commit({ "app.js": "4\n", "worker/b.js": "2\n" });
+    git("switch", "-q", "feature");
+    merge({ "app.js": "5\n" });
+    assert.ok(same(read), "main, with a conflict in the app");
+    git("tag", "merged");
+    for (const files of [
+      { "worker/a.js": "3\n" },
+      { "worker/b.js": "1\n" },
+      { "wrangler.jsonc": "{}\n" },
+      { "mobile/nutrients.ts": "1\n" },
+    ]) {
+      commit(files);
+      assert.ok(!same(read), "server code, or main's change undone");
+      git("reset", "-q", "--hard", "merged");
+    }
+    git("switch", "-q", "main");
+    // Git leaves no marks in a file that one side deleted.
+    git("rm", "-q", "worker/a.js");
+    git("commit", "-qm", "x");
+    git("switch", "-q", "feature");
+    merge({ "worker/a.js": "2\n" });
+    assert.ok(!same(read), "a conflict in the server resolved by hand");
+    git("switch", "-q", "main");
+    commit({ "worker/é.js": "1\n" });
+    git("switch", "-qc", "accent");
+    const accent = commit({ "worker/é.js": "2\n" });
+    assert.ok(!same(read), "another pull request's commit");
+    git("switch", "-q", "main");
+    git("rm", "-q", "worker/é.js");
+    git("commit", "-qm", "x");
+    git("switch", "-q", "accent");
+    merge({ "worker/é.js": "2\n" });
+    assert.ok(!same(accent), "a conflict on a name that Git quotes");
+    assert.ok(!same("0".repeat(40)), "an unknown commit");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("other people's pull requests are left to the owner", () => {
@@ -308,7 +408,7 @@ test("other people's pull requests are left to the owner", () => {
 test("only a ready pull request gets a merge command, pinned to its commit", () => {
   assert.equal(
     report(5, pr(), []).at(-1),
-    `Merge: gh pr merge 5 --squash --match-head-commit ${head}`,
+    `Merge: gh pr merge 5 --squash --body "" --match-head-commit ${head}`,
   );
   assert.doesNotMatch(report(5, pr(), ["ios is pending."]).join(), /merge/);
 });

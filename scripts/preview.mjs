@@ -8,6 +8,7 @@ import { readFile } from "node:fs/promises";
 import { database } from "../test/database.mjs";
 import { diagnostics, widgetReceipt } from "../worker/diagnostics.ts";
 import { account } from "../worker/accounts.ts";
+import { asShown } from "../mobile/activity.ts";
 import { Conflict, diary, schemas } from "../worker/diary.ts";
 const persistent = process.argv.includes("--simulator");
 const port = persistent ? 4189 : 4187;
@@ -191,6 +192,7 @@ createServer(async (req, res) => {
         req.method !== "POST" ||
         (action !== "diagnostics" &&
           action !== "welcome_goals" &&
+          action !== "activity" &&
           !Object.hasOwn(schemas, action) &&
           !Object.hasOwn(accountRoutes, action))
       )
@@ -208,20 +210,10 @@ createServer(async (req, res) => {
         );
       if (action === "welcome_goals")
         return send(200, await service().welcomeGoals(JSON.parse(body)));
+      if (action === "activity")
+        return send(200, await service().saveActivity(JSON.parse(body)));
       const result = await service().apply(action, JSON.parse(body));
-      if (siri) {
-        const { day, zone, asOf, goals, calories, protein, targets } = result;
-        return send(200, {
-          day,
-          zone,
-          asOf,
-          goals,
-          calories,
-          protein,
-          targets,
-        });
-      }
-      return send(200, result);
+      return send(200, siri ? asShown(result) : result);
     }
     if (persistent) return send(404, {});
     const file =

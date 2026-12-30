@@ -1,72 +1,210 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { exportChanges } from "../mobile/health.ts";
 
-test("Health skips failures, retains failed deletions across restarts and never replays successes", async () => {
-  let saved = "1";
-  const data = Array.from({ length: 104 }, (_, i) => ({
-    seq: i + 1,
-    deleted: i === 101,
-  }));
-  const read = async (after) => data.filter((x) => x.seq > after).slice(0, 100);
-  const persist = async (raw) => {
-    saved = raw;
+// A server with `count` changes, and a phone whose Health refuses some of them.
+function phone(count, refuses, saved = "0") {
+  const state = {
+    saved,
+    refuses,
+    data: Array.from({ length: count }, (_, i) => ({ seq: i + 1 })),
+    requests: 0,
+    written: [],
+    tried: [],
+    offline: false,
   };
-  const seen = [];
-  assert.equal(
-    await exportChanges(
-      saved,
-      read,
-      async (row) => {
-        seen.push(row.seq);
-        if (row.seq === 3 || row.deleted) throw Error("unavailable");
-      },
-      persist,
-    ),
-    2,
-  );
-  assert.equal(seen.length, 103);
-  assert.equal(seen.at(-1), 104);
-  assert.deepEqual(JSON.parse(saved), { through: 104, pending: [3, 102] });
-  const retry = [];
-  await assert.rejects(
-    exportChanges(
-      saved,
+  // One refresh.
+  state.next = async () => {
+    state.requests = 0;
+    state.written = [];
+    state.tried = [];
+    return exportChanges(
+      state.saved,
       async (after) => {
-        if (after > 2) throw Error("offline");
-        return read(after);
+        state.requests++;
+        if (state.offline) throw Error("offline");
+        return state.data.filter((x) => x.seq > after).slice(0, 100);
       },
       async (row) => {
-        retry.push(row.seq);
-        if (row.deleted) throw Error("locked");
+        state.tried.push(row.seq);
+        if (state.refuses(row)) throw Error("unavailable");
+        state.written.push(row.seq);
       },
-      persist,
-    ),
-  );
-  assert.deepEqual(retry, [3, 102]);
-  assert.deepEqual(JSON.parse(saved).pending, [102]);
-  assert.equal(
-    await exportChanges(
-      saved,
-      read,
-      async (row) => {
-        retry.push(row.seq);
+      async (raw) => {
+        state.saved = raw;
       },
-      persist,
-    ),
-    0,
-  );
-  assert.deepEqual(retry, [3, 102, 102]);
+    );
+  };
+  return state;
+}
+
+test("Health skips failures, retains them across restarts and never replays successes", async () => {
+  const p = phone(104, (row) => [3, 102].includes(row.seq), "1");
+  assert.equal(await p.next(), 2);
+  assert.equal(p.tried.length, 103);
+  assert.equal(p.tried.at(-1), 104);
+  assert.deepEqual(JSON.parse(p.saved), { through: 104, pending: [3, 102] });
+  p.refuses = (row) => row.seq === 102;
+  assert.equal(await p.next(), 1);
+  assert.deepEqual(p.tried, [3, 102]);
+  assert.deepEqual(JSON.parse(p.saved).pending, [102]);
+  p.refuses = () => false;
+  assert.equal(await p.next(), 0);
+  assert.deepEqual(p.tried, [102]);
 });
 
-test("newer deletion supersedes pending Health write", async () => {
-  const seen = [];
-  const count = await exportChanges(
-    '{"through":5,"pending":[2]}',
-    async () => [{ seq: 4 }, { seq: 6, deleted: true }],
-    async (row) => seen.push(row),
-    async () => {},
+test("one old refusal costs two requests, however long the history is", async () => {
+  for (const meals of [200, 2190]) {
+    const p = phone(meals, (row) => row.seq === 1);
+    await p.next();
+    assert.equal(await p.next(), 1);
+    assert.equal(p.requests, 2);
+    assert.deepEqual(p.tried, [1]);
+    // A new meal still goes out.
+    p.data.push({ seq: meals + 1 });
+    assert.equal(await p.next(), 1);
+    assert.equal(p.requests, 2);
+    assert.deepEqual(p.written, [meals + 1]);
+  }
+});
+
+test("many refusals take turns, and all go through once access is back", async () => {
+  const p = phone(180, () => true);
+  assert.equal(await p.next(), 180);
+  const seen = new Set();
+  for (const turn of [100, 80]) {
+    assert.equal(await p.next(), 180);
+    assert.equal(p.requests, 2);
+    assert.equal(p.tried.length, turn);
+    p.tried.forEach((seq) => seen.add(seq));
+  }
+  assert.equal(seen.size, 180);
+  p.refuses = () => false;
+  assert.equal(await p.next(), 0);
+  assert.equal(new Set(p.written).size, 180);
+  assert.equal(p.written.length, 180);
+  assert.equal(JSON.parse(p.saved).through, 180);
+});
+
+test("a few lasting refusals don't hold up the rest", async () => {
+  const p = phone(1000, () => true);
+  await p.next();
+  p.refuses = (row) => row.seq % 50 === 0;
+  assert.equal(await p.next(), 20);
+  // Only the refused ones are left, so a refresh stops after one page again.
+  assert.equal(await p.next(), 20);
+  assert.equal(p.requests, 2);
+});
+
+test("a replaced change doesn't add a request when the rest are still refused", async () => {
+  const p = phone(300, (row) => [5, 6, 250].includes(row.seq));
+  await p.next();
+  // The meal behind change 5 was edited, and its new version went through.
+  p.data = p.data.filter((row) => row.seq !== 5);
+  assert.equal(await p.next(), 2);
+  assert.deepEqual(p.tried, [6]);
+  assert.equal(p.requests, 2);
+});
+
+test("a page with only replaced changes doesn't hold up the ones behind it", async () => {
+  const p = phone(300, (row) => [5, 250].includes(row.seq));
+  await p.next();
+  p.data = p.data.filter((row) => row.seq !== 5);
+  p.refuses = () => false;
+  assert.equal(await p.next(), 0);
+  assert.deepEqual(p.written, [250]);
+});
+
+test("a page that isn't what the phone asked for loses nothing", async () => {
+  const page = (count) => Array.from({ length: count }, (_, i) => i + 1);
+  const saved = JSON.stringify({ through: 300, pending: [250] });
+  for (const [fresh, retry] of [
+    [[301, 301], []],
+    [[300], []],
+    [[], page(1)],
+    [[], page(100)],
+  ]) {
+    let kept = saved;
+    await assert.rejects(
+      exportChanges(
+        saved,
+        async (after) =>
+          (after === 300 ? fresh : retry).map((seq) => ({ seq })),
+        async () => {},
+        async (json) => {
+          kept = json;
+        },
+      ),
+      /Invalid change order/,
+    );
+    assert.equal(kept, saved);
+  }
+});
+
+test("the migration keeps each person's newest change of each meal", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec(
+    "CREATE TABLE entry_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, entry TEXT NOT NULL)",
   );
-  assert.deepEqual(seen, [{ seq: 6, deleted: true }]);
-  assert.equal(count, 0);
+  const add = db.prepare(
+    "INSERT INTO entry_changes(user_id,entry) VALUES(?,?)",
+  );
+  const seqs = () =>
+    db
+      .prepare("SELECT seq FROM entry_changes ORDER BY seq")
+      .all()
+      .map((row) => row.seq);
+  for (const person of ["one", "one", "two", "two"]) add.run(person, "lunch");
+  add.run("one", "dinner");
+  const file = "../worker/migrations/0016_latest_changes.sql";
+  db.exec(readFileSync(new URL(file, import.meta.url), "utf8"));
+  assert.deepEqual(seqs(), [2, 4, 5]);
+  add.run("one", "lunch");
+  assert.deepEqual(seqs(), [4, 5, 6]);
+});
+
+test("a failed request loses nothing", async () => {
+  const p = phone(180, () => true);
+  await p.next();
+  const before = p.saved;
+  p.offline = true;
+  await assert.rejects(p.next());
+  assert.equal(p.saved, before);
+  // The server fails between two groups of retries.
+  p.offline = false;
+  p.refuses = (row) => {
+    p.offline = row.seq === 100;
+    return false;
+  };
+  await assert.rejects(p.next());
+  assert.equal(JSON.parse(p.saved).pending.length, 80);
+  assert.equal(JSON.parse(p.saved).pending[0], 101);
+  // New meals went out before a retry failed.
+  p.data.push({ seq: 181 });
+  p.offline = false;
+  p.refuses = (row) => {
+    p.offline = row.seq === 181;
+    return false;
+  };
+  await assert.rejects(p.next());
+  assert.deepEqual(p.written, [181]);
+  assert.equal(JSON.parse(p.saved).through, 181);
+  assert.equal(JSON.parse(p.saved).pending.length, 80);
+});
+
+test("an edit or deletion replaces a waiting change", async () => {
+  const p = phone(180, (row) => [2, 60].includes(row.seq));
+  await p.next();
+  // Meal 2 is deleted. The feed has only its newest change.
+  p.data.splice(1, 1);
+  p.data.push({ seq: 181, deleted: true });
+  // A refused deletion waits like any other change.
+  p.refuses = (row) => row.deleted;
+  assert.equal(await p.next(), 1);
+  assert.deepEqual(JSON.parse(p.saved), { through: 181, pending: [181] });
+  p.refuses = () => false;
+  assert.equal(await p.next(), 0);
+  assert.deepEqual(p.written, [181]);
 });

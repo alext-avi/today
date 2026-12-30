@@ -137,6 +137,7 @@ export function watched(
         ? store.apply(...args)
         : apply(...args),
     welcomeGoals: after(store.welcomeGoals),
+    saveActivity: after(store.saveActivity),
   };
 }
 

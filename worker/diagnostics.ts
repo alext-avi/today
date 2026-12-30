@@ -188,7 +188,7 @@ export function begin(request: Request) {
         ? hint
         : "widget"
       : path.startsWith("/v1/")
-        ? hint === "app" || hint === "siri"
+        ? hint === "app" || hint === "siri" || hint === "health"
           ? hint
           : "api"
         : "oauth";
@@ -206,6 +206,7 @@ export function begin(request: Request) {
           "session",
           "account",
           "welcome_goals",
+          "activity",
           "profile",
           "create_key",
           "revoke_access",

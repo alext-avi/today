@@ -300,18 +300,29 @@ export function account(env: AccountEnv, who: Principal) {
           return next === row.day ? [] : [{ id: row.id, day: next }];
         });
         // Entries are never hard-deleted and eaten is immutable. An intervening
-        // insert changes the count. Only move entries if this batch won the zone change.
+        // insert changes the count. Only change anything if this batch wins the zone.
+        const unchanged =
+          "users WHERE id=?1 AND zone=?2 AND (SELECT COUNT(*) FROM entries WHERE user_id=?1 AND day>=?3)=?4";
+        const old = [
+          userId,
+          who.zone,
+          localDay(now, who.zone),
+          results.length,
+        ] as const;
         queries.unshift(
+          // Activity was counted for the old zone's day. The phone sends it again.
           db
             .prepare(
-              "UPDATE users SET zone=?1, first_name=CASE WHEN ?6 THEN ?7 ELSE first_name END, last_name=CASE WHEN ?8 THEN ?9 ELSE last_name END WHERE id=?2 AND zone=?3 AND (SELECT COUNT(*) FROM entries WHERE user_id=?2 AND day>=?4)=?5",
+              `UPDATE settings SET activity_day=NULL,activity_moving=NULL,activity_other=NULL WHERE user_id=?1 AND EXISTS(SELECT 1 FROM ${unchanged})`,
+            )
+            .bind(...old),
+          db
+            .prepare(
+              `UPDATE users SET zone=?5, first_name=CASE WHEN ?6 THEN ?7 ELSE first_name END, last_name=CASE WHEN ?8 THEN ?9 ELSE last_name END WHERE id IN (SELECT id FROM ${unchanged})`,
             )
             .bind(
+              ...old,
               zone,
-              userId,
-              who.zone,
-              localDay(now, who.zone),
-              results.length,
               +(input.firstName !== undefined),
               input.firstName ?? null,
               +(input.lastName !== undefined),
@@ -325,8 +336,8 @@ export function account(env: AccountEnv, who: Principal) {
         );
       }
       if (queries.length) {
-        const [first] = await db.batch(queries);
-        if (changingZone && !first.meta.changes)
+        const done = await db.batch(queries);
+        if (changingZone && !done[1].meta.changes)
           throw new Conflict(
             "Diary changed. Refresh and retry your time zone.",
           );

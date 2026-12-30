@@ -12,6 +12,13 @@ import {
   type Target,
   type Values,
 } from "./nutrients";
+import {
+  asShown,
+  levels,
+  share,
+  type Activity,
+  type Reading,
+} from "./activity";
 import { exportChanges } from "./health";
 import { Platform } from "react-native";
 import { requireOptionalNativeModule } from "expo-modules-core";
@@ -62,6 +69,8 @@ export type Today = {
     wake?: string;
     sleep?: string;
   } | null;
+  // null when off. `goals` always holds the base.
+  activity?: Activity | null;
   calories: number;
   protein: number;
   slots?: MealSlot[];
@@ -138,8 +147,21 @@ export const native = requireOptionalNativeModule<{
   setTheme: (name: string) => Promise<void>;
   outcomes: () => Promise<Report[]>;
   acknowledge: (through: number) => Promise<void>;
-  authorize: (write: boolean, types: string[]) => Promise<void>;
-  activity: (zone: string) => Promise<number | null>;
+  authorize: (
+    write: boolean,
+    types: string[],
+    workouts: boolean,
+  ) => Promise<void>;
+  activity: (zone: string) => Promise<Reading | null>;
+  // Sends the totals about hourly while the app is closed. No zone stops it. Returns the
+  // day of the last totals sent that way or passed in here.
+  countHourly: (
+    zone: string | null,
+    id: string,
+    share: Reading,
+    day: string | null,
+    sent: Reading | null,
+  ) => string;
   snapshot: (
     json: string,
     url: string,
@@ -415,7 +437,16 @@ export function cachedToday(raw: string | null): Today | null {
           (d.goals.calorieDirection !== undefined &&
             !["min", "max"].includes(d.goals.calorieDirection)) ||
           !clock(d.goals.wake) ||
-          !clock(d.goals.sleep)))
+          !clock(d.goals.sleep))) ||
+      (d.activity != null &&
+        (!d.goals ||
+          typeof d.activity.id !== "string" ||
+          !levels.includes(d.activity.level) ||
+          (d.activity.calories !== null &&
+            !(
+              Number.isFinite(d.activity.calories) && d.activity.calories >= 0
+            )) ||
+          d.activity.goal !== d.goals.calories + (d.activity.calories ?? 0)))
     )
       return null;
     if (
@@ -558,10 +589,9 @@ export async function cache(d: Today) {
   // The phone may have locked while the request was in flight. Try next time.
   const session = await secret.read().catch(() => null);
   if (!session) return;
-  const { day, zone, asOf, goals, calories, protein, targets } = d;
   await Storage.setItem("today", JSON.stringify(d));
   await native?.snapshot(
-    JSON.stringify({ day, zone, asOf, goals, calories, protein, targets }),
+    JSON.stringify(asShown({ ...d, targets: d.targets })),
     endpoint,
     session.widget,
     session.targets,
@@ -585,12 +615,14 @@ export async function forgetDevice() {
     Storage.multiRemove([
       "today",
       "activity",
+      "counting",
       "export",
       "cursor",
       installationKey,
     ]),
     native?.snapshot("", "", "", "", "", "", ""),
     native?.enableSlotAlerts(false),
+    native?.countHourly(null, "", share.standard, null, null),
     // The server can't be told when signing out offline, so refuse alerts here.
     native?.unregisterPush(),
     native?.acknowledge(Date.now()),
