@@ -2,6 +2,7 @@
 //   node scripts/pr-ready.mjs <number>
 import { execFileSync } from "node:child_process";
 
+// GitHub requires only these checks. Everything else here is this repository's own rule.
 const required = ["build-date", "worker", "browser", "ios"];
 const reviewers = {
   "review-behavior": [/./],
@@ -56,7 +57,7 @@ const ours = (item) =>
 const isBot = (item) => item.author?.__typename === "Bot";
 const name = (item) => item.author?.login ?? "a deleted account";
 
-export function problems(pr) {
+export function problems(pr, sameCode = () => false) {
   if (pr.state !== "OPEN") return [`It is already ${pr.state.toLowerCase()}.`];
   const found = [];
   if (pr.isCrossRepository || !pr.viewerDidAuthor)
@@ -113,9 +114,9 @@ export function problems(pr) {
       `The "Review" section has no "- <reviewer>: <n> found, <n> fixed, <n> declined" or "- <reviewer>: nothing" line from ${silent.join(", ")}.`,
     );
 
-  if (!codexRead(pr))
+  if (!codexRead(pr, sameCode))
     found.push(
-      `There is no Codex review of ${short(pr.headRefOid)} that says the cost fits.`,
+      `This repository's own rule, not GitHub's: there is no Codex review of ${short(pr.headRefOid)}, or of the same code before it took in main or changed tests, that says the cost fits.`,
     );
 
   if (
@@ -169,20 +170,69 @@ export function problems(pr) {
   return found;
 }
 
-// The report of codex-review.mjs. Its last line is the verdict, and if Codex read this
-// commit more than once, the newest report counts.
-const codexRead = (pr) =>
-  /\nCost: fits\.?\s*<!-- codex -->\s*$/.test(
-    [...pr.comments.nodes, ...pr.reviews.nodes]
-      .filter(
-        (item) =>
-          item.viewerDidAuthor &&
-          !["PENDING", "DISMISSED"].includes(item.state) &&
-          item.body.startsWith(`Codex reviewed ${pr.headRefOid} with `),
+// The newest report of codex-review.mjs counts. Its last line is the verdict.
+function codexRead(pr, sameCode) {
+  const reads = /^Codex reviewed ([0-9a-f]{40}) with /;
+  const body = [...pr.comments.nodes, ...pr.reviews.nodes]
+    .filter(
+      (item) =>
+        item.viewerDidAuthor &&
+        !["PENDING", "DISMISSED"].includes(item.state) &&
+        reads.test(item.body),
+    )
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .at(-1)?.body;
+  if (!/\nCost: fits\.?\s*<!-- codex -->\s*$/.test(body)) return false;
+  const [, commit] = reads.exec(body);
+  return commit === pr.headRefOid || sameCode(commit);
+}
+// Whether a pull request only took in main or changed tests since `read`: its other files
+// are what Git makes of `read` and main by itself. A conflict that someone resolved counts
+// as a change, unless `read` had that version of main's file already, as when a pull
+// request it was built on gets squashed.
+export function sameCode(read, head, main = "origin/main", cwd = ".") {
+  const git = (...args) =>
+    execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  try {
+    git("merge-base", "--is-ancestor", read, head);
+    const base = git("merge-base", main, head);
+    let merged;
+    try {
+      merged = git("merge-tree", "--write-tree", read, base);
+    } catch (error) {
+      // 1 is a conflict. The tree still comes first.
+      if (error.status !== 1) throw error;
+      merged = error.stdout;
+    }
+    const differs = (from) =>
+      git(
+        ...[
+          "diff",
+          "--name-only",
+          "--no-renames",
+          "-z",
+          from,
+          head,
+          "--",
+          ":/",
+        ],
+        ...[":(top,exclude)test/", ":(top,exclude)mobile/e2e/"],
       )
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-      .at(-1)?.body,
-  );
+        .split("\0")
+        .filter(Boolean);
+    const changed = differs(read);
+    return differs(merged.split("\n")[0]).every(
+      (path) =>
+        !changed.includes(path) &&
+        git(
+          ...["log", "-1", "-m", "--format=%H", read],
+          `--find-object=${git("rev-parse", `${base}:${path}`)}`,
+        ),
+    );
+  } catch {
+    return false;
+  }
+}
 export const report = (number, pr, found) => [
   `PR ${number} at ${short(pr.headRefOid)}: ${found.length ? "NOT READY" : "READY"}`,
   ...found.map((problem) => `- ${problem}`),
@@ -230,7 +280,8 @@ if (import.meta.main ?? process.argv[1] === import.meta.filename) {
   pr.checks = pr.commits.nodes[0].commit.statusCheckRollup?.contexts ?? {
     nodes: [],
   };
-  const found = problems(pr);
+  execFileSync("git", ["fetch", "-q", "origin", "main", `pull/${number}/head`]);
+  const found = problems(pr, (read) => sameCode(read, pr.headRefOid));
   console.log(report(number, pr, found).join("\n"));
   process.exit(found.length ? 1 : 0);
 }

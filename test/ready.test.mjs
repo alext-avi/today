@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  mkdirSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { problems, report } from "../scripts/pr-ready.mjs";
+import { problems, report, sameCode } from "../scripts/pr-ready.mjs";
 
 const head = "c903f352f600378d599326404f168b7b00e67bf5";
 const check = (name, conclusion = "SUCCESS") => ({
@@ -296,8 +305,79 @@ test("Codex's posted review must cover the latest commit and its cost", () => {
   // The newest report on a commit counts, wherever it was posted.
   const later = codex(head, "Cost: too much", "2026-01-02");
   only({ comments: list([later]) }, /no Codex review/);
+  // An earlier commit counts only if the code is the same.
+  const old = "0b41a6e4a231".padEnd(40, "0");
+  const earlier = pr({ reviews: list([codex(old)]) });
+  assert.deepEqual(
+    problems(earlier, (sha) => sha === old),
+    [],
+  );
+  assert.equal(problems(earlier, () => false).length, 1);
+  const costly = pr({ reviews: list([codex(old, "Cost: too much")]) });
+  assert.equal(problems(costly, () => true).length, 1);
   const asComment = { reviews: list([]), comments: list([codex()]) };
   assert.deepEqual(problems(pr(asComment)), []);
+});
+
+test("only main and tests can follow a Codex review", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "ready-"));
+  const git = (...args) =>
+    execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  // Writes the files, commits them and returns the commit.
+  const commit = (files) => {
+    for (const [name, text] of Object.entries(files))
+      writeFileSync(join(cwd, name), text);
+    git("add", "-A");
+    git("commit", "-qm", "x");
+    return git("rev-parse", "HEAD");
+  };
+  const merge = (from, files) => {
+    try {
+      git("merge", "-q", "--no-commit", "--no-ff", from);
+    } catch {}
+    return commit(files);
+  };
+  const same = (read) => sameCode(read, git("rev-parse", "HEAD"), "main", cwd);
+  try {
+    git("init", "-qb", "main");
+    git("config", "user.name", "Test");
+    git("config", "user.email", "test@example.com");
+    mkdirSync(join(cwd, "test"));
+    commit({ "app.js": "1\n", "other.js": "1\n", "test/a.js": "1\n" });
+    git("switch", "-qc", "first");
+    const first = commit({ "app.js": "first\n" });
+    git("switch", "-qc", "second");
+    const read = commit({ "app.js": "second\n" });
+    commit({ "test/a.js": "2\n" });
+    assert.ok(same(read), "tests");
+    // The first one is squashed, and main has moved on.
+    git("switch", "-q", "main");
+    commit({ "other.js": "2\n", "test/a.js": "3\n" });
+    git("merge", "-q", "--squash", "first");
+    git("commit", "-qm", "x");
+    git("switch", "-q", "second");
+    merge("main", { "app.js": "second\n", "test/a.js": "4\n" });
+    assert.ok(same(read), "main, with what the branch had already");
+    assert.ok(!same(first), "code before that");
+    git("tag", "merged");
+    commit({ "other.js": "1\n" });
+    assert.ok(!same(read), "main's change undone");
+    git("reset", "-q", "--hard", "merged");
+    commit({ "app.js": "third\n" });
+    assert.ok(!same(read), "code");
+    git("reset", "-q", "--hard", "merged");
+    git("switch", "-q", "main");
+    commit({ "app.js": "new\n" });
+    git("switch", "-q", "second");
+    for (const text of ["second\n", "new\n", "both\n"]) {
+      merge("main", { "app.js": text });
+      assert.ok(!same(read), "a conflict resolved by hand");
+      git("reset", "-q", "--hard", "merged");
+    }
+    assert.ok(!same("0".repeat(40)), "an unknown commit");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("other people's pull requests are left to the owner", () => {
