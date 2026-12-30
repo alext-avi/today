@@ -219,6 +219,9 @@ struct SummarySmoke {
       "Sodium pace · on pace or over")
     // An unknown amount rounds so that "up to" and "+" stay true.
     pace(
+      day(527, [goal("fiber", "min", 30, 7.90496, unknown: 1)]), "fiber",
+      "Fiber pace · up to 1 g behind")
+    pace(
       day(1000, [goal("fiber", "min", 40, 9.6, unknown: 1)]), "fiber",
       "Fiber pace · up to 11 g behind")
     pace(

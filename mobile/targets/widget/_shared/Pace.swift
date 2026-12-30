@@ -147,7 +147,7 @@ struct HeaderPace {
     let scale: Double = t.key == "calories" || t.unit == "g" || size >= 10 ? 1 : 10
     let rule: FloatingPointRoundingRule =
       t.unknown == 0 ? .toNearestOrAwayFromZero : least && diff < 0 ? .up : .down
-    let amount = ((size * scale * 10000).rounded() / 10000).rounded(rule) / scale
+    let amount = ((size * scale * 1_000_000).rounded() / 1_000_000).rounded(rule) / scale
     // Match the row where it shows the same gap: over the limit, and once the marker is at
     // the end.
     let same = t.unit == "g" ? t.unknown == 0 && (over || fraction == 1) : over
