@@ -1,15 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { database, person } from "./database.mjs";
-import {
-  asShown,
-  credit,
-  levels,
-  toSend,
-  workoutCredit,
-} from "../mobile/activity.ts";
-import { light, night } from "../mobile/ui/palettes.ts";
+import { asShown, credit, toSend } from "../mobile/activity.ts";
 import { schemas } from "../worker/diary.ts";
 
 const noon = new Date("2026-05-04T12:00:00Z");
@@ -84,7 +76,6 @@ test("turning it on needs a base goal, so an old one is never reinterpreted", as
     id: on.activity.id,
     level: "standard",
     calories: null,
-    workouts: null,
     goal: 1600,
   });
   const nobody = person(database(), "UTC", noon);
@@ -108,7 +99,6 @@ test("the day's activity raises calories left, pace and what widgets get", async
     id: t.activity.id,
     level: "standard",
     calories: 600,
-    workouts: 0,
     goal: 2400,
   });
   assert.equal(t.remaining.calories, 1800);
@@ -119,7 +109,8 @@ test("the day's activity raises calories left, pace and what widgets get", async
   assert.deepEqual([protein.amount, protein.pace], [100, 25]);
   const widget = await d.totals();
   assert.equal(widget.goals.calories, 2400);
-  assert.deepEqual(widget.activity, { calories: 600, workouts: 0 });
+  assert.equal(widget.goals.activity, 600);
+  assert.equal(widget.activity, undefined);
   assert.deepEqual(asShown(t), widget);
 });
 
@@ -170,7 +161,7 @@ test("a corrected or withdrawn total replaces the old one", async () => {
   assert.deepEqual([none.activity.calories, none.activity.goal], [null, 1800]);
 });
 
-test("only the phone's daily totals are accepted, and it isn't a chat tool", async () => {
+test("only the phone's two totals are accepted, and it isn't a chat tool", async () => {
   const { d } = await setup();
   const reading = { moving: 100, other: 100 };
   for (const bad of [
@@ -179,8 +170,6 @@ test("only the phone's daily totals are accepted, and it isn't a chat tool", asy
     { day, reading: { ...reading, other: 20001 } },
     { day, reading: { moving: 100 } },
     { day, reading: { ...reading, workouts: [] } },
-    { day, reading: { ...reading, training: -1 } },
-    { day, reading: { ...reading, training: null } },
     { day, calories: 100 },
     { day, reading, id: "" },
     { day, reading, zone: undefined },
@@ -192,7 +181,7 @@ test("only the phone's daily totals are accepted, and it isn't a chat tool", asy
 
 test("the phone sends a total only when it matters", () => {
   const at = (calories, level = "standard") => ({ level, calories, goal: 0 });
-  const run = { moving: 600, other: 200, training: 0 };
+  const run = { moving: 600, other: 200 };
   const sends = (reading, now, minutes = 60, mine = true) =>
     toSend(reading, now, { mine, minutes });
   assert.equal(sends(run, null), undefined);
@@ -204,18 +193,10 @@ test("the phone sends a total only when it matters", () => {
   assert.deepEqual(sends(run, at(610), 9), undefined);
   assert.deepEqual(sends(run, at(540), 9), run);
   // A deleted workout lowers it again.
-  const deleted = { moving: 0, other: 200, training: 0 };
+  const deleted = { moving: 0, other: 200 };
   assert.deepEqual(sends(deleted, at(640)), deleted);
   // Whole numbers leave the phone.
   assert.deepEqual(sends({ moving: 599.6, other: 200.4 }, at(null)), run);
-  // A strength workout that arrives after its energy changes only the split.
-  const lift = { ...run, training: 100 };
-  const split = { ...at(640), workouts: 540 };
-  assert.equal(sends(run, split), undefined);
-  assert.deepEqual(sends(lift, split), lift);
-  assert.equal(sends(lift, split, 9), undefined);
-  // A server from before the split says nothing about it, and isn't told again and again.
-  assert.equal(sends(lift, at(640)), undefined);
   // Nothing readable is not zero. Withdraw only a number this phone sent.
   assert.equal(sends(null, at(null)), undefined);
   assert.equal(sends(null, at(640)), null);
@@ -254,85 +235,4 @@ test("a total counts only for the choice and time zone it was read for", async (
   await d.apply("set_activity", { level: "off" });
   await d.apply("set_activity", { level: "standard", calories: 1800 });
   assert.equal((await d.saveActivity(total)).activity.calories, null);
-});
-
-test("workouts are a part of what activity adds, and never change it", async () => {
-  for (const level of levels)
-    for (const reading of [
-      { moving: 604, other: 204, training: 204 },
-      { moving: 0, other: 7, training: 7 },
-      { moving: 333, other: 333, training: 111 },
-    ]) {
-      const { d } = await setup(level);
-      const { training, ...two } = reading;
-      const before = (await send(d, { day, reading: two })).activity;
-      const { activity } = await send(d, { day, reading });
-      assert.equal(activity.calories, before.calories);
-      assert.equal(before.workouts, credit({ ...two, other: 0 }, level));
-      assert.equal(activity.workouts, workoutCredit(reading, level));
-      assert.ok(activity.workouts <= activity.calories);
-    }
-  // Strength counts at the share for the rest.
-  const lift = { moving: 0, other: 300, training: 200 };
-  assert.equal(workoutCredit(lift, "standard"), 100);
-  // A phone's error can't make workouts more than all activity.
-  assert.equal(workoutCredit({ ...lift, training: 900 }, "standard"), 150);
-});
-
-test("the workout part ends with its total, its day and the choice", async () => {
-  const { db, d } = await setup();
-  const lift = { moving: 0, other: 300, training: 200 };
-  const workouts = async (sent) => (await sent).activity.workouts;
-  assert.equal(await workouts(send(d, { day, reading: lift })), 100);
-  const tomorrow = person(db, "UTC", new Date("2026-05-05T00:01:00Z"));
-  assert.equal(await workouts(tomorrow.today()), null);
-  // An older app on the phone sends two totals, and the last one's workouts must not stay.
-  const two = { moving: 0, other: 300 };
-  assert.equal(await workouts(send(d, { day, reading: two })), 0);
-  await send(d, { day, reading: lift });
-  assert.equal(await workouts(send(d, { day, reading: null })), null);
-  await send(d, { day, reading: lift });
-  const off = await d.apply("set_activity", { level: "off" });
-  assert.ok(!("activity" in asShown(off)));
-  // It is erased, not only hidden.
-  const { results } = await db
-    .prepare("SELECT activity_training AS training FROM settings")
-    .bind()
-    .all();
-  assert.deepEqual(
-    results.map((row) => row.training),
-    [null],
-  );
-});
-
-test("widgets and the Watch draw activity in the app's colors", () => {
-  const swift = readFileSync(
-    new URL("../mobile/targets/widget/_shared/Pace.swift", import.meta.url),
-    "utf8",
-  );
-  for (const part of ["movement", "workouts"]) {
-    const body = swift.split(`  var ${part}: Color {`)[1].split("\n  }")[0];
-    for (const name of ["Forest", "Coast", "Midnight"]) {
-      const line = body
-        .split(/(?=case |default)/)
-        .find((l) =>
-          l.startsWith(name === "Forest" ? "default" : `case "${name}"`),
-        );
-      const found = [
-        ...line.matchAll(/red: ([\d.]+), green: ([\d.]+), blue: ([\d.]+)/g),
-      ].map((m) => m.slice(1).map(Number));
-      // At night first, where Swift has two.
-      for (const [palettes, rgb] of [
-        [night, found[0]],
-        [light, found.at(-1)],
-      ])
-        rgb.forEach((v, i) => {
-          const hex = palettes[name][part].slice(1 + 2 * i, 3 + 2 * i);
-          assert.ok(
-            Math.abs(v * 255 - parseInt(hex, 16)) < 1.5,
-            `${name} ${part}`,
-          );
-        });
-    }
-  }
 });

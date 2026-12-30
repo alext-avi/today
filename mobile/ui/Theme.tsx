@@ -168,7 +168,7 @@ function createStyles(
       backgroundColor: soft,
     },
     card: { borderRadius: 28, padding: stack ? 14 : 23, gap: 18 },
-    track: { height: 9 },
+    track: { borderRadius: 6, height: 9, backgroundColor: "#ffffff25" },
     box: { backgroundColor: surface, padding: 17, borderRadius: 20, gap: 15 },
     line: { borderTopWidth: 1, borderColor: border, paddingTop: 15 },
     btn: {

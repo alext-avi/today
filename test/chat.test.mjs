@@ -6,7 +6,6 @@ const env = { OPENAI_API_KEY: "test-key", CHAT_ENABLED: "true" };
 const summary = {
   slots: [{ name: "private-slot" }],
   entries: [{ slotId: "private-id" }],
-  activity: { calories: 640, workouts: 590 },
 };
 async function reply(respond, message = "Two eggs") {
   const original = globalThis.fetch;
@@ -37,8 +36,7 @@ test("valid model output becomes a reviewable draft", async () => {
       }),
     )();
   });
-  assert.doesNotMatch(sent, /private-slot|private-id|workouts/);
-  assert.match(sent, /640/);
+  assert.doesNotMatch(sent, /private-slot|private-id/);
   assert.deepEqual(result.meal, meal);
 });
 test("provider and model failures never look like a bad request", async () => {

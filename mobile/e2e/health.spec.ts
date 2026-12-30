@@ -1,6 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
 import type { Reading } from "../activity";
-import { light } from "../ui/palettes";
 
 const headers = { authorization: "Bearer demo" };
 const button = (page: Page, name: string) =>
@@ -64,32 +63,18 @@ test.beforeEach(async ({ request }) => {
 test.afterEach(async ({ request }) => {
   await request.post("/v1/set_activity", { headers, data: { level: "off" } });
 });
-// How much of the bar each part of the activity takes.
-const shares = (page: Page, id: string) =>
-  page.getByTestId(id).evaluateAll((parts) =>
-    parts.map((el) => {
-      const bar = el.parentElement!.getBoundingClientRect().width;
-      return Math.round((el.getBoundingClientRect().width / bar) * 100);
-    }),
-  );
-// How full each of them is.
-const eaten = (page: Page) =>
+// What part of its bar an element fills.
+const filled = (page: Page, id: string) =>
   page
-    .getByTestId("day-activity")
-    .evaluateAll((parts) =>
-      parts.map((el) =>
-        Math.round(
-          (el.firstElementChild!.getBoundingClientRect().width /
-            el.getBoundingClientRect().width) *
-            100,
-        ),
-      ),
-    );
+    .getByTestId(id)
+    .last()
+    .evaluate((el) => {
+      const bar = el.parentElement!.getBoundingClientRect().width;
+      return el.getBoundingClientRect().width / bar;
+    });
 // The bar says both parts as one label. The day's card has them as text.
 const parts = (page: Page, text: string | RegExp) =>
   page.getByLabel(text).or(page.getByText(text)).first();
-// What 600 kcal from runs and 200 from the rest add.
-const counted = /base \+ 100 movement \+ 540 workouts/;
 const today = async (page: Page) =>
   (await page.request.get("/v1/today", { headers })).json();
 async function turnOn(page: Page) {
@@ -105,8 +90,7 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
 }, info) => {
   const shot = (name: string) =>
     page.screenshot({ path: info.outputPath(name + ".png"), fullPage: true });
-  // 100 of the rest is a strength workout, which counts with the runs here.
-  await phone(page, { moving: 600, other: 200, training: 100 });
+  await phone(page, { moving: 600, other: 200 });
   await page.goto("/");
   await page.getByLabel("Settings", { exact: true }).click();
   await button(page, "Review setup").click();
@@ -145,20 +129,13 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   await expect(button(page, "Count my activity")).toBeDisabled();
   await base.fill("1700");
   await button(page, "Count my activity").click();
-  const added = parts(page, "1,700 base + 50 movement + 590 workouts");
+  const added = parts(page, "1,700 base + 640 activity");
   await expect(added).toBeVisible();
   expect(await page.evaluate("asked")).toBe(1);
   await shot("activity-setup-on");
-  // 2%, and its outline.
-  expect(await shares(page, "bar-activity")).toEqual([3, 25]);
-  // Bright colors need an outline on a light page.
-  await expect(page.getByTestId("dot-activity")).toHaveCount(2);
-  for (const dot of await page.getByTestId("dot-activity").all())
-    await expect(dot).toHaveCSS("border-top-width", "1px");
+  expect(await filled(page, "bar-activity")).toBeCloseTo(640 / 2340, 1);
   await page.getByRole("radio", { name: "Lower" }).click();
-  await expect(
-    parts(page, "1,700 base + 40 movement + 460 workouts"),
-  ).toBeVisible();
+  await expect(parts(page, "1,700 base + 500 activity")).toBeVisible();
   await page.getByRole("radio", { name: "Standard" }).click();
   await expect(added).toBeVisible();
   await button(page, "Back").click();
@@ -167,29 +144,8 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   await expect(added).toBeVisible();
   await expect(page.getByText("/ 2,340 kcal")).toBeVisible();
   await shot("activity-day");
-  // Each palette has its own two colors.
-  for (const name of ["Forest", "Midnight", "Coast"] as const) {
-    await page.getByLabel("Settings", { exact: true }).click();
-    await page.getByRole("radio", { name, exact: true }).click();
-    await page.getByLabel("Close", { exact: true }).click();
-    const bars = page.getByTestId("day-activity").locator("> *");
-    for (const [i, hex] of [
-      light[name].movement,
-      light[name].workouts,
-    ].entries()) {
-      const rgb = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
-      await expect(bars.nth(i)).toHaveCSS(
-        "background-color",
-        `rgb(${rgb.join(", ")})`,
-      );
-    }
-  }
-  expect(await shares(page, "day-activity")).toEqual([2, 25]);
-  expect(await eaten(page)).toEqual([0, 0]);
-  // What widgets and the Watch get.
-  const saved = JSON.parse(await page.evaluate("saved"));
-  expect(saved.goals.calories).toBe(2340);
-  expect(saved.activity).toEqual({ calories: 640, workouts: 590 });
+  expect(await filled(page, "day-activity")).toBeCloseTo(640 / 2340, 2);
+  expect(JSON.parse(await page.evaluate("saved")).goals.calories).toBe(2340);
   // Settings edits the base, not the day's total.
   await page.getByLabel("Settings", { exact: true }).click();
   await expect(page.getByLabel("Calories · kcal")).toHaveValue("1700");
@@ -200,54 +156,11 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   // Changing the level keeps Settings and its unsaved edits open.
   await page.getByLabel("Protein · g").fill("99");
   await page.getByRole("radio", { name: "Lower" }).click();
-  await expect(
-    parts(page, /base \+ 40 movement \+ 460 workouts/),
-  ).toBeVisible();
+  await expect(parts(page, /base \+ 500 activity/)).toBeVisible();
   await expect(page.getByLabel("Protein · g")).toHaveValue("99");
   await button(page, "Stop counting activity").click();
   await expect(page.getByText("/ 1,700 kcal")).toBeVisible();
   await expect(added).toHaveCount(0);
-  await expect(page.getByTestId("day-activity")).toHaveCount(0);
-});
-
-test("a goal below one unit still has a whole bar", async ({
-  page,
-  request,
-}) => {
-  const iron = { key: "iron", amount: 0.5, direction: "min", pinned: true };
-  await request.post("/v1/set_target", { headers, data: iron });
-  await page.goto("/");
-  await expect(page.getByText("Iron · min")).toBeVisible();
-  // Calories, protein and iron.
-  expect(await shares(page, "day-base")).toEqual([100, 100, 100]);
-  await request.post("/v1/remove_target", { headers, data: { key: "iron" } });
-});
-
-test("a bar's activity fills once the day's food reaches it", async ({
-  page,
-  request,
-}) => {
-  await phone(page, { moving: 600, other: 200 });
-  await turnOn(page);
-  await expect(parts(page, counted)).toBeVisible();
-  const id = crypto.randomUUID();
-  const { calories } = await today(page);
-  await request.post("/v1/log_meal", {
-    headers,
-    data: {
-      id,
-      description: "Pasta",
-      serving: "1 plate",
-      calories: 2170 - calories,
-      nutrients: {},
-      estimated: false,
-    },
-  });
-  await page.reload();
-  await expect(page.getByText("2,170 / 2,440 kcal")).toBeVisible();
-  // The base and the movement are used up, and half of the workouts.
-  expect(await eaten(page)).toEqual([100, 50]);
-  await request.post("/v1/remove_meal", { headers, data: { id, revision: 1 } });
 });
 
 for (const [name, reading, text] of [
@@ -259,7 +172,7 @@ for (const [name, reading, text] of [
   [
     "workouts without energy",
     { moving: 500, other: 0 },
-    /base \+ 450 workouts/,
+    /base \+ 450 activity/,
   ],
   ["nothing readable", null, "No activity found in Apple Health yet."],
   ["a locked phone", "locked", /Couldn’t read Apple Health/],
@@ -290,7 +203,7 @@ test("only a real change is sent, and a locked phone keeps the last total", asyn
   });
   await phone(page, { moving: 600, other: 200 });
   await turnOn(page);
-  await expect(parts(page, counted)).toBeVisible();
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
   await button(page, "Close setup").click();
   const again = async (reading: Reading | null | "locked") => {
     const done = page.waitForResponse((r) => r.url().endsWith("/v1/today"));
@@ -300,17 +213,17 @@ test("only a real change is sent, and a locked phone keeps the last total", asyn
   await again({ moving: 600, other: 200 });
   for (const reading of [{ moving: 600, other: 230 }, "locked"] as const) {
     await again(reading);
-    await expect(parts(page, counted)).toBeVisible();
+    await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
   }
-  expect(sent).toEqual([{ moving: 600, other: 200, training: 0 }]);
+  expect(sent).toEqual([{ moving: 600, other: 200 }]);
   // The workout was deleted in Health.
   await again({ moving: 0, other: 200 });
   await expect(parts(page, /base \+ 100 activity/)).toBeVisible();
   await again(null);
   await expect(page.getByText("Activity isn’t included yet")).toBeVisible();
   expect(sent).toEqual([
-    { moving: 600, other: 200, training: 0 },
-    { moving: 0, other: 200, training: 0 },
+    { moving: 600, other: 200 },
+    { moving: 0, other: 200 },
     null,
   ]);
 });
@@ -341,7 +254,7 @@ test("a phone sends nothing until its owner chooses that here", async ({
   expect((await today(page)).activity.calories).toBe(null);
   await button(page, "Read activity on this iPhone").click();
   await expect(missing).toHaveCount(0);
-  await expect(parts(page, /base \+ 300 workouts/)).toBeVisible();
+  await expect(parts(page, /base \+ 300 activity/)).toBeVisible();
   expect(await page.evaluate("asked")).toBe(1);
   // Showing the number is this phone's choice, and doesn't change counting.
   await page.getByLabel("Show active energy").click();
@@ -355,7 +268,7 @@ test("setup offers the choice again when it was turned off elsewhere", async ({
 }) => {
   await phone(page, { moving: 600, other: 200 });
   await turnOn(page);
-  await expect(parts(page, counted)).toBeVisible();
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
   await request.post("/v1/set_activity", { headers, data: { level: "off" } });
   await page.getByRole("radio", { name: /^Lower/ }).click();
   await expect(button(page, "Count my activity")).toBeVisible();
@@ -404,22 +317,18 @@ test("a saved diary whose total doesn't add up isn't shown", async ({
 }) => {
   await phone(page, { moving: 600, other: 200 });
   await turnOn(page);
-  await expect(parts(page, counted)).toBeVisible();
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
   await page.route("**/v1/today", (route) => route.abort());
   await page.reload();
-  await expect(parts(page, counted)).toBeVisible();
-  const saved = await page.evaluate(() => localStorage.getItem("today")!);
-  for (const wrong of [{ goal: 9000 }, { workouts: 900 }, { workouts: true }]) {
-    const diary = JSON.parse(saved);
-    Object.assign(diary.activity, wrong);
-    await page.evaluate(
-      (text) => localStorage.setItem("today", text),
-      JSON.stringify(diary),
-    );
-    await page.reload();
-    await expect(page.getByText("Food diary")).toBeVisible();
-    await expect(page.getByText(/ base \+ /)).toHaveCount(0);
-  }
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
+  await page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem("today")!);
+    saved.activity.goal = 9000;
+    localStorage.setItem("today", JSON.stringify(saved));
+  });
+  await page.reload();
+  await expect(page.getByText("Food diary")).toBeVisible();
+  await expect(page.getByText(/ base \+ /)).toHaveCount(0);
 });
 
 test("saving other goals in Settings keeps a base goal set there", async ({
@@ -477,7 +386,7 @@ for (const how of ["stopping", "a chat app stopping it"])
     async ({ page, request }) => {
       await phone(page, { moving: 600, other: 200 });
       await turnOn(page);
-      await expect(parts(page, counted)).toBeVisible();
+      await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
       if (how === "stopping") {
         await button(page, "Stop counting activity").click();
         await expect(button(page, "Count my activity")).toBeVisible();
@@ -508,7 +417,7 @@ test("off and on again while Today is closed takes a new choice here", async ({
 }) => {
   await phone(page, { moving: 600, other: 200 });
   await turnOn(page);
-  await expect(parts(page, counted)).toBeVisible();
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
   await page.goto("about:blank");
   for (const data of [{ level: "off" }, { level: "standard", calories: 1800 }])
     await request.post("/v1/set_activity", { headers, data });
@@ -517,7 +426,7 @@ test("off and on again while Today is closed takes a new choice here", async ({
   expect((await today(page)).activity.calories).toBeNull();
   await page.getByLabel("Settings", { exact: true }).click();
   await button(page, "Read activity on this iPhone").click();
-  await expect(parts(page, counted)).toBeVisible();
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
 });
 
 test("activity that was read but not sent isn't called missing", async ({
@@ -557,12 +466,7 @@ test("activity that was read but not sent isn't called missing", async ({
 test("a little activity is never called zero", async ({ page }) => {
   await phone(page, { moving: 0, other: 6 });
   await turnOn(page);
-  const text = "1,800 base + less than 10 activity";
-  await expect(parts(page, text)).toBeVisible();
-  await button(page, "Close setup").click();
-  await expect(page.getByLabel(text)).toHaveText(
-    "1,800 base + ● less than 10 activity",
-  );
+  await expect(parts(page, "1,800 base + less than 10 activity")).toBeVisible();
 });
 
 test("hourly updates run only while this phone counts activity", async ({
@@ -574,14 +478,14 @@ test("hourly updates run only while this phone counts activity", async ({
   await expect(page.getByText("/ 1,800 kcal")).toBeVisible();
   expect(await page.evaluate("hourly")).toBeNull();
   await turnOn(page);
-  await expect(parts(page, counted)).toBeVisible();
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
   const { zone, day, activity } = await today(page);
   await page.waitForFunction("hourly?.sent");
   const plan = {
     zone,
     day,
     id: activity.id,
-    sent: { moving: 600, other: 200, training: 0 },
+    sent: { moving: 600, other: 200 },
   };
   const standard = { moving: 0.9, other: 0.5 };
   expect(await page.evaluate("hourly")).toEqual({ ...plan, share: standard });
@@ -610,7 +514,7 @@ test("a reply for a newer choice made elsewhere doesn't start hourly updates", a
     await route.fulfill({ response: reply, json: body });
   });
   await turnOn(page);
-  await expect(parts(page, counted)).toBeVisible();
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
   await page.waitForFunction("hourly === null");
   // They had started, and already knew about a total whose answer could get lost.
   expect(before).toMatchObject({ day: (await today(page)).day, sent: null });
@@ -649,7 +553,7 @@ test("a total sent while Today was closed can still be withdrawn", async ({
 }) => {
   await phone(page, { moving: 600, other: 200 });
   await turnOn(page);
-  await expect(parts(page, counted)).toBeVisible();
+  await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
   const { day, activity } = await today(page);
   // As if this phone last sent yesterday from the app, and today by itself.
   await page.evaluate(

@@ -408,18 +408,12 @@ test("changing time zone keeps the current day's meals in view", async () => {
     id: (await london.today()).activity.id,
     zone: "Europe/London",
     day: "2026-12-28",
-    reading: { moving: 0, other: 720, training: 100 },
+    reading: { moving: 0, other: 720 },
   });
   const me = await account(env, ann.who).update(
     { zone: "America/New_York" },
     landed,
   );
-  const training = await env.DB.prepare(
-    "SELECT activity_training AS training FROM settings WHERE user_id=?",
-  )
-    .bind(ann.who.userId)
-    .first("training");
-  assert.equal(training, null);
   // Neither the current day nor the next one may show the old zone's total.
   for (const time of ["2026-12-28T01:00:00Z", "2026-12-28T17:00:00Z"]) {
     const d = diary(env.DB, ann.who.userId, me.zone, at(time));

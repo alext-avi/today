@@ -12,14 +12,8 @@ import Foundation
     {
       DayWorkout(span: span(from, to), kcal: kcal, distance: distance)
     }
-    // `training` is the part of `other` from workouts without distance.
-    func expect(
-      _ got: [String: Double]?, _ moving: Double, _ other: Double, _ training: Double,
-      _ rule: String
-    ) {
-      precondition(
-        got == ["moving": moving, "other": other, "training": training],
-        rule + ": \(String(describing: got))")
+    func expect(_ got: [String: Double]?, _ moving: Double, _ other: Double, _ rule: String) {
+      precondition(got == ["moving": moving, "other": other], rule + ": \(String(describing: got))")
     }
 
     precondition(
@@ -36,21 +30,17 @@ import Foundation
     let lift = workout(17, 18, 200, distance: false)
     func check(
       _ energy: [(span: DateInterval, kcal: Double)], _ workouts: [DayWorkout], _ moving: Double,
-      _ other: Double, _ rule: String, training: Double = 0
-    ) {
-      expect(
-        dayActivity(energy: energy, workouts: workouts, day: day), moving, other, training, rule)
-    }
+      _ other: Double, _ rule: String
+    ) { expect(dayActivity(energy: energy, workouts: workouts, day: day), moving, other, rule) }
 
     let all = steps((6, 7, 100), (7, 8, 600), (17, 18, 200))
-    check(all, [run, lift], 600, 300, "a run comes out of the day's total", training: 200)
+    check(all, [run, lift], 600, 300, "a run comes out of the day's total")
     check(all, [], 0, 900, "energy alone")
     check(steps((7, 7.5, 300), (7.5, 8.5, 100)), [run], 350, 50, "a step half inside a run is shared")
     check(steps((7, 8, 600)), [run, workout(7, 8, 590)], 600, 0, "the same run twice counts once")
 
     check(
-      steps((6, 7, 100)), [run, lift], 600, 300, "a workout can arrive before its energy does",
-      training: 200)
+      steps((6, 7, 100)), [run, lift], 600, 300, "a workout can arrive before its energy does")
     check(
       steps((7, 7.25, 50)), [run], 500, 0, "a run whose energy is still arriving keeps the rest")
     check(
@@ -58,19 +48,11 @@ import Foundation
     check(
       steps((7, 8, 600)), [run, workout(7.5, 8, 250)], 600, 0,
       "a second recording adds nothing to measured energy")
-    check([], [lift, run], 600, 200, "workouts alone", training: 200)
+    check([], [lift, run], 600, 200, "workouts alone")
     check([], [run, workout(7.5, 8.5, 500)], 850, 0, "only the part that doesn't overlap is added")
     check(
       [], [workout(6.5, 7.25, 90, distance: false), run], 600, 60,
-      "a run isn't lost to a workout that overlaps it", training: 60)
-    let yoga = workout(17.5, 18.5, 100, distance: false)
-    check(all, [lift, yoga], 0, 900, "overlapping workouts count once", training: 200)
-    check(
-      steps((7, 8, 600)), [run, workout(7, 8, 500, distance: false)], 600, 0,
-      "a workout during a run is the run's")
-    check(
-      steps((17, 17.5, 80), (17.5, 18.5, 40)), [lift], 0, 120,
-      "a step half inside a strength workout is shared", training: 100)
+      "a run isn't lost to a workout that overlaps it")
     let second = workout(7, 8, 400)
     check([], [run, second], 600, 0, "two recordings with the same start count the larger")
     check([], [second, run], 600, 0, "whichever Health lists first")
@@ -123,16 +105,6 @@ import Foundation
     precondition(
       plan.toSend(["moving": 0, "other": 10], on: "2026-05-05") == ["moving": 0, "other": 10],
       "a new day starts over")
-    plan = HourlyPlan(id: "", zone: "UTC", share: ["moving": 0.9, "other": 0.5])
-    (plan.day, plan.sent) = ("2026-05-04", ["moving": 0, "other": 300, "training": 0])
-    let lifted = ["moving": 0.0, "other": 300.0, "training": 200.0]
-    precondition(
-      plan.toSend(lifted, on: "2026-05-04") != nil, "a workout after its energy changes the split")
-    plan.sent = ["moving": 0, "other": 300, "training": 150]
-    precondition(plan.toSend(lifted, on: "2026-05-04") == nil, "25 kcal of split stay quiet")
-    plan.sent = ["moving": 0, "other": 300]
-    precondition(
-      plan.toSend(lifted, on: "2026-05-04") != nil, "what an earlier version sent had no split")
     print("Activity counting passed")
   }
 }

@@ -19,101 +19,52 @@ const names = {
 const n = (v: number) => v.toLocaleString("en-US");
 // Amounts come in steps of 10, and a small one isn't none.
 const amount = (v: number) => (v ? n(v) : "less than 10");
-type Added = Pick<Activity, "calories" | "workouts">;
-// What activity adds, workouts last, each with its color in the palette. Without
-// workouts, or with an older saved diary, it is one part.
-export function activityParts({ calories, workouts }: Added) {
-  const other = (calories ?? 0) - (workouts ?? 0);
-  const parts: {
-    kcal: number;
-    text: string;
-    color: "movement" | "workouts";
-  }[] = [
-    {
-      kcal: other,
-      text: `${amount(other)} ${workouts ? "movement" : "activity"}`,
-      color: "movement",
-    },
-    {
-      kcal: workouts ?? 0,
-      text: `${n(workouts ?? 0)} workouts`,
-      color: "workouts",
-    },
-  ];
-  return workouts ? parts.filter((p) => p.kcal) : parts.slice(0, 1);
-}
 // How the day's calorie goal is made up.
-export const activityText = (a: Activity) =>
-  a.calories === null
+export const activityText = ({ calories, goal }: Activity) =>
+  calories === null
     ? "Activity isn’t included yet"
-    : [
-        `${n(a.goal - a.calories)} base`,
-        ...activityParts(a).map((p) => p.text),
-      ].join(" + ");
+    : `${n(goal - calories)} base + ${amount(calories)} activity`;
 
-// The base and the activity as parts of one bar. Without a reading, activity has no
-// color and is drawn as an outline.
-function DayBar({ base, added }: { base: number; added: Added | null }) {
-  const theme = useTheme();
-  const { s, green, dim } = theme;
-  const activity: { kcal: number; text: string; color?: string }[] =
-    added?.calories == null
-      ? [{ kcal: base / 4, text: "activity" }]
-      : activityParts(added).map((p) => ({ ...p, color: theme[p.color] }));
-  const parts = [
-    { kcal: base, text: `${n(base)} base`, color: green },
-    ...activity,
-  ];
+// The base and the activity as parts of one bar. null draws the activity as an outline.
+function DayBar({ base, added }: { base: number; added: number | null }) {
+  const { s, green, mint, dim } = useTheme();
+  const part = (color: string, text: string) => (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <View
+        style={{
+          width: 12,
+          height: 12,
+          borderRadius: 6,
+          backgroundColor: color,
+        }}
+      />
+      <Text style={s.bold}>{text}</Text>
+    </View>
+  );
   return (
     <View
       accessible
-      accessibilityLabel={parts.map((p) => p.text).join(" + ")}
+      accessibilityLabel={`${n(base)} base + ${added === null ? "" : amount(added) + " "}activity`}
       style={{ gap: 10 }}
     >
       <View style={{ flexDirection: "row", gap: 4, height: 28 }}>
-        {parts.map(
-          ({ kcal, text, color }, i) =>
-            !!kcal && (
-              <View
-                key={text}
-                testID={i ? "bar-activity" : undefined}
-                style={{
-                  flex: kcal,
-                  borderRadius: 8,
-                  borderColor: dim,
-                  borderWidth: !i ? 0 : color ? 1 : 2,
-                  borderStyle: color ? "solid" : "dashed",
-                  backgroundColor: color,
-                }}
-              />
-            ),
-        )}
+        <View style={{ flex: base, borderRadius: 8, backgroundColor: green }} />
+        <View
+          testID="bar-activity"
+          style={[
+            { flex: added ?? base / 4, borderRadius: 8, borderColor: dim },
+            added === null
+              ? { borderWidth: 2, borderStyle: "dashed" }
+              : !!added && { borderWidth: 1, backgroundColor: mint },
+          ]}
+        />
       </View>
       <View style={s.row}>
-        {parts.map(({ text, color }, i) =>
-          color ? (
-            <View
-              key={text}
-              style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
-            >
-              <View
-                testID={i ? "dot-activity" : undefined}
-                style={{
-                  width: 12,
-                  height: 12,
-                  borderRadius: 6,
-                  borderColor: dim,
-                  borderWidth: i ? 1 : 0,
-                  backgroundColor: color,
-                }}
-              />
-              <Text style={s.bold}>{text}</Text>
-            </View>
-          ) : (
-            <Text key={text} style={s.bold}>
-              + {text}
-            </Text>
-          ),
+        {part(green, `${n(base)} base`)}
+        {added === null ? (
+          <Text style={s.bold}>+ activity</Text>
+        ) : (
+          part(mint, `${amount(added)} activity`)
         )}
       </View>
     </View>
@@ -214,7 +165,7 @@ export function ActivityChoice({
       {stack && no}
       <DayBar
         base={validCalories(base) && !activity ? Number(base) : goal}
-        added={activity}
+        added={activity?.calories ?? null}
       />
       {!!problem && (
         <Text accessibilityLiveRegion="polite" style={s.bold}>
@@ -297,7 +248,7 @@ export function ActivityChoice({
         </More>
       )}
       <More title="How it works">
-        {`${names[chosen][0]} adds ${moving * 100}% of the active calories from runs, walks, rides and other distance workouts, and ${other * 100}% of everything else.\n\nThese are starting points, so let your weight over a few weeks guide you.\n\nA maintenance number already includes normal movement, so it would count twice as a base.\n\nToday’s server gets three totals for the day, about hourly even while Today is closed: active calories from distance workouts, from other workouts, and from everything else. It never gets single workouts, times or routes. Chat apps you connect see what activity added today.`}
+        {`${names[chosen][0]} adds ${moving * 100}% of the active calories from runs, walks, rides and other distance workouts, and ${other * 100}% of everything else.\n\nThese are starting points, so let your weight over a few weeks guide you.\n\nA maintenance number already includes normal movement, so it would count twice as a base.\n\nToday’s server gets two totals for the day, about hourly even while Today is closed: active calories from distance workouts, and from everything else. It never gets single workouts, times or routes. Chat apps you connect see what activity added today.`}
       </More>
     </>
   );

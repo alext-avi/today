@@ -11,14 +11,14 @@ function luminance(hex: string, background = "#000000") {
   });
   return rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
 }
-const check = (fg: string, bg: string, ratio = 4.5) => {
-  const a = luminance(fg, bg),
-    b = luminance(bg);
-  expect
-    .soft((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), fg + " on " + bg)
-    .toBeGreaterThanOrEqual(ratio);
-};
-test("text meets 4.5:1 and activity bars 3:1 in both appearances", () => {
+test("text tokens meet 4.5:1 in both appearances", () => {
+  const check = (fg: string, bg: string) => {
+    const a = luminance(fg, bg),
+      b = luminance(bg);
+    expect
+      .soft((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), fg + " on " + bg)
+      .toBeGreaterThanOrEqual(4.5);
+  };
   for (const colors of [light, night])
     for (const p of Object.values(colors)) {
       for (const bg of [p.paper, p.surface, p.soft])
@@ -29,8 +29,6 @@ test("text meets 4.5:1 and activity bars 3:1 in both appearances", () => {
       for (const bg of p.card)
         for (const fg of [p.amber, p.mint, "#ffffff", "#ffffffde"])
           check(fg, bg);
-      for (const bg of p.card)
-        for (const bar of [p.movement, p.workouts]) check(bar, bg, 3);
     }
 });
 

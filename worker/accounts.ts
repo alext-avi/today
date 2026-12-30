@@ -313,7 +313,7 @@ export function account(env: AccountEnv, who: Principal) {
           // Activity was counted for the old zone's day. The phone sends it again.
           db
             .prepare(
-              `UPDATE settings SET activity_day=NULL,activity_moving=NULL,activity_other=NULL,activity_training=NULL WHERE user_id=?1 AND EXISTS(SELECT 1 FROM ${unchanged})`,
+              `UPDATE settings SET activity_day=NULL,activity_moving=NULL,activity_other=NULL WHERE user_id=?1 AND EXISTS(SELECT 1 FROM ${unchanged})`,
             )
             .bind(...old),
           db

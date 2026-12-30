@@ -227,6 +227,8 @@ struct Goals: Codable {
   var calorieDirection: String? = nil
   var wake: String? = nil
   var sleep: String? = nil
+  // How much of `calories` is activity. Missing without any, or from an older server.
+  var activity: Int? = nil
 }
 // WidgetKit persists configuration after sign-out. Only opaque choices from
 // the current sign-in may resolve to nutrients.
@@ -246,18 +248,12 @@ struct WidgetChoices {
   }
 }
 
-// What activity added to the calorie goal, and how much of that came from workouts.
-struct AddedCalories: Codable {
-  let calories, workouts: Int
-}
 struct Summary: Codable {
   let day, zone, asOf: String
   let calories: Int
   let protein: Double
   let goals: Goals?
   var targets: [DailyTarget]? = nil
-  // Missing without activity, or from an older server.
-  var activity: AddedCalories? = nil
   var metrics: [DailyTarget] {
     var list = (targets ?? []).filter { $0.nutrient != nil && $0.amount > 0 }
     if let g = goals, g.calories > 0 {
@@ -447,65 +443,36 @@ struct SunriseMark: View {
     }.aspectRatio(734 / 626, contentMode: .fit).accessibilityHidden(true)
   }
 }
-// One goal's progress. What activity added to the calorie goal comes last, in its own
-// colors. Each part fills as the day's food reaches it, and gaps keep the parts apart
-// where iOS draws a widget in one color.
+// Like the day view's bar, the calorie one ends with what activity added to the goal.
 struct PaceBar: View {
-  struct Part {
-    let share, eaten: Double
-    let color: Color
-  }
-  let marker: Double
-  let parts: [Part]
-  let spoken: String
-  @Environment(\.redactionReasons) private var redacted
+  let fraction, marker, added: Double
+  let tint, activity: Color
   init(_ s: Summary, _ t: DailyTarget, marker: Double, palette: TodayPalette) {
-    self.marker = marker
     let calories = t.key == "calories"
-    let added = calories ? s.activity : nil
-    let workouts = Double(added?.workouts ?? 0)
-    let other = Double(added?.calories ?? 0) - workouts
-    var start = 0.0
-    parts = [
-      (t.amount - other - workouts, calories ? palette.calories : palette.protein),
-      (other, palette.movement), (workouts, palette.workouts),
-    ].filter { $0.0 > 0 }.map { size, color in
-      defer { start += size }
-      return Part(
-        share: size / t.amount, eaten: min(1, max(0, (t.total - start) / size)), color: color)
-    }
-    spoken =
-      "Progress \(Int(t.total / t.amount * 100)) percent, pace \(Int(marker * 100)) percent"
-      + (other > 0
-        ? ", \(Int(other)) kilocalories from \(workouts > 0 ? "other " : "")activity" : "")
-      + (workouts > 0 ? ", \(Int(workouts)) kilocalories from workouts" : "")
+    fraction = t.total / t.amount
+    added = calories ? Double(s.goals?.activity ?? 0) / t.amount : 0
+    self.marker = marker
+    tint = calories ? palette.calories : palette.protein
+    activity = palette.protein
+  }
+  var spoken: String {
+    "Progress \(Int(fraction*100)) percent, pace \(Int(marker*100)) percent"
+      + (added > 0 ? ", \(Int(added*100)) percent of the goal from activity" : "")
   }
   var body: some View {
-    // iOS hides text on a locked screen, but not what a bar shows.
-    let hidden = redacted.contains(.privacy)
     GeometryReader { geo in
-      let gap = 1.5
-      let width = max(0, geo.size.width - gap * Double(parts.count - 1))
       ZStack(alignment: .leading) {
-        if hidden {
-          Capsule().fill(.white.opacity(0.22))
-        } else {
-          HStack(spacing: gap) {
-            ForEach(parts.indices, id: \.self) { i in
-              let part = parts[i]
-              ZStack(alignment: .leading) {
-                Capsule().fill(i == 0 ? .white.opacity(0.22) : part.color.opacity(0.6))
-                Capsule().fill(part.color).frame(width: width * part.share * part.eaten)
-              }.frame(width: width * part.share)
-            }
-          }
+        Capsule().fill(.white.opacity(0.22))
+        if added > 0 {
+          Capsule().fill(activity.opacity(0.55)).frame(width: geo.size.width * added)
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
+        Capsule().fill(tint).frame(width: geo.size.width * min(1, max(0, fraction)))
         Capsule().fill(.white).frame(width: 2, height: geo.size.height + 5)
           .shadow(color: .black.opacity(0.6), radius: 1).offset(
-            x: max(0, geo.size.width - 2) * marker
-          ).opacity(hidden ? 0 : 1)
+            x: max(0, geo.size.width - 2) * marker)
       }.frame(height: geo.size.height)
-    }.frame(height: 6).accessibilityLabel(hidden ? "Progress hidden" : spoken)
+    }.frame(height: 6).accessibilityLabel(spoken)
   }
 }
 
@@ -540,22 +507,6 @@ struct TodayPalette {
     case "Coast": return Color(red: 1, green: 0.82, blue: 0.51)
     case "Midnight": return Color(red: 1, green: 0.71, blue: 0.53)
     default: return Color(red: 1, green: 0.74, blue: 0.40)
-    }
-  }
-  // What activity adds, as in mobile/ui/palettes.ts.
-  var movement: Color {
-    switch name {
-    case "Coast":
-      return night ? Color(red: 0.18, green: 0.545, blue: 1) : Color(red: 0.22, green: 0.77, blue: 1)
-    case "Midnight": return Color(red: 0.69, green: 0.49, blue: 1)
-    default: return Color(red: 0.22, green: 1, blue: 0.53)
-    }
-  }
-  var workouts: Color {
-    switch name {
-    case "Coast": return Color(red: 0.3, green: 1, blue: 0.82)
-    case "Midnight": return Color(red: 1, green: 0.36, blue: 0.84)
-    default: return Color(red: 0.83, green: 1, blue: 0.16)
     }
   }
   var protein: Color {
