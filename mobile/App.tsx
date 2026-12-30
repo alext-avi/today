@@ -295,7 +295,12 @@ function Dashboard() {
     wait = false,
     reportToSetup = false,
   ) {
-    while (wait && lock.current) await new Promise((r) => setTimeout(r, 100));
+    const queued = wait && lock.current;
+    while (wait && lock.current) {
+      await new Promise((r) => setTimeout(r, 100));
+      // Whoever asked has signed out since.
+      if (session.current !== key) return;
+    }
     if (lock.current) {
       if (reportToSetup)
         throw Error("Today is refreshing. Try again in a moment.");
@@ -303,7 +308,8 @@ function Dashboard() {
     }
     lock.current = true;
     setBusy(true);
-    setError("");
+    // What it waited for may have failed, and nobody has read that yet.
+    if (!queued) setError("");
     try {
       await fn();
     } catch (e) {

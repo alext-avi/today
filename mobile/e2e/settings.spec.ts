@@ -199,3 +199,58 @@ test("diagnostics opened while an account page loads still arrive", async ({
   answer();
   await events;
 });
+
+test("a page that waited keeps the error of a failed save", async ({
+  page,
+}) => {
+  let fail = () => {};
+  await page.route("**/v1/set_goals", async (r) => {
+    await new Promise<void>((done) => (fail = done));
+    await r.fulfill({ status: 500, json: { error: "Not saved. Try again." } });
+  });
+  await page.goto("/");
+  await expect(page.getByText(/By now/)).toBeVisible();
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await page.getByLabel("Settings", { exact: true }).click();
+  await click("Goals");
+  const sent = page.waitForRequest("**/v1/set_goals");
+  await click("Save goals");
+  await sent;
+  await page.getByLabel("Close", { exact: true }).click();
+  await page.getByLabel("Settings", { exact: true }).click();
+  await click("Account");
+  fail();
+  await expect(page.getByText("Save name")).toBeVisible();
+  await expect(page.getByText(/Not saved/).first()).toBeVisible();
+});
+
+test("diagnostics opened during a sign-out don't load", async ({ page }) => {
+  let answer = () => {};
+  await page.route("**/v1/sign_out", async (r) => {
+    await new Promise<void>((done) => (answer = done));
+    await r.continue();
+  });
+  let loaded = 0;
+  page.on("request", (r) => {
+    if (r.method() === "GET" && r.url().endsWith("/v1/diagnostics")) loaded++;
+  });
+  await page.goto("/");
+  await expect(page.getByText(/By now/)).toBeVisible();
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await page.getByLabel("Settings", { exact: true }).click();
+  await click("Account");
+  await expect(page.getByText("Save name")).toBeVisible();
+  const asked = page.waitForRequest("**/v1/sign_out");
+  await click("Sign out");
+  await asked;
+  await click("Back");
+  await click("Diagnostics");
+  answer();
+  await expect(page.getByText("Open demo diary")).toBeVisible();
+  // Longer than the wait between tries.
+  await page.waitForTimeout(500);
+  expect(loaded).toBe(0);
+  await expect(page.getByText(/been signed out/)).toHaveCount(0);
+});
