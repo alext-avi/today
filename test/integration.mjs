@@ -347,7 +347,7 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   const ref = fail.content[0].text.match(/Ref ([0-9a-f]{8})/)[1];
   const goal = await rpc("tools/call", {
     name: "set_target",
-    arguments: { key: "calories", amount: 60000, direction: "max" },
+    arguments: { key: "vitaminD", amount: 20, unit: "kcal", direction: "min" },
   });
   const goalRef = goal.content[0].text.match(/Ref ([0-9a-f]{8})/)[1];
   const body = json({
@@ -485,7 +485,8 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     d.goals.calories,
     d.targets.filter((t) => t.key !== "vitaminD").map((t) => [t.key, t.amount]),
   ];
-  const before = kept(await call("get_today"));
+  const start = await call("get_today");
+  const before = kept(start);
   // A goal it can't set comes back with what to change, and leaves the goals alone.
   for (const [goal, problem] of [
     [
@@ -503,7 +504,8 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     assert.ok(isError);
     assert.match(content[0].text, problem);
   }
-  assert.deepEqual(kept(await call("get_today")), before);
+  const { goals, targets } = await call("get_today");
+  assert.deepEqual([goals, targets], [start.goals, start.targets]);
   assert.deepEqual(
     await read(
       "/v1/set_target",
