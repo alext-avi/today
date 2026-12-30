@@ -13,4 +13,4 @@ reviews:
     - path: "worker/**"
       instructions: "Check that every query is scoped to one user, credential kinds, OAuth scopes, replay safety and day boundaries in the person's time zone. Flag logs that expose diary data or credentials."
     - path: "mobile/**"
-      instructions: "Check that active energy never changes fixed targets, HealthKit exports handle edits and deletions, and widgets expose only daily totals."
+      instructions: "Check that active energy changes the day's calorie total only when activity is on, and never the base goal, HealthKit exports handle edits and deletions, and widgets expose only daily totals."

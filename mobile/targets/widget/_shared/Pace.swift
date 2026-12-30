@@ -259,8 +259,8 @@ struct Summary: Codable {
   func marker(_ t: DailyTarget, _ date: Date) -> Double {
     t.key == "calories" ? elapsed(date) : proteinFraction
   }
-  // Missing and unpinned choices both fall back to calories. The push
-  // digest deliberately excludes unpinned goals, including their removal.
+  // Protein until someone chooses. Without that goal, or once it's unpinned, calories. The
+  // push digest deliberately excludes unpinned goals, including their removal.
   func pace(_ chosen: String?, _ date: Date) -> HeaderPace? {
     guard day.isEmpty || valid(date), goals != nil else { return nil }
     let list = metrics.filter { $0.pinned }

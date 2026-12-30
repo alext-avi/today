@@ -1,5 +1,7 @@
 import React from "react";
 import { View, Text } from "react-native";
+import type { Activity } from "../activity";
+import { activityText } from "./ActivityChoice";
 import { useTheme } from "./Theme";
 import {
   catalog,
@@ -35,12 +37,15 @@ export function Metric({
   nutrient,
   direction = "max",
   unknown = 0,
+  activity,
 }: {
   value: number;
   goal: number;
   nutrient?: Nutrient;
   direction?: Direction;
   unknown?: number;
+  // The part of the goal that the day's activity added.
+  activity?: Activity | null;
   marker: number;
 }) {
   const { s, amber, mint, stack } = useTheme();
@@ -48,6 +53,7 @@ export function Metric({
     unit = nutrient ? catalog[nutrient][1] : "kcal",
     pace = nutrient ? round(goal * marker) : Math.round(goal * marker),
     state = status(direction, value, goal, pace, unknown);
+  const [base, added] = activity ? activityText(activity).split(" + ") : [];
   return (
     <View style={{ gap: 9 }}>
       <View style={s.group}>
@@ -58,7 +64,27 @@ export function Metric({
           {shownTotal(value, unit, unknown)} / {shown(goal, unit)} {unit}
         </Text>
       </View>
+      {activity && (
+        <Text style={[s.small, { color: "#ffffffde" }]}>
+          {base}
+          {!!added && <Text style={{ color: mint }}> + {added}</Text>}
+        </Text>
+      )}
       <View style={s.track}>
+        {!!activity?.calories && (
+          <View
+            testID="day-activity"
+            style={{
+              position: "absolute",
+              right: 0,
+              height: 9,
+              borderRadius: 6,
+              backgroundColor: mint,
+              opacity: 0.55,
+              width: ((activity.calories / goal) * 100 + "%") as `${number}%`,
+            }}
+          />
+        )}
         <View
           style={{
             backgroundColor: color,
