@@ -11,6 +11,8 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
   @MainActor private static var queries = [HKObserverQuery]()
   @MainActor private static var sending: Task<Void, Never>?
   @MainActor private static var again = false
+  // The number of the app's own last send. Only used while holding the snapshot.
+  private static var appTurn = 0
 
   private static var plan: HourlyPlan? {
     get {
@@ -51,8 +53,13 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
       if next.zone != zone { (next.day, next.sent) = (nil, nil) }
       (next.zone, next.share) = (zone, share)
       if let day {
-        (next.day, next.sent, next.at) = (day, sent, sent.map { _ in Date() })
-        next.turn += 1
+        // Without totals, the app is about to send. With them, it got its answer.
+        if sent == nil {
+          next.turn += 1
+          appTurn = next.turn
+        }
+        let known = appTurn == next.turn ? sent : nil
+        (next.day, next.sent, next.at) = (day, known, known.map { _ in Date() })
       }
       plan = next
       Task { @MainActor in watch() }
@@ -153,6 +160,7 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
       // Today was opened and has sent some too. Nobody knows which came last, so send again.
       guard next.turn == turn else {
         next.sent = nil
+        next.turn += 1
         self.plan = next
         return
       }
