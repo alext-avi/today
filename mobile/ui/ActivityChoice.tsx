@@ -250,7 +250,7 @@ export function ActivityChoice({
         </More>
       )}
       <More title="How it works">
-        {`${names[chosen][0]} adds ${moving * 100}% of the active calories from runs, walks, rides and other distance workouts, and ${other * 100}% of everything else.\n\nThese are starting points, so let your weight over a few weeks guide you.\n\nA maintenance number already includes normal movement, so it would count twice as a base.\n\nToday’s server gets two totals for the day, about hourly even while Today is closed: active calories from distance workouts, and from everything else. It never gets single workouts, times or routes.`}
+        {`${names[chosen][0]} adds ${moving * 100}% of the active calories from runs, walks, rides and other distance workouts, and ${other * 100}% of everything else.\n\nThese are starting points, so let your weight over a few weeks guide you.\n\nA maintenance number already includes normal movement, so it would count twice as a base.\n\nToday’s server gets two totals for the day, about hourly even while Today is closed: active calories from distance workouts, and from everything else. It never gets single workouts, times or routes. Chat apps you connect see what activity added today.`}
       </More>
     </>
   );

@@ -53,6 +53,12 @@ test("off is the default and changes nothing", async () => {
   const after = await send(d, { day, reading: adds(500) });
   assert.deepEqual(after, before);
   assert.equal(after.goals.calories, 1800);
+  // Nor is that total kept for later.
+  const on = await d.apply("set_activity", {
+    level: "standard",
+    calories: 1800,
+  });
+  assert.equal(on.activity.calories, null);
 });
 
 test("turning it on needs a base goal, so an old one is never reinterpreted", async () => {
@@ -213,16 +219,6 @@ test("setup keeps activity on, and pantry ideas and the goal's state use the tot
   assert.equal(logged.calorieStatus, "nearing");
   const ideas = await d.apply("suggest_pantry", {});
   assert.equal(ideas.remaining.calories, 500);
-});
-
-test("a total sent while activity is off is not kept for later", async () => {
-  const { d } = await setup(null);
-  await send(d, { day, reading: adds(500) });
-  const on = await d.apply("set_activity", {
-    level: "standard",
-    calories: 1800,
-  });
-  assert.equal(on.activity.calories, null);
 });
 
 test("a total counts only for the choice and time zone it was read for", async () => {
