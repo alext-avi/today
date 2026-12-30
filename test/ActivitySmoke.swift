@@ -56,6 +56,9 @@ import Foundation
     let second = workout(7, 8, 400)
     check([], [run, second], 600, 0, "two recordings with the same start count the larger")
     check([], [second, run], 600, 0, "whichever Health lists first")
+    let longer = workout(7, 9, 600)
+    check([], [run, longer], 600, 0, "with the same calories, the longer one counts")
+    check([], [longer, run], 600, 0, "in either order")
     check([], [workout(-1, 1, 400)], 200, 0, "a workout across midnight is shared between days")
     check(
       steps((-0.5, 0, 500), (0, 1 / 6, 100)), [workout(-0.5, 0.5, 600)], 100, 0,
