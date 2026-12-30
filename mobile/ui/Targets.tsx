@@ -160,7 +160,7 @@ export function TargetEditor({
         shows the first pinned nutrient and the medium up to two, fewer with
         larger text.
         {waiting.length > 0 &&
-          " In neither: " +
+          " Without a bar there: " +
             waiting.map((t) => catalog[t.key][0]).join(", ") +
             "."}{" "}
         To choose for each widget, add Today goals to your Home Screen, then
