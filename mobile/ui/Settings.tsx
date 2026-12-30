@@ -3,8 +3,8 @@ import { Pressable, Text, View } from "react-native";
 import { icon, type Icon } from "./Controls";
 import { useTheme } from "./Theme";
 
-// Every page in Settings and the page it opens from. The menu lists the ones that open
-// from it. To move a setting, move its lines in App.tsx to another page.
+// Every page in Settings and the page it opens from. The menu lists the ones with
+// a symbol. To move a setting, move its lines in App.tsx to another page.
 export const pages = {
   settings: { title: "Settings", from: null },
   goals: {
@@ -35,15 +35,15 @@ export const pages = {
     title: "Account",
     from: "settings",
     symbol: "person.fill",
-    about: "Name, diagnostics, sign out",
+    about: "Name, time zone, sign out",
   },
   slots: { title: "Meal slots", from: "goals" },
-  diagnostics: { title: "Diagnostics", from: "account" },
+  diagnostics: { title: "Diagnostics", from: "settings" },
 } satisfies Record<
   string,
   {
     title: string;
-    from: "settings" | "goals" | "account" | null;
+    from: "settings" | "goals" | null;
     symbol?: Icon;
     about?: string;
   }

@@ -15,25 +15,19 @@ test("settings pages lead back to where they were opened", async ({ page }) => {
     ["Siri and widgets", "Color palette"],
     ["Connections", "New secret key"],
     ["Account", "Save name"],
+    ["Diagnostics", "Refresh diagnostics"],
   ]) {
     await click(name);
     await title(inside);
     await click("Back");
     await expect(menu).toBeVisible();
   }
-  for (const [name, inner] of [
-    ["Goals", "Meal slots"],
-    ["Account", "Diagnostics"],
-  ]) {
-    await click(name);
-    await click(inner);
-    const link = page.getByRole("button", { name: inner, exact: true });
-    await expect(link).toHaveCount(0);
-    await click("Back");
-    await expect(link).toBeVisible();
-    await click("Back");
-    await expect(menu).toBeVisible();
-  }
+  await click("Goals");
+  await click("Meal slots");
+  await title("Add meal slot");
+  await click("Back");
+  await title("Waking hours");
+  await click("Back");
 });
 
 test("goals that aren't saved are never dropped without asking", async ({

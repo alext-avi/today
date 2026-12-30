@@ -255,7 +255,7 @@ Install the CodeRabbit GitHub App for your repository to activate automatic revi
 
 ## Diagnostics
 
-Open Settings → Account → Diagnostics for the latest 100 events. Filter by client or turn on Issues only to see failures and unavailable device operations. A short reference on app or MCP errors links related events. HTTP 200 on an MCP transport can accompany a tool-level 409 for a stale edit. An unavailable connection is shown as 204 and a cached response as 304 for device outcomes. Events without a paired report show only Worker handling time.
+Open Settings → Diagnostics for the latest 100 events. Filter by client or turn on Issues only to see failures and unavailable device operations. A short reference on app or MCP errors links related events. HTTP 200 on an MCP transport can accompany a tool-level 409 for a stale edit. An unavailable connection is shown as 204 and a cached response as 304 for device outcomes. Events without a paired report show only Worker handling time.
 
 The operator can see events for the whole deployment, without user ids. With the private .env.operator file configured, run `npm run diagnostics` from the repository root, `npm run diagnostics -- --issues` to query issues across the retained rows, or `npm run diagnostics -- ab12cd34` with the eight-character reference. In the app you see only your own events. OAuth tools, secret keys and the widget credential can't read the feed.
 

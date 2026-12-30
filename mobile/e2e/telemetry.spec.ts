@@ -31,7 +31,6 @@ test("owner can filter diagnostic sources without diary content", async ({
   expect(report.headers()["x-today-request-id"]).toBeUndefined();
   await page.goto("/");
   await page.getByLabel("Settings", { exact: true }).click();
-  await page.getByRole("button", { name: "Account", exact: true }).click();
   await page.getByRole("button", { name: "Diagnostics", exact: true }).click();
   await expect(page.getByText(/App · decoded · .* ms/).first()).toBeVisible();
   await expect(

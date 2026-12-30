@@ -1125,17 +1125,14 @@ function Dashboard() {
               />
             )}
             {panel === "account" && (
-              <>
-                <Button muted text="Diagnostics" press={inspect} />
-                <Account
-                  token={key}
-                  busy={busy}
-                  run={run}
-                  error={error}
-                  changed={() => refresh(key)}
-                  leave={leave}
-                />
-              </>
+              <Account
+                token={key}
+                busy={busy}
+                run={run}
+                error={error}
+                changed={() => refresh(key)}
+                leave={leave}
+              />
             )}
             {panel === "library" &&
               (tab === "Ideas" ? (
@@ -1411,15 +1408,22 @@ function Dashboard() {
             {panel === "settings" && (
               <>
                 <SettingsMenu hidden={health ? [] : ["activity"]} open={go} />
-                <Button
-                  muted
-                  text="Review setup"
-                  disabled={busy}
-                  press={() => {
-                    closePanel();
-                    setWelcome(true);
-                  }}
-                />
+                <View style={s.group}>
+                  <View style={s.fill}>
+                    <Button
+                      muted
+                      text="Review setup"
+                      disabled={busy}
+                      press={() => {
+                        closePanel();
+                        setWelcome(true);
+                      }}
+                    />
+                  </View>
+                  <View style={s.fill}>
+                    <Button muted text="Diagnostics" press={inspect} />
+                  </View>
+                </View>
                 {process.env.EXPO_PUBLIC_TODAY_BUILD && (
                   <Text style={s.small}>
                     Build {process.env.EXPO_PUBLIC_TODAY_BUILD}
