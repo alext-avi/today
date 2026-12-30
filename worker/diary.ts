@@ -21,6 +21,7 @@ import {
 import {
   asShown,
   credit,
+  share,
   levels,
   type Activity,
   type Level,
@@ -411,9 +412,35 @@ export function diary(
       ),
     );
   }
-  async function today() {
-    const [goals, meals, saved, frequent, pantryRows, slotRows, targetRows] =
+  // The day's calories and the targets in effect, read from the diary as it is now.
+  // A day only gets a row when something changes, and equal numbers write nothing.
+  const saveDay = () =>
+    sql(
+      `INSERT INTO days(user_id,day,calories,goal,direction,targets)
+      SELECT ?1,?2,
+        (SELECT coalesce(sum(calories),0) FROM entries WHERE user_id=?1 AND day=?2 AND deleted=0),
+        settings.calories+coalesce(iif(activity_day=?2,
+          CAST(round((activity_moving*json_extract(?4,'$.'||activity||'.moving')
+            +activity_other*json_extract(?4,'$.'||activity||'.other'))/10)*10 AS INTEGER),NULL),0),
+        direction,
+        (SELECT json_group_array(json_object('key',key,'amount',amount,'direction',direction))
+          FROM (SELECT key,amount,direction FROM nutrient_targets WHERE user_id=?1 ORDER BY key))
+      FROM users LEFT JOIN settings ON user_id=users.id WHERE users.id=?1 AND zone=?3
+      ON CONFLICT(user_id,day) DO UPDATE SET calories=excluded.calories,goal=excluded.goal,
+        direction=excluded.direction,targets=excluded.targets
+      WHERE (days.calories,days.goal,days.direction,days.targets)
+        IS NOT (excluded.calories,excluded.goal,excluded.direction,excluded.targets)`,
+      user,
+      day,
+      zone,
+      JSON.stringify(share),
+    );
+  const today = () => refreshed([]);
+  const changed = () => refreshed([saveDay()]);
+  async function refreshed(first: D1PreparedStatement[]) {
+    const [goals, meals, saved, frequent, pantryRows, slotRows, targetRows] = (
       await db.batch<Record<string, unknown>>([
+        ...first,
         goalsQuery(),
         sql(
           "SELECT " +
@@ -441,7 +468,8 @@ export function diary(
           user,
         ),
         targetsQuery(),
-      ]);
+      ])
+    ).slice(first.length);
     const entries = (meals.results as Meal[]).map((m) => ({
       ...decode(m),
       estimated: !!m.estimated,
@@ -793,7 +821,7 @@ export function diary(
             ).all<{ id: string }>()
           ).results.map((r) => r.id);
         const reply = async (ids: string[]) => {
-          const result = await today();
+          const result = await changed();
           return {
             ...result,
             logged: result.entries.filter((e) => ids.includes(e.id)),
@@ -975,7 +1003,7 @@ export function diary(
       default:
         throw new Conflict("Unknown operation");
     }
-    return today();
+    return action === "get_today" ? today() : changed();
   }
   return {
     user,
@@ -997,7 +1025,7 @@ export function diary(
           total.id,
           total.zone,
         ).run();
-      return today();
+      return changed();
     },
     async welcomeGoals(raw: unknown) {
       const patch = welcomeGoals.parse(raw);
@@ -1046,7 +1074,7 @@ export function diary(
           );
         throw error;
       }
-      return today();
+      return changed();
     },
     changes: async (after: number) =>
       (

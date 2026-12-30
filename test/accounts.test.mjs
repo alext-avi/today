@@ -320,7 +320,7 @@ test("deleting an account removes every row and revokes Apple, even after an out
     .bind()
     .all()
     .results.map((r) => r.name);
-  assert.equal(owned.length, 14);
+  assert.equal(owned.length, 15);
   const rows = (table, id) =>
     env.DB.prepare(`SELECT count(*) AS n FROM ${table} WHERE user_id=?`)
       .bind(id)
