@@ -270,6 +270,31 @@ const hasItems =
 export const storedSlot =
   "CASE WHEN json_valid(food) THEN json_object('slotId',json_extract(food,'$.slotId')) ELSE '{}' END";
 // Every statement below is scoped by user_id. Keep it first in each WHERE clause.
+// The goals that apply on the current day, for later. The same goals write nothing.
+export const keepGoals = (
+  db: D1Database,
+  user: string,
+  day: string,
+  zone: string,
+) =>
+  db
+    .prepare(
+      `INSERT INTO day_goals(user_id,day,calories,direction,targets)
+      SELECT ?1,?2,
+        settings.calories+coalesce(iif(activity_day=?2,
+          CAST(round((activity_moving*json_extract(?4,'$.'||activity||'.moving')
+            +activity_other*json_extract(?4,'$.'||activity||'.other'))/10)*10 AS INTEGER),NULL),0),
+        direction,
+        (SELECT json_group_array(json_object('key',key,'amount',amount,'direction',direction))
+          FROM (SELECT key,amount,direction FROM nutrient_targets WHERE user_id=?1 ORDER BY key))
+      FROM users LEFT JOIN settings ON user_id=users.id WHERE users.id=?1 AND zone=?3
+      ON CONFLICT(user_id,day) DO UPDATE SET calories=excluded.calories,
+        direction=excluded.direction,targets=excluded.targets
+      WHERE (day_goals.calories,day_goals.direction,day_goals.targets)
+        IS NOT (excluded.calories,excluded.direction,excluded.targets)`,
+    )
+    .bind(user, day, zone, JSON.stringify(share));
+
 export function diary(
   db: D1Database,
   user: string,
@@ -287,30 +312,10 @@ export function diary(
   // can create a regular. Replays and stale revisions change zero rows.
   const favoriteGuard =
     "NOT EXISTS (SELECT 1 FROM regulars WHERE user_id=? AND name=?) AND (SELECT count(*) FROM regulars WHERE user_id=?)<100";
-  // The goals that apply today, for later. Belongs in the batch of every change to a
-  // goal or activity, and of a logged meal. The same goals write nothing.
-  const keepGoals = () =>
-    sql(
-      `INSERT INTO day_goals(user_id,day,calories,direction,targets)
-      SELECT ?1,?2,
-        settings.calories+coalesce(iif(activity_day=?2,
-          CAST(round((activity_moving*json_extract(?4,'$.'||activity||'.moving')
-            +activity_other*json_extract(?4,'$.'||activity||'.other'))/10)*10 AS INTEGER),NULL),0),
-        direction,
-        (SELECT json_group_array(json_object('key',key,'amount',amount,'direction',direction))
-          FROM (SELECT key,amount,direction FROM nutrient_targets WHERE user_id=?1 ORDER BY key))
-      FROM users LEFT JOIN settings ON user_id=users.id WHERE users.id=?1 AND zone=?3
-      ON CONFLICT(user_id,day) DO UPDATE SET calories=excluded.calories,
-        direction=excluded.direction,targets=excluded.targets
-      WHERE (day_goals.calories,day_goals.direction,day_goals.targets)
-        IS NOT (excluded.calories,excluded.direction,excluded.targets)`,
-      user,
-      day,
-      zone,
-      JSON.stringify(share),
-    );
+  // Every change to a goal, activity or meal goes through here, so the day's goals
+  // are saved with it.
   const change = async (...queries: D1PreparedStatement[]) =>
-    (await db.batch([...queries, keepGoals()]))[0];
+    (await db.batch([...queries, keepGoals(db, user, day, zone)]))[0];
   async function writeMeal(
     statement: D1PreparedStatement,
     favorite: string | undefined,

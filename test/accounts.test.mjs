@@ -578,6 +578,52 @@ test("moving west leaves a finished day alone, there and back", async () => {
   );
   assert.ok(days().includes("current-27 2026-12-27"));
 });
+test("the day after a time zone change keeps the goals the app shows", async () => {
+  const env = setup();
+  const ann = await join(env, "ann", { zone: "America/New_York" });
+  const { userId } = ann.who;
+  // 9 PM on the 25th in New York, already the 26th in London.
+  const now = new Date("2026-12-26T02:00:00Z");
+  const kept = () =>
+    env.DB.prepare(
+      "SELECT day,calories FROM day_goals WHERE user_id=? ORDER BY day",
+    )
+      .bind(userId)
+      .all()
+      .results.map((r) => r.day + " " + r.calories);
+  const york = diary(env.DB, userId, "America/New_York", now);
+  await york.apply("set_goals", { calories: 1700 });
+  const { activity } = await york.apply("set_activity", {
+    level: "standard",
+    calories: 1700,
+  });
+  const { activity: counted } = await york.saveActivity({
+    id: activity.id,
+    zone: "America/New_York",
+    day: "2026-12-25",
+    reading: { moving: 400, other: 200 },
+  });
+  await york.apply("log_meal", { ...meal, id: "evening-1" });
+  await account(env, ann.who).update({ zone: "Europe/London" }, now);
+  // The meal is now on the 26th, and activity starts again from the base goal.
+  assert.deepEqual(kept(), ["2026-12-25 " + counted.goal, "2026-12-26 1700"]);
+  const london = diary(env.DB, userId, "Europe/London", now);
+  await london.apply("set_goals", { calories: 2000 });
+  await account(env, { ...ann.who, zone: "Europe/London" }).update(
+    { zone: "America/New_York" },
+    now,
+  );
+  // The 25th is the current day again.
+  assert.equal(kept()[0], "2026-12-25 2000");
+  // A change that loses to another one keeps nothing.
+  await assert.rejects(
+    account(env, { ...ann.who, zone: "Europe/London" }).update(
+      { zone: "Pacific/Kiritimati" },
+      new Date("2026-12-28T12:00:00Z"),
+    ),
+  );
+  assert.equal(kept().length, 2);
+});
 test("two people's meals with the same id stay separate in Apple Health", async () => {
   const env = setup();
   const feeds = [];
