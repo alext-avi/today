@@ -354,6 +354,7 @@ test("server code can't change after the Codex review", () => {
     git("config", "user.name", "Test");
     git("config", "user.email", "test@example.com");
     mkdirSync(join(cwd, "worker"));
+    mkdirSync(join(cwd, "mobile"));
     commit({ "app.js": "1\n", "worker/a.js": "1\n", "worker/b.js": "1\n" });
     git("switch", "-qc", "feature");
     const read = commit({ "app.js": "2\n", "worker/a.js": "2\n" });
@@ -369,13 +370,16 @@ test("server code can't change after the Codex review", () => {
       { "worker/a.js": "3\n" },
       { "worker/b.js": "1\n" },
       { "wrangler.jsonc": "{}\n" },
+      { "mobile/nutrients.ts": "1\n" },
     ]) {
       commit(files);
       assert.ok(!same(read), "server code, or main's change undone");
       git("reset", "-q", "--hard", "merged");
     }
     git("switch", "-q", "main");
-    commit({ "worker/a.js": "main\n" });
+    // Git leaves no marks in a file that one side deleted.
+    git("rm", "-q", "worker/a.js");
+    git("commit", "-qm", "x");
     git("switch", "-q", "feature");
     merge({ "worker/a.js": "2\n" });
     assert.ok(!same(read), "a conflict in the server resolved by hand");

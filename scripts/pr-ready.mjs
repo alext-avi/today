@@ -189,6 +189,7 @@ function codexRead(pr, sameServer) {
   const [, commit] = reads.exec(body);
   return commit === pr.headRefOid || sameServer(commit);
 }
+const server = ["worker/", "wrangler.jsonc", "mobile/nutrients.ts"];
 // Whether a pull request's server code is still what it was at `read`, apart from what
 // main brought in. A conflict in it counts as a change.
 export function sameServer(read, head, main = "origin/main", cwd = ".") {
@@ -201,11 +202,11 @@ export function sameServer(read, head, main = "origin/main", cwd = ".") {
     .stdout.trim()
     .split("\n");
   return (
-    !conflicts.some((path) => /^(worker\/|wrangler\.jsonc$)/.test(path)) &&
+    !conflicts.some((path) => server.some((s) => path.startsWith(s))) &&
     git(
       ...["diff", "--quiet", "--no-relative", "--no-textconv"],
       ...["--ignore-submodules=none", merged, head, "--"],
-      ...[":(top)worker/", ":(top)wrangler.jsonc"],
+      ...server.map((path) => `:(top)${path}`),
     ).status === 0
   );
 }
