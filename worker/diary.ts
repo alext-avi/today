@@ -151,7 +151,12 @@ export const schemas = {
       minProtein: z.number().nonnegative().optional(),
     })
     .strict(),
-  log_saved: z.object({ name: label, id, slotId: slotId.nullish() }).strict(),
+  log_saved: z.strictObject({
+    name: label,
+    id,
+    slotId: slotId.nullish(),
+    eaten: z.iso.datetime({ offset: true }).optional(),
+  }),
 };
 export type Action = keyof typeof schemas;
 export class Conflict extends Error {}
@@ -851,12 +856,13 @@ export function diary(
           args.slotId === undefined && reviewedVersion === undefined
             ? (saved?.slotId ?? null)
             : (args.slotId ?? null);
-        if (slotByTime && args.slotId === undefined && !slot) {
+        if (slotByTime && args.slotId === undefined) {
           const slots = await sql(
             "SELECT id,time FROM slots WHERE user_id=? ORDER BY time,name",
             user,
           ).all<{ id: string; time: string }>();
-          slot = nearest(slots.results, localTime(eaten, zone));
+          if (!slots.results.some((s) => s.id === slot))
+            slot = nearest(slots.results, localTime(eaten, zone));
         }
         // One statement writes every item or none of them.
         const result = await writeMeal(

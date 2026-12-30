@@ -90,6 +90,17 @@ test("voice rejects stale portions, rollover, extra fields and changed slot", as
     await assert.rejects(log(payload));
   assert.equal((await store.today()).entries.length, 0);
 });
+test("voice never picks a slot that wasn't read aloud", async () => {
+  const { store, log, saved } = await setup();
+  await store.apply("save_slot", { name: "Now", time: "22:00", remind: false });
+  await log({ saved });
+  await log({ food, id: "voice-002" });
+  const { entries } = await store.today();
+  assert.deepEqual(
+    entries.map((e) => e.slotId),
+    [null, null],
+  );
+});
 test("save and log together is replay safe and all or nothing", async () => {
   const { store, log, edit } = await setup();
   const both = { action: "both", id: "both-100", name: "Oats", food };

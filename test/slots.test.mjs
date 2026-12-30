@@ -153,10 +153,17 @@ test("a regular's usual slot comes before the time", async () => {
     slotId: "breakfast",
     items: [item],
   });
-  const log = async (name) =>
-    slotsOf(await chat(d, "log_saved", { name, id: "regular-" + name }));
-  assert.deepEqual(await log("Usual"), ["breakfast"]);
-  assert.deepEqual(await log("Toast"), ["lunch"]);
+  const log = async (name, key, eaten) =>
+    slotsOf(
+      await chat(d, "log_saved", { name, id: "regular-" + key, ...eaten }),
+    );
+  assert.deepEqual(await log("Usual", "usual"), ["breakfast"]);
+  assert.deepEqual(await log("Toast", "now"), ["lunch"]);
+  const early = { eaten: "2026-07-01T08:10:00-04:00" };
+  assert.deepEqual(await log("Toast", "early", early), ["breakfast"]);
+  // A deleted usual slot is as good as none.
+  await d.apply("remove_slot", { id: "breakfast", revision: 1 });
+  assert.deepEqual(await log("Usual", "orphan"), ["lunch"]);
 });
 test("a later retry keeps the first slot and adds nothing", async () => {
   const db = database();
@@ -167,15 +174,21 @@ test("a later retry keeps the first slot and adds nothing", async () => {
   assert.equal(again.entries.length, 1);
   assert.deepEqual(slotsOf(again), ["lunch"]);
 });
-test("only a chat app gets a slot by time, and only the person's own", async () => {
-  const db = database();
-  const now = new Date("2026-07-01T16:30:00Z");
-  const a = person(db, zone, now);
-  const app = await a.apply("log_meal", { ...toast, id: "from-the-app" });
+test("only a chat app gets a slot by time", async () => {
+  const d = person(database(), zone, new Date("2026-07-01T16:30:00Z"));
+  const app = await d.apply("log_meal", { ...toast, id: "from-the-app" });
   assert.deepEqual(slotsOf(app), [null]);
-  for (const { id, revision } of app.slots)
-    await a.apply("remove_slot", { id, revision });
-  person(db, zone, now, "person-two");
+});
+test("another person's closer slot is never considered", async () => {
+  const db = database();
+  const now = new Date("2026-07-01T16:10:00Z"); // 12:10
+  const other = person(db, zone, now, "person-two");
+  await other.apply("save_slot", {
+    name: "Mine",
+    time: "12:10",
+    remind: false,
+  });
+  const d = person(db, zone, now);
   const meal = { ...toast, id: "from-a-chat" };
-  assert.deepEqual(slotsOf(await chat(a, "log_meal", meal)), [null]);
+  assert.deepEqual(slotsOf(await chat(d, "log_meal", meal)), ["lunch"]);
 });

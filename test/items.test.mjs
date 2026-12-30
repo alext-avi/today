@@ -364,6 +364,7 @@ test("tool listing leaves the slot to the server and older calls still work", as
     assert.ok(listed(name).properties.slotId, name);
     assert.ok(!listed(name).required.includes("slotId"), name);
     assert.match(tools[name].description, /null only if they ask for no slot/);
+    assert.match(tools[name].description, /set eaten if they ate earlier/);
   }
   // The wording is what makes a model separate foods and leave the slot out.
   for (const name of ["log_items", "save_items"])
