@@ -196,8 +196,8 @@ test("a goal below one unit still has a whole bar", async ({
   await request.post("/v1/set_target", { headers, data: iron });
   await page.goto("/");
   await expect(page.getByText("Iron · min")).toBeVisible();
-  const whole = await shares(page, "day-base");
-  expect(whole).toEqual(whole.map(() => 100));
+  // Calories, protein and iron.
+  expect(await shares(page, "day-base")).toEqual([100, 100, 100]);
   await request.post("/v1/remove_target", { headers, data: { key: "iron" } });
 });
 
