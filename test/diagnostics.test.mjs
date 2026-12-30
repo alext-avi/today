@@ -287,3 +287,49 @@ test("repeated successful Health pages skip receipts but HTTP failures can be pa
     assert.equal(latest.clientResult, status === 200 ? null : result);
   }
 });
+test("a mixed batch retries only missing app and widget receipts once", async () => {
+  const db = database();
+  person(db, "UTC");
+  const d = diagnostics(db);
+  const at = Date.now();
+  const app = {
+    source: "app",
+    requestId: crypto.randomUUID(),
+    result: "decoded",
+    at,
+    ms: 19,
+  };
+  const widget = {
+    source: "widget",
+    requestId: crypto.randomUUID(),
+    result: "timeline",
+    at,
+    ms: 32,
+  };
+  const existing = { ...app, requestId: crypto.randomUUID() };
+  await d.record(existing.requestId, "app", "today", 200, 4, "person-one");
+  const jobs = [];
+  await d.receive(
+    "person-one",
+    {
+      events: [
+        app,
+        widget,
+        existing,
+        { source: "watch", operation: "sync", status: 503, at },
+      ],
+    },
+    { waitUntil: (job) => jobs.push(job) },
+  );
+  assert.equal(jobs.length, 1);
+  await d.record(app.requestId, "app", "today", 200, 5, "person-one");
+  await d.record(widget.requestId, "widget", "widget", 200, 7, "person-one");
+  await Promise.all(jobs);
+  const rows = await d.recent("person-one");
+  assert.equal(rows.length, 4);
+  for (const event of [app, widget, existing])
+    assert.equal(
+      rows.find((row) => row.id === event.requestId).clientMs,
+      event.ms,
+    );
+});

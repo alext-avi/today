@@ -390,16 +390,11 @@ const routes = {
         ) {
           await limit(env.USER_LIMIT, "widget-report:" + who.userId);
           const event = widgetReceipt.parse(await readJson(request, 512));
-          const store = diagnostics(env.DB);
-          const report = { events: [event] };
-          // The original insert runs off the response path. Retry a miss once
-          // without changing the response or exposing whether a row matched.
-          if (!(await store.receive(who.userId, report)))
-            ctx.waitUntil(
-              new Promise<void>((resolve) => setTimeout(resolve, 1000))
-                .then(() => store.receive(who.userId, report))
-                .catch(() => console.warn("diagnostic retry failed")),
-            );
+          await diagnostics(env.DB).receive(
+            who.userId,
+            { events: [event] },
+            ctx,
+          );
           return json({ ok: true });
         }
         // Each kind of credential reaches only its own routes. MCP keys reach none.
@@ -526,6 +521,7 @@ const routes = {
             await diagnostics(env.DB).receive(
               who.userId,
               await readJson(request, 8192),
+              ctx,
             );
             return json({ ok: true });
           }

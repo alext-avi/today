@@ -109,41 +109,55 @@ export function diagnostics(db: D1Database) {
           .all()
       ).results;
     },
-    async receive(user: string, raw: unknown) {
+    async receive(
+      user: string,
+      raw: unknown,
+      ctx?: Pick<ExecutionContext, "waitUntil">,
+    ) {
       const { events } = incoming.parse(raw);
       const now = Date.now();
       const valid = events.filter(
         (e) => e.at >= now - 604800000 && e.at <= now + 60000,
       );
-      if (!valid.length) return false;
-      const writes = await db.batch(
-        valid.map((e) =>
-          "requestId" in e
-            ? db
-                .prepare(
-                  "UPDATE events SET client_at=?,client_ms=?,client_result=? WHERE source IN ('app','widget') AND (operation!='changes' OR status>=400) AND request_id=? AND user_id=? AND source=? AND client_at IS NULL AND at>=? AND (source='app' OR operation IN ('widget','register','unregister','unconfigured'))",
-                )
-                .bind(
-                  Math.min(e.at, now),
-                  e.ms,
-                  e.result,
-                  e.requestId,
-                  user,
-                  e.source,
-                  now - 604800000,
-                )
-            : insert(
-                crypto.randomUUID(),
+      if (!valid.length) return;
+      const statements = valid.map((e) =>
+        "requestId" in e
+          ? db
+              .prepare(
+                "UPDATE events SET client_at=?,client_ms=?,client_result=? WHERE source IN ('app','widget') AND (operation!='changes' OR status>=400) AND request_id=? AND user_id=? AND source=? AND client_at IS NULL AND at>=? AND (source='app' OR operation IN ('widget','register','unregister','unconfigured'))",
+              )
+              .bind(
                 Math.min(e.at, now),
-                e.source,
-                e.operation,
-                e.status,
-                0,
+                e.ms,
+                e.result,
+                e.requestId,
                 user,
-              ),
-        ),
+                e.source,
+                now - 604800000,
+              )
+          : insert(
+              crypto.randomUUID(),
+              Math.min(e.at, now),
+              e.source,
+              e.operation,
+              e.status,
+              0,
+              user,
+            ),
       );
-      return writes.some((write) => write.meta.changes > 0);
+      const writes = await db.batch(statements);
+      if (!ctx) return;
+      // Request rows are written asynchronously. Retry only unmatched updates
+      // once. Replaying the whole batch would duplicate standalone failures.
+      const missed = statements.filter(
+        (_, i) => "requestId" in valid[i] && writes[i].meta.changes === 0,
+      );
+      if (missed.length)
+        ctx.waitUntil(
+          new Promise<void>((resolve) => setTimeout(resolve, 1000))
+            .then(() => db.batch(missed))
+            .catch(() => console.warn("diagnostic retry failed")),
+        );
     },
     async record(
       id: string,
