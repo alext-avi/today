@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { chmodSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -25,14 +31,19 @@ test("Codex gets the request and test plan, not earlier conclusions", () => {
   const issue = { number: 7, title: "Need a goal", body: "Because." };
   const text = brief({ title: "Goals", body }, [issue], "abc123");
   for (const part of [
-    ...["Adds a goal", "Try zero", "Because.", "abc123..."],
-    ...["free plans", "Cost: fits"],
+    "# Pull request: Goals",
+    "Adds a goal",
+    "Try zero",
+    "# Ticket 7: Need a goal",
+    "Because.",
+    "Base: abc123",
   ])
     assert.ok(text.includes(part), part);
   for (const part of ["review-behavior", "A phone", "Small."])
     assert.ok(!text.includes(part), part);
+  assert.ok(!text.includes("Already reviewed:"));
   const again = brief({ title: "Goals", body }, [issue], "abc123", "def456");
-  assert.ok(again.includes("def456..HEAD ^abc123"));
+  assert.ok(again.includes("Base: abc123\nAlready reviewed: def456"));
 });
 
 // Runs the script with stand-ins for gh, git and codex.
@@ -59,6 +70,7 @@ async function run({ codex, author = "me", fork = false, stop }) {
   const path = new URL("../scripts/codex-review.mjs", import.meta.url).pathname;
   const temp = mkdtempSync(join(tmpdir(), "codex-test-"));
   const child = spawn(process.execPath, [path, "5"], {
+    cwd: bin,
     env: { PATH: `${bin}:/bin:/usr/bin`, TMPDIR: temp, SECRET: "s3cret" },
   });
   let out = "";
@@ -71,12 +83,33 @@ async function run({ codex, author = "me", fork = false, stop }) {
   return { code, out };
 }
 
+test("the prompt starts with the skill from the script's checkout", async () => {
+  const path = new URL(
+    "../.agents/skills/codex-review/SKILL.md",
+    import.meta.url,
+  );
+  const skill = readFileSync(path, "utf8").trim();
+  assert.match(skill, /^---\nname: codex-review\ndescription: .+\n---/);
+  for (const part of [
+    "free plans",
+    "Cost: fits",
+    "Cost: too much",
+    "Cost: unclear",
+  ])
+    assert.ok(skill.includes(part), part);
+  const { code, out } = await run({ codex: 'cat > "$2"' });
+  assert.equal(code, 0);
+  assert.ok(out.includes(`\n\n${skill}\n\nBase: base`));
+});
+
 test("only a finished run counts as a review", async () => {
-  const good = await run({ codex: 'echo "Nothing. $SECRET." > "$2"' });
+  const good = await run({
+    codex: 'printf "Nothing. $SECRET.\\nCost: fits\\n" > "$2"',
+  });
   assert.equal(good.code, 0);
   assert.match(
     good.out,
-    /^Codex reviewed f00 with gpt-6\.3-astra\.\n\nNothing\. \.\n\n<!-- codex -->/,
+    /^Codex reviewed f00 with gpt-6\.3-astra\.\n\nNothing\. \.\nCost: fits\n\n<!-- codex -->/,
   );
   for (const bad of [
     { codex: "exit 1" },
