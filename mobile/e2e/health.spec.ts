@@ -445,7 +445,7 @@ test("activity that was read but not sent isn't called missing", async ({
   await page.route("**/v1/activity", (route) =>
     route.fulfill({ status: 503, body: "{}" }),
   );
-  await readAgain(page, { moving: 0, other: 200 });
+  await readAgain(page, null);
   await expect(problem).toBeVisible();
   await expect(parts(page, /base \+ 400 activity/)).toBeVisible();
 });

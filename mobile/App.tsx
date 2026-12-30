@@ -645,10 +645,10 @@ function Dashboard() {
     ? "off"
     : unread
       ? "failed"
-      : active === null
-        ? "none"
-        : active && unsent
-          ? "unsent"
+      : unsent
+        ? "unsent"
+        : active === null
+          ? "none"
           : "waiting";
   function countActivity(
     level: Level | "off",
