@@ -608,7 +608,7 @@ const routes = {
               status =
                 e instanceof Conflict
                   ? 409
-                  : e instanceof z.ZodError
+                  : e instanceof z.ZodError || e instanceof SyntaxError
                     ? 400
                     : 503;
               throw e;

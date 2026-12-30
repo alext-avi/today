@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { database, person } from "./database.mjs";
+import { server } from "../worker/mcp.mjs";
 import { shown, shownGap, shownTotal } from "../mobile/nutrients.ts";
 const meal = {
   description: "Soup",
@@ -304,4 +305,36 @@ test("a vitamin D goal is added, corrected and removed without touching the othe
   assert.equal(vitamin(removed), undefined);
   assert.deepEqual(others(removed), [2000, 120]);
   assert.equal(removed.entries.length, 2);
+});
+
+test("a chat app learns what is wrong with a goal it can't set", async () => {
+  const d = await setup();
+  const { handler } = server(d, true)._registeredTools.set_target;
+  const said = async (key, amount, unit) => {
+    const r = await handler({ key, amount, unit, direction: "max" });
+    assert.ok(r.isError, key + " " + amount);
+    return r.content[0].text;
+  };
+  const before = await d.today();
+  const kcal = "unit must be kcal for Calories, or left out.";
+  assert.equal(await said("calories", 2000, "g"), kcal);
+  const whole =
+    "amount must be a whole number of kcal from 1 to 50000 for Calories.";
+  assert.equal(await said("calories", 1999.5), whole);
+  assert.equal(await said("calories", 60000, "kcal"), whole);
+  assert.equal(
+    await said("vitaminD", 20, "kcal"),
+    "unit must be g, mg or µg for Vitamin D, or left out for µg.",
+  );
+  // 2 g is 2000000 µg, and 0.001 µg is 0.000001 mg.
+  assert.equal(
+    await said("vitaminD", 2, "g"),
+    "amount must be from 0.001 to 1000000 µg for Vitamin D, with up to three decimals.",
+  );
+  assert.equal(
+    await said("sodium", 0.001, "µg"),
+    "amount must be from 0.001 to 1000000 mg for Sodium, with up to three decimals.",
+  );
+  const { goals, targets } = await d.today();
+  assert.deepEqual([goals, targets], [before.goals, before.targets]);
 });

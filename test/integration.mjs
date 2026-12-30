@@ -476,6 +476,29 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   });
   assert.equal(vitamin.targets.find((t) => t.key === "vitaminD").amount, 20);
   assert.deepEqual(kept(vitamin), before);
+  // A goal it can't set comes back with what to change, and leaves the goals alone.
+  for (const [goal, problem] of [
+    [
+      { key: "vitaminD", amount: 20, unit: "kcal" },
+      /^unit must be g, mg or µg/,
+    ],
+    [{ key: "calories", amount: 2000, unit: "g" }, /^unit must be kcal/],
+    [{ key: "calories", amount: 1999.5 }, /^amount must be a whole number/],
+    [{ key: "calories", amount: 60000 }, /^amount must be .* 1 to 50000/],
+  ]) {
+    const { isError, content } = await rpc("tools/call", {
+      name: "set_target",
+      arguments: { ...goal, direction: "max" },
+    });
+    assert.ok(isError);
+    assert.match(content[0].text, problem);
+  }
+  assert.deepEqual(kept(await call("get_today")), before);
+  await request(
+    "/v1/set_target",
+    json({ key: "calories", amount: 1999.5, direction: "max" }, auth),
+    400,
+  );
   const removed = await call("remove_target", { key: "vitaminD" });
   assert.ok(!removed.targets.some((t) => t.key === "vitaminD"));
   assert.deepEqual(kept(removed), before);

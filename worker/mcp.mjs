@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { schemas, Conflict } from "./diary.ts";
+import { BadGoal } from "./nutrients.ts";
 const slotRule =
   " slotId is a slot's id from get_today. If the user names a meal or custom slot, match it by name. If it is ambiguous, ask. Use null when no slot is intended. Never choose one from the time of day alone.";
 const itemRule =
@@ -125,7 +126,7 @@ export function server(diary, write, requestId = "") {
               {
                 type: "text",
                 text:
-                  (e instanceof Conflict
+                  (e instanceof Conflict || e instanceof BadGoal
                     ? e.message
                     : "Unable to process entry. Check today before retrying.") +
                   (requestId ? " · Ref " + requestId.slice(0, 8) : ""),
