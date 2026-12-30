@@ -1,6 +1,6 @@
 // Says whether a pull request is ready to merge, and what is left if not.
 //   node scripts/pr-ready.mjs <number>
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 
 const required = ["build-date", "worker", "browser", "ios"];
 const reviewers = {
@@ -56,7 +56,7 @@ const ours = (item) =>
 const isBot = (item) => item.author?.__typename === "Bot";
 const name = (item) => item.author?.login ?? "a deleted account";
 
-export function problems(pr) {
+export function problems(pr, sameServer = () => false) {
   if (pr.state !== "OPEN") return [`It is already ${pr.state.toLowerCase()}.`];
   const found = [];
   if (pr.isCrossRepository || !pr.viewerDidAuthor)
@@ -113,9 +113,13 @@ export function problems(pr) {
       `The "Review" section has no "- <reviewer>: <n> found, <n> fixed, <n> declined" or "- <reviewer>: nothing" line from ${silent.join(", ")}.`,
     );
 
-  if (!codexRead(pr))
+  const docs = /\.md$|^\.(claude|codex|agents)\//;
+  if (
+    pr.files.nodes.some((file) => !docs.test(file.path)) &&
+    !codexRead(pr, sameServer)
+  )
     found.push(
-      `There is no Codex review of ${short(pr.headRefOid)} that says the cost fits.`,
+      "This repository's own rule, not GitHub's: there is no Codex review that says the cost fits, or server code changed after it.",
     );
 
   if (
@@ -169,27 +173,49 @@ export function problems(pr) {
   return found;
 }
 
-// The report of codex-review.mjs. Its last line is the verdict, and if Codex read this
-// commit more than once, the newest report counts.
-const codexRead = (pr) =>
-  /\nCost: fits\.?\s*<!-- codex -->\s*$/.test(
-    [...pr.comments.nodes, ...pr.reviews.nodes]
-      .filter(
-        (item) =>
-          item.viewerDidAuthor &&
-          !["PENDING", "DISMISSED"].includes(item.state) &&
-          item.body.startsWith(`Codex reviewed ${pr.headRefOid} with `),
-      )
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-      .at(-1)?.body,
+// The newest report of codex-review.mjs counts. Its last line is the verdict.
+function codexRead(pr, sameServer) {
+  const reads = /^Codex reviewed ([0-9a-f]{40}) with /;
+  const body = [...pr.comments.nodes, ...pr.reviews.nodes]
+    .filter(
+      (item) =>
+        item.viewerDidAuthor &&
+        !["PENDING", "DISMISSED"].includes(item.state) &&
+        reads.test(item.body),
+    )
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .at(-1)?.body;
+  if (!/\nCost: fits\.?\s*<!-- codex -->\s*$/.test(body)) return false;
+  const [, commit] = reads.exec(body);
+  return commit === pr.headRefOid || sameServer(commit);
+}
+const server = ["worker/", "wrangler.jsonc", "mobile/nutrients.ts"];
+// Whether a pull request's server code is still what it was at `read`, apart from what
+// main brought in. A conflict in it counts as a change.
+export function sameServer(read, head, main = "origin/main", cwd = ".") {
+  const git = (...args) => spawnSync("git", args, { cwd, encoding: "utf8" });
+  const base = git("merge-base", main, head).stdout.trim();
+  const [merged, ...conflicts] = git(
+    ...["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z"],
+    ...[read, base],
+  ).stdout.split("\0");
+  return (
+    git("merge-base", "--is-ancestor", read, head).status === 0 &&
+    !conflicts.some((path) => server.some((s) => path.startsWith(s))) &&
+    git(
+      ...["diff", "--quiet", "--no-relative", "--no-textconv"],
+      ...["--ignore-submodules=none", merged, head, "--"],
+      ...server.map((path) => `:(top)${path}`),
+    ).status === 0
   );
+}
 export const report = (number, pr, found) => [
   `PR ${number} at ${short(pr.headRefOid)}: ${found.length ? "NOT READY" : "READY"}`,
   ...found.map((problem) => `- ${problem}`),
   ...(found.length
     ? []
     : [
-        `Merge: gh pr merge ${number} --squash --match-head-commit ${pr.headRefOid}`,
+        `Merge: gh pr merge ${number} --squash --body "" --match-head-commit ${pr.headRefOid}`,
       ]),
 ];
 
@@ -230,7 +256,8 @@ if (import.meta.main ?? process.argv[1] === import.meta.filename) {
   pr.checks = pr.commits.nodes[0].commit.statusCheckRollup?.contexts ?? {
     nodes: [],
   };
-  const found = problems(pr);
+  execFileSync("git", ["fetch", "-q", "origin", "main", `pull/${number}/head`]);
+  const found = problems(pr, (read) => sameServer(read, pr.headRefOid));
   console.log(report(number, pr, found).join("\n"));
   process.exit(found.length ? 1 : 0);
 }

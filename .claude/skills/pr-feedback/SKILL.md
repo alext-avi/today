@@ -21,7 +21,14 @@ Work only on pull requests that this GitHub account opened from this repository.
 
 ## Codex
 
-`node scripts/codex-review.mjs <number>` has Codex read the latest commit. Run it in the background, once everything else is fixed, because every new commit needs a new run. Read the report. If it holds anything private, don't post it, and tell the owner. Otherwise save it to a file, post it unchanged with `gh pr comment <number> --body-file <file>` and work its findings like any others. When it prints NOT RUN, say so on the board, with the reason. The pull request isn't ready until Codex has read it, because a merge deploys and Codex is the one who checks the cost.
+`node scripts/codex-review.mjs <number>` has Codex read the latest commit. Its usage is limited, so run it once, in the background, when Claude's reviews are finished and everything else is fixed. AGENTS.md says when to skip it and when it reads again. For a second read, add the full commit it read last, so that it reports only on the changes. Read the report. If it holds anything private, don't post it, and tell the owner. Otherwise save it to a file, post it unchanged with `gh pr comment <number> --body-file <file>` and work its findings like any others. When it prints NOT RUN, say so on the board, with the reason.
+
+## Antigravity
+
+`node scripts/antigravity-review.mjs <number> [screenshot.png ...] > <file>` runs once per pull request, on the commit that is otherwise ready. Pass the browser tests' screenshots of the screens that changed, from `mobile/artifacts/<date>/<build>/web`. They must hold only made-up data. Read the report. If it holds anything private, don't post it, and tell the owner. Otherwise `node scripts/antigravity-review.mjs <number> --post <file>` has Antigravity post it unchanged. Work its findings like any others.
+
+- NOT RUN or NOT POSTED: say so on the board and go on.
+- CHECK THE PULL REQUEST: it made its call, but the review isn't there as approved. Look before running it again, and tell the owner about anything unexpected.
 
 ## CodeRabbit
 
