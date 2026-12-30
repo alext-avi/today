@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 // A summary without goals must not be mistaken for one that needs a refresh.
 @main
@@ -76,6 +77,20 @@ struct SummarySmoke {
     try bar(#","activity":{"calories":400,"workouts":0}"#, [80, 20], eaten: [31, 0])
     try bar(#","activity":{"calories":400,"workouts":400}"#, [80, 20], eaten: [31, 0])
     try bar(run, [100], eaten: [0], "protein")
+    // Each palette has its own two colors for activity.
+    var used = Set<Color>()
+    for name in ["Forest", "Coast", "Midnight"] {
+      let palette = TodayPalette(name: name, systemDark: false)
+      let s = try JSONDecoder().decode(
+        Summary.self,
+        from: Data(
+          (#"{"day":"2026-12-28","zone":"UTC","asOf":"","calories":0,"protein":0,"#
+            + #""goals":{"calories":2000,"protein":100}\#(run)}"#).utf8))
+      let colors = PaceBar(s, s.metrics[0], marker: 0, palette: palette).parts.map(\.color)
+      precondition(colors == [palette.calories, palette.movement, palette.workouts], name)
+      used.formUnion(colors.dropFirst())
+    }
+    precondition(used.count == 6)
     func detail(_ goal: Double, _ total: Double, _ key: String = "protein") -> (String, String) {
       let t = DailyTarget(
         key: key, direction: "max", amount: goal, total: total, unknown: 0, pinned: true)

@@ -164,7 +164,7 @@ Off by default. In setup, or in Settings → Count activity, enter your calorie 
 
 Only the 70% has research behind it: in [a study of 1,754 adults](https://pmc.ncbi.nlm.nih.gov/articles/PMC8551017/), about 72% of the extra calories from activity showed up as extra calories burned that day. The rest are judgment, and a Watch's calories are often far off. Your weight over a few weeks is the better check. The app rounds what activity adds to 10 kcal.
 
-In the app, the widgets and on the Watch, the calorie bar ends with what activity added: other movement in gray, then all workouts in pink, strength included. Each part fills as you eat into it. Without Count activity, the bar has one part.
+In the app, the widgets and on the Watch, the calorie bar ends with what activity added: other movement, then all workouts, strength included, each in a bright color of your palette. Each part fills as you eat into it. Without Count activity, the bar has one part.
 
 The iPhone sends three totals for the day, for workouts with distance, other workouts and everything else, and only when what counts has changed by about 30 kcal, or 100 within ten minutes. Use one iPhone for this: with two, the last one to send wins. While Today is closed, iOS wakes it about hourly if Health has something new. iOS decides the exact time, and Health can't be read while the phone is locked, so the totals can be older. To update widgets, the Watch and chat apps right after a workout, open Today. Closing Today by swiping it away can stop the hourly updates until you open it again. If Health shows Today nothing, the base goal applies and the app says so. iOS doesn't tell apps whether you refused access. To check, open the Health app, tap your picture, then Apps, then Today.
 

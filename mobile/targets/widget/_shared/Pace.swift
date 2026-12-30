@@ -468,7 +468,7 @@ struct PaceBar: View {
     var start = 0.0
     parts = [
       (t.amount - other - workouts, calories ? palette.calories : palette.protein),
-      (other, TodayPalette.movement), (workouts, TodayPalette.workouts),
+      (other, palette.movement), (workouts, palette.workouts),
     ].filter { $0.0 > 0 }.map { size, color in
       defer { start += size }
       return Part(
@@ -521,9 +521,6 @@ func noteOutcome(_ source: String, _ operation: String, _ status: Int) {
 
 // The phone sends a preference name, never a server-supplied color.
 struct TodayPalette {
-  // As in mobile/ui/palettes.ts, the same in every palette.
-  static let workouts = Color(red: 1, green: 0.69, blue: 0.79)
-  static let movement = Color(red: 0.84, green: 0.87, blue: 0.9)
   let name: String
   let night: Bool
   init(name preference: String, systemDark: Bool) {
@@ -543,6 +540,21 @@ struct TodayPalette {
     case "Coast": return Color(red: 1, green: 0.82, blue: 0.51)
     case "Midnight": return Color(red: 1, green: 0.71, blue: 0.53)
     default: return Color(red: 1, green: 0.74, blue: 0.40)
+    }
+  }
+  // What activity adds, as in mobile/ui/palettes.ts.
+  var movement: Color {
+    switch name {
+    case "Coast": return Color(red: 0.22, green: 0.77, blue: 1)
+    case "Midnight": return Color(red: 0.69, green: 0.49, blue: 1)
+    default: return Color(red: 0.22, green: 1, blue: 0.53)
+    }
+  }
+  var workouts: Color {
+    switch name {
+    case "Coast": return Color(red: 0.3, green: 1, blue: 0.82)
+    case "Midnight": return Color(red: 1, green: 0.36, blue: 0.84)
+    default: return Color(red: 0.83, green: 1, blue: 0.16)
     }
   }
   var protein: Color {

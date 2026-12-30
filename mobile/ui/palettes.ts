@@ -1,5 +1,5 @@
-// What activity adds to the calorie bars, the same in every palette. Swift has them too.
-export const added = { workouts: "#ffb0ca", other: "#d5dde6" };
+// "movement" and "workouts" are what activity adds to the calorie bars. Pace.swift has
+// them too.
 export const light = {
   Forest: {
     green: "#143f35",
@@ -7,6 +7,8 @@ export const light = {
     dim: "#52685f",
     amber: "#ffbd65",
     mint: "#8be6bd",
+    movement: "#39ff88",
+    workouts: "#d4ff2a",
     paper: "#f6f6ef",
     surface: "#ffffff",
     soft: "#e6ede6",
@@ -21,6 +23,8 @@ export const light = {
     dim: "#4b6476",
     amber: "#ffd081",
     mint: "#79e5ff",
+    movement: "#38c4ff",
+    workouts: "#4dffd2",
     paper: "#eef6fb",
     surface: "#ffffff",
     soft: "#dcecf7",
@@ -35,6 +39,8 @@ export const light = {
     dim: "#605574",
     amber: "#ffb486",
     mint: "#b5acff",
+    movement: "#b07dff",
+    workouts: "#ff5cd6",
     paper: "#f6f3ff",
     surface: "#ffffff",
     soft: "#ede8fc",

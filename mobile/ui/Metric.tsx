@@ -48,12 +48,16 @@ export function Metric({
   activity?: Activity | null;
   marker: number;
 }) {
-  const { s, amber, mint, stack } = useTheme();
+  const theme = useTheme();
+  const { s, amber, mint, stack } = theme;
   const color = nutrient ? mint : amber,
     unit = nutrient ? catalog[nutrient][1] : "kcal",
     pace = nutrient ? round(goal * marker) : Math.round(goal * marker),
     state = status(direction, value, goal, pace, unknown);
-  const added = activity?.calories == null ? [] : activityParts(activity);
+  const added =
+    activity?.calories == null
+      ? []
+      : activityParts(activity).map((p) => ({ ...p, color: theme[p.color] }));
   // Each part of the goal fills as the day's food reaches it, so its color stays visible.
   let start = 0;
   const parts = [
@@ -75,11 +79,16 @@ export function Metric({
         </Text>
       </View>
       {activity && (
-        <Text style={[s.small, { color: "#ffffffde" }]}>
+        <Text
+          accessibilityLabel={activityText(activity)}
+          style={[s.small, { color: "#ffffffde" }]}
+        >
           {activityText(activity).split(" + ")[0]}
           {added.map((p) => (
-            <Text key={p.color} style={{ color: p.color }}>
-              {" + " + p.text}
+            <Text key={p.color}>
+              {" + "}
+              <Text style={{ color: p.color }}>●</Text>
+              {"\u00a0" + p.text.replace(/ /g, "\u00a0")}
             </Text>
           ))}
         </Text>

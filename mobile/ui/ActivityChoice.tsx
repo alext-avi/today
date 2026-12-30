@@ -9,7 +9,6 @@ import {
 import { levels, share, type Activity, type Level } from "../activity";
 import { validCalories } from "../welcome";
 import { Button, Field } from "./Controls";
-import { added as colors } from "./palettes";
 import { useTheme } from "./Theme";
 
 const names = {
@@ -21,20 +20,24 @@ const n = (v: number) => v.toLocaleString("en-US");
 // Amounts come in steps of 10, and a small one isn't none.
 const amount = (v: number) => (v ? n(v) : "less than 10");
 type Added = Pick<Activity, "calories" | "workouts">;
-// What activity adds, workouts last. Without workouts, or with an older saved diary, it
-// is one part.
+// What activity adds, workouts last, each with its color in the palette. Without
+// workouts, or with an older saved diary, it is one part.
 export function activityParts({ calories, workouts }: Added) {
   const other = (calories ?? 0) - (workouts ?? 0);
-  const parts = [
+  const parts: {
+    kcal: number;
+    text: string;
+    color: "movement" | "workouts";
+  }[] = [
     {
       kcal: other,
       text: `${amount(other)} ${workouts ? "movement" : "activity"}`,
-      color: colors.other,
+      color: "movement",
     },
     {
       kcal: workouts ?? 0,
       text: `${n(workouts ?? 0)} workouts`,
-      color: colors.workouts,
+      color: "workouts",
     },
   ];
   return workouts ? parts.filter((p) => p.kcal) : parts.slice(0, 1);
@@ -51,11 +54,12 @@ export const activityText = (a: Activity) =>
 // The base and the activity as parts of one bar. Without a reading, activity has no
 // color and is drawn as an outline.
 function DayBar({ base, added }: { base: number; added: Added | null }) {
-  const { s, green, dim } = useTheme();
+  const theme = useTheme();
+  const { s, green, dim } = theme;
   const activity: { kcal: number; text: string; color?: string }[] =
     added?.calories == null
       ? [{ kcal: base / 4, text: "activity" }]
-      : activityParts(added);
+      : activityParts(added).map((p) => ({ ...p, color: theme[p.color] }));
   const parts = [
     { kcal: base, text: `${n(base)} base`, color: green },
     ...activity,

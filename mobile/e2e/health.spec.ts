@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import type { Reading } from "../activity";
+import { light } from "../ui/palettes";
 
 const headers = { authorization: "Bearer demo" };
 const button = (page: Page, name: string) =>
@@ -162,6 +163,23 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   await expect(added).toBeVisible();
   await expect(page.getByText("/ 2,340 kcal")).toBeVisible();
   await shot("activity-day");
+  // Each palette has its own two colors.
+  for (const name of ["Forest", "Midnight", "Coast"] as const) {
+    await page.getByLabel("Settings", { exact: true }).click();
+    await page.getByRole("radio", { name, exact: true }).click();
+    await page.getByLabel("Close", { exact: true }).click();
+    const bars = page.getByTestId("day-activity").locator("> *");
+    for (const [i, hex] of [
+      light[name].movement,
+      light[name].workouts,
+    ].entries()) {
+      const rgb = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+      await expect(bars.nth(i)).toHaveCSS(
+        "background-color",
+        `rgb(${rgb.join(", ")})`,
+      );
+    }
+  }
   expect(await shares(page, "day-activity")).toEqual([2, 25]);
   expect(await eaten(page)).toEqual([0, 0]);
   // What widgets and the Watch get.
@@ -538,7 +556,9 @@ test("a little activity is never called zero", async ({ page }) => {
   const text = "1,800 base + less than 10 activity";
   await expect(parts(page, text)).toBeVisible();
   await button(page, "Close setup").click();
-  await expect(page.getByText(text)).toBeVisible();
+  await expect(page.getByLabel(text)).toHaveText(
+    "1,800 base + ● less than 10 activity",
+  );
 });
 
 test("hourly updates run only while this phone counts activity", async ({
