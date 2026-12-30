@@ -326,14 +326,14 @@ test("a chat app learns what is wrong with a goal it can't set", async () => {
     await said("vitaminD", 20, "kcal"),
     "unit must be g, mg or µg for Vitamin D, or left out for µg.",
   );
-  // 2 g is 2000000 µg, and 0.001 µg is 0.000001 mg.
+  // Stored in its own unit, 2 g is 2000000 µg and 1500.5 µg is 1.5005 mg.
   assert.equal(
     await said("vitaminD", 2, "g"),
-    "amount must be from 0.001 to 1000000 µg for Vitamin D, with up to three decimals.",
+    "amount for Vitamin D, converted to µg, must be from 0.001 to 1000000 with up to three decimals.",
   );
   assert.equal(
-    await said("sodium", 0.001, "µg"),
-    "amount must be from 0.001 to 1000000 mg for Sodium, with up to three decimals.",
+    await said("sodium", 1500.5, "µg"),
+    "amount for Sodium, converted to mg, must be from 0.001 to 1000000 with up to three decimals.",
   );
   const { goals, targets } = await d.today();
   assert.deepEqual([goals, targets], [before.goals, before.targets]);

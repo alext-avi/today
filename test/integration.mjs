@@ -345,6 +345,11 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   });
   assert.ok(fail.isError);
   const ref = fail.content[0].text.match(/Ref ([0-9a-f]{8})/)[1];
+  const goal = await rpc("tools/call", {
+    name: "set_target",
+    arguments: { key: "calories", amount: 60000, direction: "max" },
+  });
+  const goalRef = goal.content[0].text.match(/Ref ([0-9a-f]{8})/)[1];
   const body = json({
     events: [
       { source: "watch", operation: "sync", status: 503, at: Date.now() },
@@ -357,7 +362,12 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   const events = async (headers = auth) =>
     (await read("/v1/diagnostics", { headers })).events;
   let rows = await events();
-  for (let i = 0; i < 10 && !rows.some((e) => e.id.startsWith(ref)); i++) {
+  for (
+    let i = 0;
+    i < 10 &&
+    ![ref, goalRef].every((r) => rows.some((e) => e.id.startsWith(r)));
+    i++
+  ) {
     await new Promise((r) => setTimeout(r, 100));
     rows = await events();
   }
@@ -365,6 +375,14 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     rows.some(
       (e) =>
         e.id.startsWith(ref) && e.operation === "log_saved" && e.status === 409,
+    ),
+  );
+  assert.ok(
+    rows.some(
+      (e) =>
+        e.id.startsWith(goalRef) &&
+        e.operation === "set_target" &&
+        e.status === 400,
     ),
   );
   assert.ok(
@@ -468,14 +486,6 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     d.targets.filter((t) => t.key !== "vitaminD").map((t) => [t.key, t.amount]),
   ];
   const before = kept(await call("get_today"));
-  const vitamin = await call("set_target", {
-    key: "vitaminD",
-    direction: "min",
-    amount: 20,
-    unit: "\u03bcg",
-  });
-  assert.equal(vitamin.targets.find((t) => t.key === "vitaminD").amount, 20);
-  assert.deepEqual(kept(vitamin), before);
   // A goal it can't set comes back with what to change, and leaves the goals alone.
   for (const [goal, problem] of [
     [
@@ -494,11 +504,22 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     assert.match(content[0].text, problem);
   }
   assert.deepEqual(kept(await call("get_today")), before);
-  await request(
-    "/v1/set_target",
-    json({ key: "calories", amount: 1999.5, direction: "max" }, auth),
-    400,
+  assert.deepEqual(
+    await read(
+      "/v1/set_target",
+      json({ key: "calories", amount: 1999.5, direction: "max" }, auth),
+      400,
+    ),
+    { error: "Check the fields and portion amounts." },
   );
+  const vitamin = await call("set_target", {
+    key: "vitaminD",
+    direction: "min",
+    amount: 20,
+    unit: "\u03bcg",
+  });
+  assert.equal(vitamin.targets.find((t) => t.key === "vitaminD").amount, 20);
+  assert.deepEqual(kept(vitamin), before);
   const removed = await call("remove_target", { key: "vitaminD" });
   assert.ok(!removed.targets.some((t) => t.key === "vitaminD"));
   assert.deepEqual(kept(removed), before);

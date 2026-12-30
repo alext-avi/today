@@ -58,7 +58,7 @@ export function convert(t: z.infer<typeof setTarget>) {
     !amount.positive().safeParse(round(n)).success
   )
     throw new BadGoal(
-      `amount must be from 0.001 to 1000000 ${unit} for ${name}, with up to three decimals.`,
+      `amount for ${name}, converted to ${unit}, must be from 0.001 to 1000000 with up to three decimals.`,
     );
   return round(n);
 }
