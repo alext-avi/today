@@ -450,6 +450,17 @@ test("activity that was read but not sent isn't called missing", async ({
   answer();
   await expect(problem).toBeVisible();
   await expect(page.getByText(/No activity found/)).toHaveCount(0);
+  // The same goes for a later change, while the last total is still shown.
+  await page.unroute("**/v1/activity");
+  await readAgain(page, { moving: 0, other: 800 });
+  await expect(parts(page, /base \+ 400 activity/)).toBeVisible();
+  await expect(problem).toHaveCount(0);
+  await page.route("**/v1/activity", (route) =>
+    route.fulfill({ status: 503, body: "{}" }),
+  );
+  await readAgain(page, { moving: 0, other: 200 });
+  await expect(problem).toBeVisible();
+  await expect(parts(page, /base \+ 400 activity/)).toBeVisible();
 });
 
 test("a little activity is never called zero", async ({ page }) => {

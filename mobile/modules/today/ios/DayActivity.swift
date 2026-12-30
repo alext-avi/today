@@ -39,9 +39,12 @@ func dayActivity(energy: [(span: DateInterval, kcal: Double)], workouts: [DayWor
     sums["other"]! += step.kcal - part
   }
   var counted = covered(energy.map(\.span), in: day)
-  // Where two workouts overlap, the one with distance keeps the time they share.
+  // Where two workouts overlap, the one with distance keeps the time they share, then the
+  // one that started first, then the larger.
   for workout in workouts.sorted(by: {
-    $0.distance == $1.distance ? $0.span.start < $1.span.start : $0.distance
+    if $0.distance != $1.distance { return $0.distance }
+    if $0.span.start != $1.span.start { return $0.span.start < $1.span.start }
+    return ($0.kcal ?? 0) > ($1.kcal ?? 0)
   }) {
     guard let kcal = workout.kcal, workout.span.duration > 0 else { continue }
     let next = covered(counted + [workout.span], in: day)
