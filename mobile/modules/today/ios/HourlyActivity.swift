@@ -133,7 +133,10 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
     guard plan.today() == day, let totals = plan.toSend(reading, on: day) else { return true }
     // Noted first. The server may keep the totals even if its answer gets lost.
     let turn: Int? = VoiceSync.withSnapshot {
-      guard var next = self.plan, next.id == plan.id, next.zone == plan.zone else { return nil }
+      // If the app has sent something since this reading began, that is newer.
+      guard var next = self.plan, next.id == plan.id, next.zone == plan.zone,
+        next.turn == plan.turn
+      else { return nil }
       (next.day, next.sent) = (day, nil)
       next.turn += 1
       self.plan = next
