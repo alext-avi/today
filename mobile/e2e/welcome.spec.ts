@@ -254,7 +254,7 @@ test("a saved Health choice isn't reported as failed when the diary can't refres
             ? async () => []
             : name === "voiceEstimates" || name === "slotAlertsEnabled"
               ? () => false
-              : async () => (name === "activity" ? 1234.4 : null),
+              : async () => null,
       },
     );
     Object.assign(globalThis, {
