@@ -232,9 +232,7 @@ export function ActivityChoice({
         />
       ) : (
         <>
-          <Text style={s.small}>
-            Next, iOS asks for Apple Health access.
-          </Text>
+          <Text style={s.small}>Next, iOS asks for Apple Health access.</Text>
           <Button
             text="Count my activity"
             disabled={busy || !validCalories(base)}

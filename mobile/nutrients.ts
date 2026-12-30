@@ -29,6 +29,26 @@ export type Target = {
   pinned: boolean;
 };
 export const round = (v: number) => Math.round(v * 1000) / 1000;
+// Rounded twice, because a computed 14.5 can be 14.499999999999998.
+const whole = (v: number) => Math.round(round(v));
+// An amount as people read it. Grams are whole. mg and µg stay exact, because 1.4 mg of
+// iron isn't 1. Never store or compare this. Pace.swift matches it.
+export function shown(value: number, unit: string) {
+  const v = unit === "g" ? whole(value) : round(value);
+  return value > 0 && !v ? "<1" : v.toLocaleString("en-US");
+}
+// A total. With unknown amounts it's at least that, such as 12+, so it rounds down.
+export function shownTotal(value: number, unit: string, unknown: number) {
+  if (!unknown) return shown(value, unit);
+  return shown(unit === "g" ? Math.floor(round(value)) : value, unit) + "+";
+}
+// What's left or over. From 1 g up it adds up with the two amounts shown beside it.
+export function shownGap(goal: number, value: number, unit: string) {
+  if (unit !== "g") return shown(Math.abs(goal - value), unit);
+  const exact = round(Math.abs(goal - value));
+  if (exact < 1) return exact ? "<1" : "0";
+  return shown(Math.abs(whole(goal) - whole(value)), unit);
+}
 export function status(
   direction: Direction,
   total: number,

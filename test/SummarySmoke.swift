@@ -35,6 +35,30 @@ struct SummarySmoke {
     precondition(!old.needsGoals(now))
     let ready = try summary(#"{"calories":2000,"protein":0}"#)
     precondition(!ready.needsGoals(now))
+    func detail(_ goal: Double, _ total: Double, _ key: String = "protein") -> (String, String) {
+      let t = DailyTarget(
+        key: key, direction: "max", amount: goal, total: total, unknown: 0, pinned: true)
+      return (t.intake, t.detail(1))
+    }
+    precondition(detail(30, 18.462) == ("18 / 30 g", "Within · 12 g left"))
+    precondition(detail(30, 18.5) == ("19 / 30 g", "Within · 11 g left"), "the amounts add up")
+    precondition(detail(30, 30.2) == ("30 / 30 g", "Over · <1 g over"), "never over by 0")
+    precondition(detail(30, 29.5) == ("30 / 30 g", "Nearing · <1 g left"))
+    precondition(detail(10.49, 10.5) == ("11 / 10 g", "Over · <1 g over"), "not 1 over")
+    precondition(quantityGap(10.1, 9.1, "g") == "1", "without the noise of decimals")
+    // Multiplied, 14.5 comes out as 14.499999999999998.
+    let part = 580.0 / 2000 * 50
+    precondition(quantity(part, "g") == "15" && quantityGap(20, part, "g") == "5")
+    precondition(quantityTotal((0.1 + 0.7) * 10, "g", unknown: 1) == "8+")
+    precondition(quantityTotal(0.3, "g", unknown: 1) == "0+")
+    precondition(quantityTotal(29.6, "g", unknown: 1) == "29+")
+    // With the phone's own decimal sign.
+    let (iron, left) = (1.44.formatted(), 16.56.formatted())
+    precondition(detail(18, 1.44, "iron") == ("\(iron) / 18 mg", "Within · \(left) mg left"))
+    precondition(quantity(0.3, "g") == "<1" && quantity(0, "g") == "0")
+    precondition(
+      [18.462, 18, 0.4].map { spokenQuantity($0, "g") } == ["about 18", "18", "less than 1"])
+    print("Grams are shown whole")
     func targets(_ list: [(String, Bool)]) throws -> Summary {
       let rows = list.map {
         #"{"key":"\#($0.0)","direction":"min","amount":10,"total":2,"unknown":1,"pinned":\#($0.1)}"#
@@ -124,7 +148,7 @@ struct SummarySmoke {
     pace(
       day(1000, [goal("sodium", "max", 2300, 2400)]), "sodium", "Sodium pace · 100 mg over limit",
       "Sodium pace, 100 milligrams over limit")
-    // Small amounts keep one decimal. Larger ones are whole.
+    // Small amounts of mg and µg keep one decimal. Larger ones and grams are whole.
     pace(
       day(1000, [goal("vitaminD", "min", 20, 7.24)]), "vitaminD", "Vitamin D pace · 2.8 µg behind",
       "Vitamin D pace, 2.8 micrograms behind")
@@ -142,8 +166,20 @@ struct SummarySmoke {
       "Iron pace · up to 0.1 mg behind")
     pace(
       day(1000, [goal("iron", "min", 18, 9, unknown: 1)]), "iron", "Iron pace · on pace or ahead")
-    // The same excess as the row below it, and one gram is singular.
-    pace(day(1000, [goal("fat", "max", 65, 75.4)]), "fat", "Fat pace · 10.4 g over limit")
+    // The same whole grams as the row below it, and one gram is singular.
+    pace(day(1000, [goal("fat", "max", 65, 75.4)]), "fat", "Fat pace · 10 g over limit")
+    pace(day(1000, [goal("fat", "max", 65.5, 75.4)]), "fat", "Fat pace · 9 g over limit")
+    pace(
+      day(1000, [goal("fat", "max", 65, 65.4)]), "fat", "Fat pace · <1 g over limit",
+      "Fat pace, less than 1 gram over limit")
+    pace(
+      day(1000, [goal("fat", "max", 65, 75.6, unknown: 1)]), "fat", "Fat pace · 10+ g over limit")
+    // Once the day's calories are eaten, what's behind is also what's left.
+    pace(day(2000, [goal("fiber", "min", 30, 18.5)]), "fiber", "Fiber pace · 11 g behind")
+    pace(day(2000, [goal("fiber", "min", 30, 29.5)]), "fiber", "Fiber pace · <1 g behind")
+    pace(day(2000, [goal("fat", "max", 65, 40.5)]), "fat", "Fat pace · 24 g under pace")
+    pace(day(1000, [goal("fiber", "min", 30, 12.7)]), "fiber", "Fiber pace · 2 g behind")
+    pace(day(1000, [goal("fiber", "min", 30, 14.7)]), "fiber", "Fiber pace · just behind")
     pace(
       day(1000, [goal("fiber", "min", 30, 14)]), "fiber", "Fiber pace · 1 g behind",
       "Fiber pace, 1 gram behind")
@@ -173,7 +209,7 @@ struct SummarySmoke {
       day(1000, [goal("fat", "max", 68, 44.6, unknown: 1)]), "fat", "Fat pace · 10+ g over pace")
     pace(
       day(1000, [goal("fat", "max", 65, 32.13, unknown: 2)]), "fat",
-      "Fat pace · 0.3 g under, 2 unknown")
+      "Fat pace · just under, 2 unknown")
     pace(
       day(1000, [goal("iron", "max", 18, 8.98, unknown: 1)]), "iron",
       "Iron pace · just under, 1 unknown")
@@ -182,6 +218,9 @@ struct SummarySmoke {
       day(1000, [goal("sodium", "max", 2300, 1150, unknown: 1)]), "sodium",
       "Sodium pace · on pace or over")
     // An unknown amount rounds so that "up to" and "+" stay true.
+    pace(
+      day(527, [goal("fiber", "min", 30, 7.90496, unknown: 1)]), "fiber",
+      "Fiber pace · up to 1 g behind")
     pace(
       day(1000, [goal("fiber", "min", 40, 9.6, unknown: 1)]), "fiber",
       "Fiber pace · up to 11 g behind")
@@ -197,7 +236,7 @@ struct SummarySmoke {
     pace(day(1100, [goal("fat", "max", 100, 55)]), "fat", "Fat pace · on pace")
     // 3 * 0.6 is a hair less than 1.8.
     precondition(goal("iron", "max", 3, 1.8).state(day(1200, []).proteinFraction) == "Within")
-    pace(day(2000, [], direction: "min"), "calories", "Calorie pace · " + quantity(1000) + " kcal ahead")
+    pace(day(2000, [], direction: "min"), "calories", "Calorie pace · " + quantity(1000, "kcal") + " kcal ahead")
     // Unpinning and removing have identical header output.
     pace(day(1000, [protein]), "iron", "Calorie pace · on pace")
     pace(

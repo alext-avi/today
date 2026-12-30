@@ -26,16 +26,20 @@ private func report(_ key: NutrientKey) async -> String {
   guard let t = s.metrics.first(where: { $0.key == key.rawValue }) else {
     return prefix + "No \(key.label.lowercased()) target set."
   }
+  // "At least 18" instead of "18+".
+  let logged = quantityTotal(t.total, t.unit, unknown: t.unknown)
+    .replacingOccurrences(of: "+", with: "")
   let missing = t.unknown > 0 ? "At least " : ""
   let goal = t.direction == "min" ? "minimum" : "maximum"
   let pace = s.marker(t, Date())
   let progress =
     s.goals == nil
     ? ""
-    : " Pace is \(quantity(pace*t.amount)) \(t.unit). \(t.detail(pace).replacingOccurrences(of:"✓ ",with:""))."
-  return prefix
-    + "\(t.label). \(missing)\(quantity(t.total)) \(t.unit) logged. Daily \(goal) \(quantity(t.amount)) \(t.unit)."
-    + progress
+    : " Pace is \(quantity(pace*t.amount, t.unit)) \(t.unit). \(t.detail(pace).replacingOccurrences(of:"✓ ",with:""))."
+  return
+    (prefix
+    + "\(t.label). \(missing)\(logged) \(t.unit) logged. Daily \(goal) \(quantity(t.amount, t.unit)) \(t.unit)."
+    + progress).replacingOccurrences(of: "<", with: "less than ")
 }
 
 @available(iOS 16.0, *)
@@ -142,8 +146,9 @@ struct CheckTargetIntent: AppIntent {
       else {
         return .result(dialog: "Enter a positive amount. Calories must be whole numbers.")
       }
+      // Say so when the goal being saved isn't exactly the amount read out.
       let question =
-        "Set your daily \(nutrient.label.lowercased()) \(kind == .min ? "minimum":"maximum") to \(quantity(amount)) \(nutrient.unit)\(nutrient == .calories ? ", before any activity" : "")?"
+        "Set your daily \(nutrient.label.lowercased()) \(kind == .min ? "minimum":"maximum") to \(spokenQuantity(amount, nutrient.unit)) \(nutrient.unit)\(nutrient == .calories ? ", before any activity" : "")?"
       let owner = targetsCredential()
       try await requestConfirmation(result: .result(dialog: "\(question)"))
       let reply = await changeGoal(nutrient, owner: owner, amount: amount, direction: kind.rawValue)
