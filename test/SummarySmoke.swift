@@ -1,9 +1,10 @@
 import Foundation
+import SwiftUI
 
 // A summary without goals must not be mistaken for one that needs a refresh.
 @main
 struct SummarySmoke {
-  static func main() throws {
+  @MainActor static func main() throws {
     let suite = "today-reports-" + UUID().uuidString
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
@@ -63,10 +64,17 @@ struct SummarySmoke {
     precondition(calories.added == 0.25 && calories.tint != calories.activity)
     precondition(calories.spoken.hasSuffix(", 25 percent of the goal from activity"))
     let little = try bar(#"{"calories":2410,"protein":0,"activity":10}"#)
-    precondition(little.spoken.hasSuffix(", 1 percent of the goal from activity"), "never 0")
+    precondition(little.spoken.hasSuffix(", less than 1 percent of the goal from activity"))
     precondition(nutrient.added == 0 && nutrient.fraction == 0.5)
     let off = try bar(#"{"calories":2000,"protein":0}"#)
     precondition(off.added == 0 && !off.spoken.contains("activity"))
+    // With private content hidden, every bar looks the same.
+    func drawn(_ bar: PaceBar, _ reasons: RedactionReasons) -> Data {
+      let view = bar.frame(width: 100).environment(\.redactionReasons, reasons)
+      return ImageRenderer(content: view).cgImage!.dataProvider!.data! as Data
+    }
+    precondition(drawn(calories, []) != drawn(nutrient, []))
+    precondition(drawn(calories, .privacy) == drawn(nutrient, .privacy))
     func detail(_ goal: Double, _ total: Double, _ key: String = "protein") -> (String, String) {
       let t = DailyTarget(
         key: key, direction: "max", amount: goal, total: total, unknown: 0, pinned: true)
