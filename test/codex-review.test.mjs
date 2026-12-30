@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -48,6 +50,7 @@ test("Codex gets the request and test plan, not earlier conclusions", () => {
 // Runs the script with stand-ins for gh, git and codex.
 async function run({ codex, author = "me", fork = false, stop }) {
   const bin = mkdtempSync(join(tmpdir(), "codex-test-"));
+  mkdirSync(join(bin, "skills"));
   const pr = {
     title: "T",
     body: "Too long for a pipe to hold. ".repeat(9000),
@@ -58,8 +61,8 @@ async function run({ codex, author = "me", fork = false, stop }) {
   writeFileSync(join(bin, "pr.json"), JSON.stringify(pr));
   const tools = {
     gh: `case "$*" in *user*) echo me;; *) cat "${bin}/pr.json";; esac`,
-    // A clone has the change's own skills in it.
-    git: `if [ "$1" = clone ]; then for to; do :; done; mkdir -p "$to/.agents/skills/codex-review"; fi; echo base`,
+    // The clone's .agents is a link that leads out of it.
+    git: `if [ "$1" = clone ]; then for to; do :; done; mkdir -p "$to"; ln -s "${bin}" "$to/.agents"; fi; echo base`,
     codex: `while [ "$1" != --output-last-message ]; do shift; done; ${codex}`,
   };
   if (!codex) delete tools.codex;
@@ -80,6 +83,7 @@ async function run({ codex, author = "me", fork = false, stop }) {
   const code = await new Promise((done) => child.on("close", done));
   clearTimeout(slow);
   assert.deepEqual(readdirSync(temp), [], "leaves nothing behind");
+  assert.ok(existsSync(join(bin, "skills")), "deletes only in the clone");
   return { code, out };
 }
 
@@ -97,11 +101,11 @@ test("Codex gets its instructions from the script's checkout only", async () => 
   ])
     assert.ok(skill.includes(part), part);
   const { code, out } = await run({
-    codex: 'cat > "$2"; ls -A "${2%/*}/today/.agents" >> "$2"',
+    codex: 'cat > "$2"; ls -A "${2%/*}/today" >> "$2"',
   });
   assert.equal(code, 0);
   assert.ok(out.includes(`\n\n${skill.trim()}\n\nBase: base\n`));
-  assert.doesNotMatch(out, /name: codex-review|^skills$/m);
+  assert.doesNotMatch(out, /name: codex-review|^\.agents$/m);
 });
 
 test("only a finished run counts as a review", async () => {

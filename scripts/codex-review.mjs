@@ -98,8 +98,9 @@ export function start(command, args, where, stop) {
 async function review(number, temp, stop) {
   const { pr, issues, base, folder } = checkout(number, temp);
   const report = join(temp, "report.md");
-  // Codex would find the change's own version of its instructions here.
-  rmSync(join(folder, ".agents/skills"), { recursive: true, force: true });
+  // Codex would find the change's own version of its instructions in here. The whole
+  // folder goes, because if it's a link, a path inside it leads out of the clone.
+  rmSync(join(folder, ".agents"), { recursive: true, force: true });
   const prompt = brief(pr, issues, base, process.argv[3]);
   const stdio = ["pipe", "ignore", "inherit"];
   const child = start("codex", options(folder, report), { stdio }, stop);
