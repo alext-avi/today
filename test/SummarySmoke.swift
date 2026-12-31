@@ -337,7 +337,8 @@ struct SummarySmoke {
     precondition(save(answer(500, 0.1)), "the same when the newer one arrives first")
     precondition(saved()?.calories == 700, "an older answer never replaces a newer one")
     precondition(!save(answer(700, 3)), "equal totals end it")
-    precondition(!save(answer(900, 60)), "a push a minute later refreshes each widget once")
+    precondition(save(answer(800, 25)), "one widget can start well after the other")
+    precondition(!save(answer(900, 85)), "a push a minute later refreshes each widget once")
     precondition(saved()?.calories == 900)
     for round in 1...500 {
       let second = 100 + Double(round)

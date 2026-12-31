@@ -321,7 +321,7 @@ struct Summary: Codable, Equatable {
   }
   // Whether the diary changed between two fetches so close together that one widget may
   // have drawn the older totals. The server counts both as told and sends no push.
-  // Its pushes are a minute apart, so they never look like this.
+  // Pushes are a minute apart, so the time limit keeps most of them from costing a second refresh.
   func disagrees(with other: Summary) -> Bool {
     guard let a = fetched, let b = other.fetched, abs(a.timeIntervalSince(b)) < 30 else { return false }
     var same = other
