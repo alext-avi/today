@@ -253,20 +253,23 @@ test("a run in the background retries one page of refused meals", async () => {
 });
 
 test("a run that is still going at sign-out writes and saves nothing more", async () => {
-  const p = phone(3, () => false);
-  const exports = exportsInTurn();
-  const still = exports.guard();
-  p.refuses = (row) => {
-    if (row.seq === 2) exports.signedOut();
-    return false;
-  };
-  await assert.rejects(p.next(false, still), /Signed out/);
-  assert.deepEqual(p.written, [1, 2]);
-  assert.equal(p.saved, "0");
-  // One that began before and is still waiting asks for nothing.
-  await assert.rejects(p.next(false, still), /Signed out/);
-  assert.equal(p.requests, 0);
-  p.refuses = () => false;
-  await p.next(false, exports.guard());
-  assert.deepEqual(p.written, [1, 2, 3]);
+  // The last meal of a page is the one that only the save itself can catch.
+  for (const last of [2, 3]) {
+    const p = phone(3, () => false);
+    const exports = exportsInTurn();
+    const still = exports.guard();
+    p.refuses = (row) => {
+      if (row.seq === last) exports.signedOut();
+      return false;
+    };
+    await assert.rejects(p.next(false, still), /Signed out/);
+    assert.equal(p.written.at(-1), last);
+    assert.equal(p.saved, "0");
+    // One that began before and is still waiting asks for nothing.
+    await assert.rejects(p.next(false, still), /Signed out/);
+    assert.equal(p.requests, 0);
+    p.refuses = () => false;
+    await p.next(false, exports.guard());
+    assert.deepEqual(p.written, [1, 2, 3]);
+  }
 });
