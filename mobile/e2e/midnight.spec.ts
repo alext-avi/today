@@ -169,7 +169,9 @@ test("an edit from the day before keeps its text and says it can't be saved", as
   await field(page, "Food").fill("Soup with bread");
   await pass();
   await expect(field(page, "Food")).toHaveValue("Soup with bread");
-  await expect(page.getByText(/changes can’t be saved/)).toBeVisible();
+  await expect(
+    page.getByText(/you can’t save changes or remove it/),
+  ).toBeVisible();
   await expect(button(page, "Save changes")).toBeDisabled();
   await expect(button(page, "Remove meal")).toBeDisabled();
   await page.screenshot({ path: info.outputPath("late-edit.png") });
@@ -181,7 +183,9 @@ test("yesterday's meal opened from a screen that hasn't refreshed can't be saved
   // The clock moves on, but no timer has run yet.
   await page.clock.setSystemTime(Date.now());
   await page.getByTestId("meal-Soup").click();
-  await expect(page.getByText(/changes can’t be saved/)).toBeVisible();
+  await expect(
+    page.getByText(/you can’t save changes or remove it/),
+  ).toBeVisible();
   await expect(button(page, "Save changes")).toBeDisabled();
 });
 test("without a connection, no page shows yesterday's figures as today's", async ({

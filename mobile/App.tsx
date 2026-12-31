@@ -857,7 +857,7 @@ function Dashboard() {
   const lateText =
     late &&
     (edit
-      ? `This meal is from ${late}. That day is over, so changes can’t be saved.`
+      ? `This meal is from ${late}. That day is over, so you can’t save changes or remove it.`
       : `You started this meal on ${late}. It will be saved on that day.`);
   const lateNote = lateText && <Text style={s.warn}>{lateText}</Text>;
   const calField = (
