@@ -46,8 +46,10 @@ final class Steps: XCTestCase {
       case "see": XCTAssert(find().exists, "Not on the screen: \(rest)")
       case "gone":
         XCTAssertFalse(
-          app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", rest))
-            .firstMatch.exists, "Still on the screen: \(rest)")
+          app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS[c] %@", rest)
+          )
+          .firstMatch.exists, "Still on the screen: \(rest)")
       case "type": app.typeText(rest)
       case "swipe":
         switch rest {

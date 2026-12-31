@@ -4,32 +4,32 @@ A calorie and nutrient diary for several people on one deployment. One Cloudflar
 
 ## Layout
 
-| Path                                         | What lives there                                                                                                                                                                                                                 |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `worker/index.ts`                            | Routing, which credential kinds reach which routes, rate and body limits, OAuth server and MCP resource server, error-to-status mapping                                                                                          |
-| `mobile/nutrients.ts`, `worker/nutrients.ts` | Shared catalog, target states, mass conversion, target totals and pantry ranking                                                                                                                                                 |
-| `worker/diary.ts`                            | All diary rules: zod `schemas` (one per action), `today()` summary, `apply()` writes, `changes()` HealthKit feed, pace math                                                                                                      |
-| `worker/mcp.mjs`                             | Registers every key of `schemas` as an MCP tool with a description and annotations                                                                                                                                               |
-| `worker/accounts.ts`                         | Sign-in, invites, profile, keys, revocation, account deletion, hourly cleanup                                                                                                                                                    |
-| `worker/credentials.ts`                      | Token format, keyed hashing, `authenticate`, encryption of Apple tokens, key rotation                                                                                                                                            |
-| `worker/apple.ts`                            | Identity-token checks, code exchange and revocation at Apple                                                                                                                                                                     |
-| `worker/auth.ts`                             | MCP consent page and Apple web sign-in                                                                                                                                                                                           |
-| `worker/diagnostics.ts`                      | Allowlisted request telemetry (no diary content), client event intake                                                                                                                                                            |
-| `worker/push.ts`, `worker/widgets.ts`        | Apple push: meal reminders, and refresh pushes when totals differ from what a phone's widgets last fetched. Payloads never contain diary data                                                                                    |
-| `worker/chat.ts`                             | OpenAI meal-draft chat, off unless `CHAT_ENABLED` is `"true"`; returns drafts only, never writes                                                                                                                                 |
-| `worker/voice.ts`                            | Scoped Siri menu, meal and favorite endpoints. Keep these out of MCP tool registration.                                                                                                                                          |
-| `worker/migrations/`                         | D1 migrations, applied in filename order by Wrangler and by `test/database.mjs`                                                                                                                                                  |
-| `mobile/App.tsx`                             | The whole Expo dashboard: session, refresh, forms, panels                                                                                                                                                                        |
-| `mobile/diary.ts`                            | API client, offline cache validation (`cachedToday`), widget snapshot, Health sync driver                                                                                                                                        |
-| `mobile/health.ts`                           | Cursor-based HealthKit export with retry of failed sequence numbers. The only export: `BackgroundExport.swift` just asks for it while the app is closed                                                                          |
-| `mobile/ui/`                                 | Extracted controls, theme and palettes, metrics, diagnostics                                                                                                                                                                     |
-| `mobile/modules/today/ios/`                  | Expo native module `TodayNative`: HealthKit, widget snapshot, Watch link                                                                                                                                                         |
-| `mobile/targets/`                            | Widget, Watch app and watch-face complications (built by `@bacons/apple-targets`)                                                                                                                                                |
-| `scripts/`                                   | Local preview server, simulator and Maestro harness, local secrets, operator CLIs for invites and diagnostics, `codex-review.mjs`, `antigravity-review.mjs`, `pr-ready.mjs` readiness check, `phone.sh` steps on the test iPhone |
-| `.claude/agents/`, `.claude/skills/`         | Claude's review agents, and the steps for a ticket and for feedback                                                                                                                                                              |
-| `.agents/skills/codex-review/SKILL.md`       | Codex's instructions for its code and cost review                                                                                                                                                                                |
-| `.agents/agents/`                            | Antigravity's review agents                                                                                                                                                                                                      |
-| `test/`                                      | `*.test.mjs` unit tests (node:test against an in-memory SQLite D1 shim), `integration.mjs` (live local Worker), `apple.mjs` (stand-in for Apple)                                                                                 |
+| Path | What lives there |
+| --- | --- |
+| `worker/index.ts` | Routing, which credential kinds reach which routes, rate and body limits, OAuth server and MCP resource server, error-to-status mapping |
+| `mobile/nutrients.ts`, `worker/nutrients.ts` | Shared catalog, target states, mass conversion, target totals and pantry ranking |
+| `worker/diary.ts` | All diary rules: zod `schemas` (one per action), `today()` summary, `apply()` writes, `changes()` HealthKit feed, pace math |
+| `worker/mcp.mjs` | Registers every key of `schemas` as an MCP tool with a description and annotations |
+| `worker/accounts.ts` | Sign-in, invites, profile, keys, revocation, account deletion, hourly cleanup |
+| `worker/credentials.ts` | Token format, keyed hashing, `authenticate`, encryption of Apple tokens, key rotation |
+| `worker/apple.ts` | Identity-token checks, code exchange and revocation at Apple |
+| `worker/auth.ts` | MCP consent page and Apple web sign-in |
+| `worker/diagnostics.ts` | Allowlisted request telemetry (no diary content), client event intake |
+| `worker/push.ts`, `worker/widgets.ts` | Apple push: meal reminders, and refresh pushes when totals differ from what a phone's widgets last fetched. Payloads never contain diary data |
+| `worker/chat.ts` | OpenAI meal-draft chat, off unless `CHAT_ENABLED` is `"true"`; returns drafts only, never writes |
+| `worker/voice.ts` | Scoped Siri menu, meal and favorite endpoints. Keep these out of MCP tool registration. |
+| `worker/migrations/` | D1 migrations, applied in filename order by Wrangler and by `test/database.mjs` |
+| `mobile/App.tsx` | The whole Expo dashboard: session, refresh, forms, panels |
+| `mobile/diary.ts` | API client, offline cache validation (`cachedToday`), widget snapshot, Health sync driver |
+| `mobile/health.ts` | Cursor-based HealthKit export with retry of failed sequence numbers. The only export: `BackgroundExport.swift` just asks for it while the app is closed |
+| `mobile/ui/` | Extracted controls, theme and palettes, metrics, diagnostics |
+| `mobile/modules/today/ios/` | Expo native module `TodayNative`: HealthKit, widget snapshot, Watch link |
+| `mobile/targets/` | Widget, Watch app and watch-face complications (built by `@bacons/apple-targets`) |
+| `scripts/` | Local preview server, simulator and Maestro harness, local secrets, operator CLIs for invites and diagnostics, `codex-review.mjs`, `antigravity-review.mjs`, `pr-ready.mjs` readiness check, `phone.sh` steps on the test iPhone |
+| `.claude/agents/`, `.claude/skills/` | Claude's review agents, and the steps for a ticket and for feedback |
+| `.agents/skills/codex-review/SKILL.md` | Codex's instructions for its code and cost review |
+| `.agents/agents/` | Antigravity's review agents |
+| `test/` | `*.test.mjs` unit tests (node:test against an in-memory SQLite D1 shim), `integration.mjs` (live local Worker), `apple.mjs` (stand-in for Apple) |
 
 `mobile/ios/` is generated by `expo prebuild` and gitignored. Never edit it; put native code in `mobile/modules` or `mobile/targets`.
 
@@ -39,14 +39,14 @@ A calorie and nutrient diary for several people on one deployment. One Cloudflar
 
 Node 22.18+ is required (`--experimental-strip-types`, `node:sqlite`). Install with `npm ci` at the root and `npm ci --prefix mobile`.
 
-| Goal                                  | Command (from repo root unless noted)                                                                                      |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Worker typecheck and unit tests       | `npm run check && npm test`                                                                                                |
-| Local Worker                          | `npx wrangler d1 migrations apply DB --local && npm run dev` (create `.dev.vars` first with `node scripts/local-vars.mjs`) |
-| OAuth and MCP integration             | with the local Worker running: `node --env-file=.dev.vars test/integration.mjs`                                            |
-| Mobile typecheck and browser UI tests | in `mobile`: `npm run check && npm run test:ui`                                                                            |
-| iOS Release build and Maestro flow    | in `mobile`: `npm run test:ios` (about 10 minutes)                                                                         |
-| Format                                | `npm run format` (Prettier)                                                                                                |
+| Goal | Command (from repo root unless noted) |
+| --- | --- |
+| Worker typecheck and unit tests | `npm run check && npm test` |
+| Local Worker | `npx wrangler d1 migrations apply DB --local && npm run dev` (create `.dev.vars` first with `node scripts/local-vars.mjs`) |
+| OAuth and MCP integration | with the local Worker running: `node --env-file=.dev.vars test/integration.mjs` |
+| Mobile typecheck and browser UI tests | in `mobile`: `npm run check && npm run test:ui` |
+| iOS Release build and Maestro flow | in `mobile`: `npm run test:ios` (about 10 minutes) |
+| Format | `npm run format` (Prettier) |
 
 Ports are fixed and shared, so run suites that use the same port one at a time:
 
@@ -127,15 +127,15 @@ Pull requests from Dependabot or anyone else are outside these steps, and the ow
 
 The owner's private GitHub Project "Today" shows where each ticket is. "The board" elsewhere means the "Today PR board" doc, which has the details.
 
-| Status             | Means                                                    | Who moves it there                                                                                                                                                                                     |
-| ------------------ | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Backlog            | Not picked                                               | GitHub, for a new ticket                                                                                                                                                                               |
-| Needs decision     | Waits for the owner's answer, or a step only they can do | The agent on the ticket, once nothing else can go on without it, with the question in a comment                                                                                                        |
-| Todo               | Picked for the runner on the Mac mini                    | Only the owner. This starts the runner, also again after a question is answered                                                                                                                        |
-| In progress        | Being built or reviewed                                  | The builder, when it starts or resumes, and whoever sees that a ready pull request no longer is. The runner comments when it starts, keeps coming back to its own tickets, and leaves the others alone |
-| In review          | Done, reviewed and waiting for deployment                | The builder, when `pr-ready.mjs` prints READY for the ticket's last pull request                                                                                                                       |
-| After-launch check | Live, but the owner must still approve or do something   | Whoever would otherwise close the ticket. They close it once that is done                                                                                                                              |
-| Done               | Closed                                                   | GitHub. Never set it by hand, because that closes the ticket                                                                                                                                           |
+| Status | Means | Who moves it there |
+| --- | --- | --- |
+| Backlog | Not picked | GitHub, for a new ticket |
+| Needs decision | Waits for the owner's answer, or a step only they can do | The agent on the ticket, once nothing else can go on without it, with the question in a comment |
+| Todo | Picked for the runner on the Mac mini | Only the owner. This starts the runner, also again after a question is answered |
+| In progress | Being built or reviewed | The builder, when it starts or resumes, and whoever sees that a ready pull request no longer is. The runner comments when it starts, keeps coming back to its own tickets, and leaves the others alone |
+| In review | Done, reviewed and waiting for deployment | The builder, when `pr-ready.mjs` prints READY for the ticket's last pull request |
+| After-launch check | Live, but the owner must still approve or do something | Whoever would otherwise close the ticket. They close it once that is done |
+| Done | Closed | GitHub. Never set it by hand, because that closes the ticket |
 
 - Set Backlog, In progress and In review on the issue, and the Project follows: `gh api -X PATCH repos/alext-avi/today/issues/<number> -f status="In progress"`. GitHub matches them by name, so don't rename them.
 - Needs decision and After-launch check exist only in the Project, and moving a card there leaves the issue's own status as it was. Set the issue to Backlog first, then move it with `gh project item-edit`. Otherwise the runner can still see Todo and start it. An agent that can't open the Project leaves the ticket In progress, with its question as the last comment.
