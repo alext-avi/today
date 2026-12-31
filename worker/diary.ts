@@ -933,8 +933,12 @@ export function diary(
         }
         const eaten =
           "eaten" in args && args.eaten ? new Date(args.eaten) : now;
-        if (localDay(eaten, zone) !== day)
+        if (localDay(eaten, zone) !== day) {
+          // After a trip, today's own meal can fall on another day here.
+          const prior = await committed();
+          if (prior.length) return reply(prior);
           throw await refuse("Only meals from today can be logged");
+        }
         const favorite = "favorite" in args ? args.favorite : undefined;
         // An explicit slot must exist. A default one may have been removed since.
         // Siri only gets the slot it read aloud, never an unspoken default.

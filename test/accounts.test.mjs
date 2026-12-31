@@ -842,6 +842,28 @@ test("a retry after a trip says the meal is already logged", async () => {
     assert.equal((await at(to).today()).entries.length, 0);
   }
 });
+test("a retry after a trip finds today's meal at a time from yesterday", async () => {
+  const env = setup(),
+    ann = await join(env, "after-midnight", { zone: "America/New_York" });
+  const at = (zone, now) => diary(env.DB, ann.who.userId, zone, new Date(now));
+  // 12:30 AM in New York is still the evening before in Denver.
+  const request = {
+    ...meal,
+    id: "midnight-snack",
+    eaten: "2026-12-28T05:30:00Z",
+  };
+  await at("America/New_York", "2026-12-28T06:00:00Z").apply(
+    "log_meal",
+    request,
+  );
+  const now = "2026-12-28T18:00:00Z";
+  await account(env, ann.who).update({ zone: "America/Denver" }, new Date(now));
+  const { logged } = await at("America/Denver", now).apply("log_meal", request);
+  assert.deepEqual(
+    logged.map((e) => e.eaten),
+    ["2026-12-28T00:30:00-05:00"],
+  );
+});
 test("a retry after a trip finds a meal whose first food was removed", async () => {
   const env = setup(),
     ann = await join(env, "partial", { zone: "America/Denver" });
@@ -872,14 +894,27 @@ test("meals from before the zone column get the account's zone", () => {
     names.forEach((n) => db.exec(readFileSync(new URL(n, dir), "utf8")));
   run(files.slice(0, cut));
   db.exec(
-    "INSERT INTO users(id,apple_sub,zone,created_at) VALUES('p','a','Asia/Tokyo',0); INSERT INTO entries(user_id,id,day,eaten,description,serving,calories,protein,nutrients,estimated,original) VALUES('p','old-meal','2026-12-28','2026-12-28T03:00:00.000Z','Soup','1 bowl',200,5,'{}',0,'{}')",
+    "INSERT INTO users(id,apple_sub,zone,created_at) VALUES('p','a','Asia/Tokyo',0)",
   );
+  const insert = (id) =>
+    db
+      .prepare(
+        "INSERT INTO entries(user_id,id,day,eaten,description,serving,calories,protein,nutrients,estimated,original) VALUES('p',?,'2026-12-28','2026-12-28T03:00:00.000Z','Soup','1 bowl',200,5,'{}',0,'{}')",
+      )
+      .run(id);
+  insert("old-meal");
   const feed = () =>
     db.prepare("SELECT max(seq) AS n FROM entry_changes").get().n;
   const before = feed();
   run(files.slice(cut));
-  assert.equal(db.prepare("SELECT zone FROM entries").get().zone, "Asia/Tokyo");
+  const zone = (id) =>
+    db.prepare("SELECT zone FROM entries WHERE id=?").get(id).zone;
+  assert.equal(zone("old-meal"), "Asia/Tokyo");
   assert.equal(feed(), before);
+  // The previous Worker still runs for a moment after the migration.
+  insert("late-meal");
+  assert.equal(zone("late-meal"), "Asia/Tokyo");
+  assert.equal(feed(), before + 1);
 });
 test("a repeated hour keeps the offset it was logged with", async () => {
   const env = setup(),
