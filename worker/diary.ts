@@ -613,17 +613,19 @@ export function diary(
         const f = schemas.attribute_meal.parse(input);
         if (
           !(
-            await sql(
-              "UPDATE entries SET slot_id=?,revision=revision+1 WHERE user_id=? AND id=? AND revision=? AND day=? AND deleted=0 AND (? IS NULL OR EXISTS(SELECT 1 FROM slots WHERE user_id=? AND id=?))",
-              f.slotId,
-              user,
-              f.id,
-              f.revision,
-              day,
-              f.slotId,
-              user,
-              f.slotId,
-            ).run()
+            await change(
+              sql(
+                "UPDATE entries SET slot_id=?,revision=revision+1 WHERE user_id=? AND id=? AND revision=? AND day=? AND deleted=0 AND (? IS NULL OR EXISTS(SELECT 1 FROM slots WHERE user_id=? AND id=?))",
+                f.slotId,
+                user,
+                f.id,
+                f.revision,
+                day,
+                f.slotId,
+                user,
+                f.slotId,
+              ),
+            )
           ).meta.changes
         )
           throw new Conflict(
