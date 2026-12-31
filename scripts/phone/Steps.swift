@@ -45,6 +45,7 @@ final class Steps: XCTestCase {
       case "switch": press(app.switches[rest]) { $0.tap() }
       case "hold": press(find()) { $0.press(forDuration: 1.5) }
       case "see": XCTAssert(find().isHittable, "Not on the screen: \(rest)")
+      // A wrong name passes too, so first use see with the same text while it's there.
       case "gone":
         XCTAssert(
           found.firstMatch.waitForNonExistence(timeout: 10), "Still on the screen: \(rest)")
