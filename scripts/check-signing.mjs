@@ -30,7 +30,7 @@ export function problems(built, signed) {
         .filter((key) => !has[key] || has[key].length === 0)
         .map((key) => part + " has no " + key);
       // The parts share data only through the same group.
-      const shared = signed["Today.app"]?.[group] ?? [];
+      const shared = built["Today.app"]?.[group] ?? [];
       if (
         shared.length &&
         has[group]?.length &&

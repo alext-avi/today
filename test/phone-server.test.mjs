@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,23 +22,37 @@ const server = (cwd, chosen = "") => {
   return status ? null : stdout.trim();
 };
 test("only this app's phone builds use the live server by default", () => {
-  const mobile = join(root, "mobile");
-  const live = server(mobile);
-  assert.match(live, /^https:\/\/[a-z0-9.-]+$/);
-  assert.equal(server(mobile, "https://own.example"), "https://own.example");
-  // Another deployment's app would send its people's sign-ins there.
-  const other = mkdtempSync(join(tmpdir(), "today-other-"));
-  try {
+  const own = "com.alexanderjthomas.today";
+  const mobile = mkdtempSync(join(tmpdir(), "today-mobile-"));
+  const app = (id) =>
     writeFileSync(
-      join(other, "app.json"),
-      JSON.stringify({
-        expo: { ios: { bundleIdentifier: "com.example.app" } },
-      }),
+      join(mobile, "app.json"),
+      JSON.stringify({ expo: { ios: { bundleIdentifier: id } } }),
     );
-    assert.equal(server(other), null);
-    assert.equal(server(other, "https://own.example"), "https://own.example");
+  const project = (id) => {
+    mkdirSync(join(mobile, "ios/Today.xcodeproj"), { recursive: true });
+    writeFileSync(
+      join(mobile, "ios/Today.xcodeproj/project.pbxproj"),
+      `PRODUCT_BUNDLE_IDENTIFIER = ${id};\nPRODUCT_BUNDLE_IDENTIFIER = "${id}.widget";\n`,
+    );
+  };
+  let live;
+  try {
+    app(own);
+    live = server(mobile);
+    assert.match(live, /^https:\/\/[a-z0-9.-]+$/);
+    assert.equal(server(mobile, "https://own.example"), "https://own.example");
+    project(own);
+    assert.equal(server(mobile), live);
+    // Another deployment's app would send its people's sign-ins there.
+    project("com.example.app");
+    assert.equal(server(mobile), null);
+    project(own);
+    app("com.example.app");
+    assert.equal(server(mobile), null);
+    assert.equal(server(mobile, "https://own.example"), "https://own.example");
   } finally {
-    rmSync(other, { recursive: true });
+    rmSync(mobile, { recursive: true });
   }
   const files = execFileSync("git", ["ls-files", "-z"], {
     cwd: root,
