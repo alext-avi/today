@@ -50,7 +50,7 @@ Node 22.18+ is required (`--experimental-strip-types`, `node:sqlite`). Install w
 
 Ports are fixed and shared, so run suites that use the same port one at a time:
 
-- 8787: `wrangler dev`. `ORIGIN` in `wrangler.jsonc` is `http://localhost:8787` and any other host gets 421, so the port cannot change.
+- 8787: `wrangler dev`. `ORIGIN` in `wrangler.jsonc` is `http://localhost:8787` and any other host gets 421, so the port cannot change. A second address, `OTHER_ORIGIN`, must be https and exists for moves (README, Move to another address).
 - 8790: the stand-in for Apple, used by the integration test and `npm run test-login`. Sign-in paths have per-network limits, so the test sends a new made-up address for each person. The Worker refetches Apple's signing keys at most once a minute, so leave a minute between runs.
 - 4187: `npm run preview`, `npm run test:ui` and `npm run test:ios` all start the demo server here.
 - 4189: the owner's persistent **Today Preview** simulator server (`npm run simulator`). Leave it and its `today-preview.sqlite` alone.

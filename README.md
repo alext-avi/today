@@ -49,6 +49,18 @@ It can't be turned on in production. A Worker accepts the stand-in only when its
 
 After confirming sign-in and MCP access on production and closing the rollback window, delete its `OWNER_KEY`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` secrets, `OWNER_GITHUB_ID` and `ZONE` from vars, your GitHub OAuth app and any `.env.owner` file. Nothing reads them. Connections approved by that version stop working, so connect each client again. If you deploy by hand, copy `ratelimits` and `CHAT_ENABLED` from wrangler.jsonc into `wrangler.local.json`. Without them there are no request limits. Move an old `.dev.vars` away and run `node scripts/local-vars.mjs` again.
 
+### Move to another address
+
+A Worker can answer on two addresses, so nothing that is connected stops working during a move. Do these in order, with this version already deployed:
+
+1. At Apple, add the new domain and `https://NEW-HOST/apple/callback` to the Services ID. Keep the old ones.
+2. In your production config, set `"OTHER_ORIGIN": "https://NEW-HOST"` in `vars`, add `"routes": [{"pattern": "NEW-HOST", "custom_domain": true}]` and keep `"workers_dev": true`. The domain must be in the same Cloudflare account, and the new host must not have a CNAME record yet. If the deploy is refused, check that the deploy token may edit that domain's Workers routes and DNS.
+3. Deploy. Cloudflare creates the DNS record and certificate, and the deploy job checks both addresses.
+4. Build the iPhone app with the new address, and change `TODAY_URL` in `.env.operator`.
+5. Add the new address to each chat app and approve it there. A sign-in works only on the address it was made for. Secret keys work on both.
+
+Keep the old address for as long as an older app build or chat connection uses it.
+
 ### Invites
 
 New accounts need a code. Signing in again doesn't.

@@ -144,6 +144,14 @@ jobs:
              | .ratelimits = $repo[0].ratelimits' > wrangler.ci.local.json
           unset WRANGLER_CONFIG_JSON
           origin=$(jq -er '.vars.ORIGIN | select(startswith("https://"))' wrangler.ci.local.json)
+          other=$(jq -r '.vars.OTHER_ORIGIN // empty' wrangler.ci.local.json)
+          if [[ -n "$other" && ! "$other" =~ ^https://[a-z0-9.-]+$ ]]; then
+            echo "::error::OTHER_ORIGIN must be an https address with nothing after the host."; exit 1
+          fi
+          # With a route, Wrangler turns the workers.dev address off unless told otherwise.
+          if [[ "$origin $other" == *.workers.dev* ]] && jq -e '(.routes or .route) and .workers_dev != true' wrangler.ci.local.json > /dev/null; then
+            echo "::error::Set workers_dev to true, or the workers.dev address stops working."; exit 1
+          fi
           # Stop before touching production if sign-in could not work afterwards. Names only.
           present=$(./node_modules/.bin/wrangler secret list -c wrangler.ci.local.json --format json | jq -r '.[].name')
           if grep -qx APPLE_TEST_ORIGIN <<< "$present" || jq -e '.vars.APPLE_TEST_ORIGIN' wrangler.ci.local.json > /dev/null; then
@@ -155,7 +163,10 @@ jobs:
           ./node_modules/.bin/wrangler deploy --dry-run -c wrangler.ci.local.json
           ./node_modules/.bin/wrangler d1 migrations apply DB --remote -c wrangler.ci.local.json
           ./node_modules/.bin/wrangler deploy -c wrangler.ci.local.json --message "$GITHUB_SHA"
-          curl --retry 4 -fsS "$origin/health" | jq -e '.service == "today" and .ready == true'
-          for path in v1/today mcp; do
-            test "$(curl -sS -o /dev/null -w '%{http_code}' "$origin/$path")" = 401
+          for address in "$origin" ${other:+"$other"}; do
+            # A new domain can take a few minutes to get its certificate.
+            curl --retry 20 --retry-delay 15 --retry-max-time 300 --retry-all-errors -fsS "$address/health" | jq -e '.service == "today" and .ready == true'
+            for path in v1/today mcp; do
+              test "$(curl -sS -o /dev/null -w '%{http_code}' "$address/$path")" = 401
+            done
           done
