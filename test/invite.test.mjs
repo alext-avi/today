@@ -8,6 +8,7 @@ test("an invite code typed in small letters gets capitals and dashes", () => {
   assert.equal(type("abcd"), "ABCD");
   assert.equal(type("abcd-"), "ABCD");
   assert.equal(type("abcde"), "ABCD-E");
+  assert.equal(type("abcddd"), "ABCD-DD");
   assert.equal(type("abcdefghjkmnpq29"), full);
   assert.equal(type("abcd-efgh jkmn.pq29"), full);
   assert.equal(type("é-_ !"), "");
@@ -59,4 +60,5 @@ test("fixing a letter in the middle leaves the dashes until the box is left", ()
 });
 test("letters typed faster than the box is redrawn are kept", () => {
   assert.equal(inviteCode("ABCDef", "ABCD-E"), "ABCD-EF");
+  assert.equal(inviteCode("ABCDefg", "ABCD-E"), "ABCD-EFG");
 });
