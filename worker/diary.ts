@@ -176,6 +176,23 @@ const localTime = (date: Date, zone: string) =>
     hour: "2-digit",
     minute: "2-digit",
   }).format(date);
+// The clock time where the meal was logged, with that place's offset.
+function localStamp(iso: string, zone: string) {
+  const at = new Date(iso);
+  const local = localDay(at, zone) + "T" + localTime(at, zone);
+  const offset = Math.round(
+    (Date.parse(local + "Z") - Math.floor(+at / 60000) * 60000) / 60000,
+  );
+  const size = Math.abs(offset);
+  return (
+    local +
+    at.toISOString().slice(16, 19) +
+    (offset < 0 ? "-" : "+") +
+    String(Math.floor(size / 60)).padStart(2, "0") +
+    ":" +
+    String(size % 60).padStart(2, "0")
+  );
+}
 const fields =
   "id,eaten,description,serving,calories,protein,nutrients,estimated,revision";
 type Meal = Omit<z.infer<typeof schemas.update_meal>, "nutrients"> & {
@@ -457,7 +474,7 @@ export function diary(
         sql(
           "SELECT " +
             fields +
-            ",slot_id AS slotId FROM entries WHERE user_id=? AND day=? AND deleted=0 ORDER BY eaten,id",
+            ",zone,slot_id AS slotId FROM entries WHERE user_id=? AND day=? AND deleted=0 ORDER BY eaten,id",
           user,
           day,
         ),
@@ -481,10 +498,13 @@ export function diary(
         ),
         targetsQuery(),
       ]);
-    const entries = (meals.results as Meal[]).map((m) => ({
-      ...decode(m),
-      estimated: !!m.estimated,
-    }));
+    const entries = (meals.results as (Meal & { zone: string | null })[]).map(
+      ({ zone: logged, ...m }) => ({
+        ...decode(m),
+        eaten: localStamp(m.eaten, logged ?? zone),
+        estimated: !!m.estimated,
+      }),
+    );
     const totals = summary(goals.results, targetRows.results, entries);
     const { calories, protein, targets } = totals;
     // Activity included. Only `goals` keeps the base, which is what people edit.
@@ -907,7 +927,7 @@ export function diary(
         // One statement writes every item or none of them.
         const result = await writeMeal(
           sql(
-            "INSERT INTO entries (user_id,id,day,eaten,description,serving,calories,protein,nutrients,estimated,original,slot_id) SELECT ?1,json_extract(item.value,'$.id'),?2,?3,json_extract(item.value,'$.description'),json_extract(item.value,'$.serving'),json_extract(item.value,'$.calories'),json_extract(item.value,'$.protein'),json_extract(item.value,'$.nutrients'),json_extract(item.value,'$.estimated'),?4,(SELECT id FROM slots WHERE user_id=?1 AND id=?5) FROM json_each(?6) AS item WHERE EXISTS(SELECT 1 FROM users WHERE id=?1 AND zone=?7) AND (?8 IS NULL OR EXISTS(SELECT 1 FROM slots WHERE user_id=?1 AND id=?8)) AND NOT EXISTS(SELECT 1 FROM entries WHERE user_id=?1 AND id IN (SELECT value FROM json_each(?9)))" +
+            "INSERT INTO entries (user_id,id,day,eaten,description,serving,calories,protein,nutrients,estimated,original,slot_id,zone) SELECT ?1,json_extract(item.value,'$.id'),?2,?3,json_extract(item.value,'$.description'),json_extract(item.value,'$.serving'),json_extract(item.value,'$.calories'),json_extract(item.value,'$.protein'),json_extract(item.value,'$.nutrients'),json_extract(item.value,'$.estimated'),?4,(SELECT id FROM slots WHERE user_id=?1 AND id=?5),?7 FROM json_each(?6) AS item WHERE EXISTS(SELECT 1 FROM users WHERE id=?1 AND zone=?7) AND (?8 IS NULL OR EXISTS(SELECT 1 FROM slots WHERE user_id=?1 AND id=?8)) AND NOT EXISTS(SELECT 1 FROM entries WHERE user_id=?1 AND id IN (SELECT value FROM json_each(?9)))" +
               (favorite
                 ? " AND NOT EXISTS (SELECT 1 FROM regulars WHERE user_id=?1 AND name=?10) AND (SELECT count(*) FROM regulars WHERE user_id=?1)<100"
                 : "") +

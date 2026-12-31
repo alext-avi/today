@@ -201,7 +201,7 @@ Food, times, goals, saved meals and revisions are private to each person's accou
 
 Delete account removes your diary, goals, keys, connections and diagnostics from the database and revokes the app's access at Apple. If Apple is unreachable, that step retries hourly for up to 30 days. Samples already in Apple Health stay there. Remove them in the Health app.
 
-The diary follows your iPhone's time zone. After you travel, open Today once. Until then, widgets, reminders and chat apps keep the old zone. Connected chat apps can see the zone. With two iPhones on one account, the diary follows the one that last changed zone or signed in. The other can take it back under Settings → Account. A change moves the current day's meals to the day they fall on in the new zone. Meals on days already finished in the old zone stay there, even if you switch back. If you count activity, today's total goes back to the base goal until the iPhone sends it again.
+The diary follows your iPhone's time zone. After you travel, open Today once. Until then, widgets, reminders and chat apps keep the old zone. Connected chat apps can see the zone. With two iPhones on one account, the diary follows the one that last changed zone or signed in. The other can take it back under Settings → Account. A meal keeps the day and clock time where you logged it. After you fly west, meals already logged on the next day show again when that day comes. Apple Health stores the exact moment and shows it in the phone's current zone. If you count activity, today's total goes back to the base goal until the iPhone sends it again.
 
 Revoke a lost phone, app or key from another signed-in iPhone. Do not publish deployment config, credentials, health records or screenshots of personal data.
 

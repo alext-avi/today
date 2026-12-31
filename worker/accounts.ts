@@ -286,54 +286,27 @@ export function account(env: AccountEnv, who: Principal) {
       if (input.zone && input.zone !== who.zone) {
         const zone = input.zone;
 
-        // Move the current day's meals to the day they fall on in the new zone.
-        // Otherwise they vanish, or wait in tomorrow. Days already finished in the
-        // old zone keep theirs, even when one becomes the current day again.
-        const { results } = await db
-          .prepare(
-            "SELECT id,day,eaten FROM entries WHERE user_id=? AND day>=?",
-          )
-          .bind(userId, localDay(now, who.zone))
-          .all<{ id: string; day: string; eaten: string }>();
-        const moves = results.flatMap((row) => {
-          const next = localDay(new Date(row.eaten), zone);
-          return next === row.day ? [] : [{ id: row.id, day: next }];
-        });
-        // Entries are never hard-deleted and eaten is immutable. An intervening
-        // insert changes the count. Only change anything if this batch wins the zone.
-        const unchanged =
-          "users WHERE id=?1 AND zone=?2 AND (SELECT COUNT(*) FROM entries WHERE user_id=?1 AND day>=?3)=?4";
-        const old = [
-          userId,
-          who.zone,
-          localDay(now, who.zone),
-          results.length,
-        ] as const;
+        // Logged meals keep their day and time. Only what "today" means changes.
         queries.unshift(
           // Activity was counted for the old zone's day. The phone sends it again.
           db
             .prepare(
-              `UPDATE settings SET activity_day=NULL,activity_moving=NULL,activity_other=NULL WHERE user_id=?1 AND EXISTS(SELECT 1 FROM ${unchanged})`,
+              `UPDATE settings SET activity_day=NULL,activity_moving=NULL,activity_other=NULL WHERE user_id=?1 AND EXISTS(SELECT 1 FROM users WHERE id=?1 AND zone=?2)`,
             )
-            .bind(...old),
+            .bind(userId, who.zone),
           db
             .prepare(
-              `UPDATE users SET zone=?5, first_name=CASE WHEN ?6 THEN ?7 ELSE first_name END, last_name=CASE WHEN ?8 THEN ?9 ELSE last_name END WHERE id IN (SELECT id FROM ${unchanged})`,
+              "UPDATE users SET zone=?3, first_name=CASE WHEN ?4 THEN ?5 ELSE first_name END, last_name=CASE WHEN ?6 THEN ?7 ELSE last_name END WHERE id=?1 AND zone=?2",
             )
             .bind(
-              ...old,
+              userId,
+              who.zone,
               zone,
               +(input.firstName !== undefined),
               input.firstName ?? null,
               +(input.lastName !== undefined),
               input.lastName ?? null,
             ),
-          // The day keeps this from reading every meal the person ever logged.
-          db
-            .prepare(
-              "UPDATE entries SET day=json_extract(m.value,'$.day') FROM json_each(?1) m WHERE entries.user_id=?2 AND entries.day>=?3 AND entries.id=json_extract(m.value,'$.id') AND changes()=1",
-            )
-            .bind(JSON.stringify(moves), userId, localDay(now, who.zone)),
         );
         queries.push(
           // Going west repeats a day, and its meal reminders are due again.
@@ -350,7 +323,7 @@ export function account(env: AccountEnv, who: Principal) {
         const done = await db.batch(queries);
         if (changingZone && !done[1].meta.changes)
           throw new Conflict(
-            "Diary changed. Refresh and retry your time zone.",
+            "Time zone changed elsewhere. Refresh and try again.",
           );
       }
       return read();

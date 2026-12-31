@@ -374,7 +374,7 @@ const meal = {
   protein: 9,
   estimated: true,
 };
-test("changing time zone keeps the current day's meals in view", async () => {
+test("a time zone change leaves every logged meal on its day", async () => {
   const env = setup();
   const ann = await join(env, "ann", { zone: "Europe/London" });
   const at = (iso) => new Date(iso);
@@ -426,12 +426,7 @@ test("changing time zone keeps the current day's meals in view", async () => {
   assert.equal(today.day, "2026-12-27");
   assert.deepEqual(
     today.entries.map((e) => e.id),
-    ["lunch-27", "late-meal-28"],
-  );
-  // Bookkeeping only: revisions and the Health feed don't move.
-  assert.deepEqual(
-    today.entries.map((e) => e.revision),
-    [1, 1],
+    ["lunch-27"],
   );
   assert.equal((await home.changes(0)).length, 2);
   for (const zone of ["Mars/Base", "+05:00", "", "x".repeat(70)])
@@ -552,7 +547,7 @@ test("no action lets one person read or change another's diary", async () => {
   await b.apply("save_meal", { ...meal, name: "Mine" });
   assert.equal(localDay(new Date(0), "UTC"), "1970-01-01");
 });
-test("moving west leaves a finished day alone, there and back", async () => {
+test("moving west moves no meal, there and back", async () => {
   const env = setup();
   const ann = await join(env, "ann", { zone: "UTC" });
   // The 27th in UTC, still the 26th in New York.
@@ -571,7 +566,7 @@ test("moving west leaves a finished day alone, there and back", async () => {
       .all()
       .results.map((r) => r.id + " " + r.day);
   await account(env, ann.who).update({ zone: "America/New_York" }, now);
-  assert.deepEqual(days(), ["current-27 2026-12-26", "finished-26 2026-12-26"]);
+  assert.deepEqual(days(), ["current-27 2026-12-27", "finished-26 2026-12-26"]);
   await account(env, { ...ann.who, zone: "America/New_York" }).update(
     { zone: "UTC" },
     now,
@@ -605,7 +600,7 @@ test("the day after a time zone change keeps the goals the app shows", async () 
   });
   await york.apply("log_meal", { ...meal, id: "evening-1" });
   await account(env, ann.who).update({ zone: "Europe/London" }, now);
-  // The meal is now on the 26th, and activity starts again from the base goal.
+  // Activity starts again from the base goal.
   assert.deepEqual(kept(), ["2026-12-25 " + counted.goal, "2026-12-26 1700"]);
   const london = diary(env.DB, userId, "Europe/London", now);
   await london.apply("set_goals", { calories: 2000 });
@@ -781,59 +776,63 @@ test("cleanup retains recently used children and diagnostics count unmigrated cr
   await authenticate(next, ann.widget, now + IDLE + 1000);
   assert.equal(await oldHashes(next, now + IDLE + 1000), 0);
 });
-test("traveling east moves only the meals that fall on the new day", async () => {
+test("a meal keeps the clock time where it was logged", async () => {
   const env = setup(),
-    ann = await join(env, "east", { zone: "America/New_York" });
-  // London is a day ahead only because summer time began there that morning.
-  const at = new Date("2027-03-28T23:45:00Z");
-  const here = diary(env.DB, ann.who.userId, "America/New_York", at);
-  for (const [id, eaten] of [
-    ["lunch-east", "2027-03-28T16:00:00Z"],
-    ["late-east", "2027-03-28T23:30:00Z"],
-  ])
-    await here.apply("log_meal", { ...meal, id, eaten });
-  assert.equal((await here.today()).entries.length, 2);
-  await account(env, ann.who).update({ zone: "Europe/London" }, at);
-  const there = await diary(
+    ann = await join(env, "travel", { zone: "America/Denver" });
+  const { userId } = ann.who;
+  const at = (iso, zone) => diary(env.DB, userId, zone, new Date(iso));
+  const shown = async (d) =>
+    (await d.today()).entries.map((e) => e.id + " " + e.eaten);
+  // A chat app may send the time in any offset.
+  const denver = at("2026-12-28T20:00:05Z", "America/Denver");
+  await denver.apply("log_meal", {
+    ...meal,
+    id: "lunch-denver",
+    eaten: "2026-12-28T21:30:00+02:00",
+  });
+  await account(env, ann.who).update(
+    { zone: "Asia/Kolkata" },
+    new Date("2026-12-28T20:00:05Z"),
+  );
+  // East: the new day starts empty.
+  const india = at("2026-12-28T20:00:05Z", "Asia/Kolkata");
+  assert.deepEqual(await shown(india), []);
+  await india.apply("log_meal", { ...meal, id: "snack-india" });
+  assert.deepEqual(await shown(india), [
+    "snack-india 2026-12-29T01:30:05+05:30",
+  ]);
+  // West again: the first day is back, with its own times.
+  await account(env, { ...ann.who, zone: "Asia/Kolkata" }).update(
+    { zone: "America/New_York" },
+    new Date("2026-12-28T20:10:00Z"),
+  );
+  const york = at("2026-12-28T20:10:00Z", "America/New_York");
+  assert.deepEqual(await shown(york), [
+    "lunch-denver 2026-12-28T12:30:00-07:00",
+  ]);
+  // Totals, reminders and the slot follow the day it was logged on.
+  assert.equal((await york.totals()).calories, meal.calories);
+  await assert.rejects(denver.apply("log_meal", { ...meal, id: "late-id-1" }));
+  assert.equal((await york.changes(0))[0].eaten, "2026-12-28T19:30:00.000Z");
+});
+test("a repeated hour keeps the offset it was logged with", async () => {
+  const env = setup(),
+    ann = await join(env, "autumn", { zone: "America/New_York" });
+  const d = diary(
     env.DB,
     ann.who.userId,
-    "Europe/London",
-    at,
-  ).today();
-  assert.equal(there.day, "2027-03-29");
+    "America/New_York",
+    new Date("2027-11-07T12:00:00Z"),
+  );
+  for (const [id, eaten] of [
+    ["first-one", "2027-11-07T05:30:00Z"],
+    ["second-one", "2027-11-07T06:30:00Z"],
+  ])
+    await d.apply("log_meal", { ...meal, id, eaten });
   assert.deepEqual(
-    there.entries.map((e) => e.id),
-    ["late-east"],
+    (await d.today()).entries.map((e) => e.eaten),
+    ["2027-11-07T01:30:00-04:00", "2027-11-07T01:30:00-05:00"],
   );
-});
-test("a concurrent insert makes zone reassignment retry and an old zone cannot log", async () => {
-  const env = setup(),
-    ann = await join(env, "travel", { zone: "UTC" });
-  const now = new Date("2026-12-28T01:00:00Z");
-  const stale = diary(env.DB, ann.who.userId, "UTC", now);
-  const batch = env.DB.batch;
-  let inserted = false;
-  env.DB.batch = (queries) => {
-    if (!inserted) {
-      inserted = true;
-      env.DB.prepare(
-        "INSERT INTO entries(user_id,id,day,eaten,description,serving,calories,protein,nutrients,estimated,original) VALUES(?,'new-meal','2026-12-28',?,'Food','one',20,1,'{}',0,'{}')",
-      )
-        .bind(ann.who.userId, now.toISOString())
-        .run();
-    }
-    return batch(queries);
-  };
-  const change = () =>
-    account(env, ann.who).update({ zone: "America/New_York" }, now);
-  await assert.rejects(change(), /Diary changed/);
-  await change();
-  assert.equal(
-    (await diary(env.DB, ann.who.userId, "America/New_York", now).today())
-      .calories,
-    20,
-  );
-  await assert.rejects(stale.apply("log_meal", { ...meal, id: "late-id-1" }));
 });
 test("a zone change that loses to another keeps the activity sent since", async () => {
   const env = setup(),
@@ -859,7 +858,10 @@ test("a zone change that loses to another keeps the activity sent since", async 
   await winner.update({ zone }, now);
   assert.equal((await mine(zone).today()).activity.calories, null);
   await send(zone);
-  await assert.rejects(loser.update({ zone }, now), /Diary changed/);
+  await assert.rejects(
+    loser.update({ zone }, now),
+    /Time zone changed elsewhere/,
+  );
   assert.equal((await mine(zone).today()).activity.calories, 500);
 });
 test("account deletion while a sign-in finishes queues the orphan Apple token", async () => {

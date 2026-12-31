@@ -80,12 +80,14 @@ import { ThemeProvider, ThemePicker, useTheme } from "./ui/Theme";
 import { Button, Toggle, Field, confirm, icon } from "./ui/Controls";
 import { SettingsMenu, pages, type Page } from "./ui/Settings";
 import { Metric, wakingFraction } from "./ui/Metric";
-const time = (iso: string, zone: string) =>
-  new Date(iso).toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: zone,
-  });
+// A meal shows the clock time where it was logged. Answers from an older server are in UTC.
+const time = (iso: string, zone: string) => {
+  const utc = iso.endsWith("Z");
+  return new Date(utc ? iso : iso.slice(0, 19) + "Z").toLocaleTimeString(
+    "en-US",
+    { hour: "numeric", minute: "2-digit", timeZone: utc ? zone : "UTC" },
+  );
+};
 const errorText = (e: unknown) =>
   e instanceof TypeError && /fetch|network/i.test(e.message)
     ? "Connection lost. Check your diary or retry this entry when you’re back online."

@@ -120,3 +120,16 @@ test("a phone that comes home after a lost answer brings the diary home", async 
   await expect.poll(() => noted(page)).toBe(home);
   await context.close();
 });
+test("a meal shows the time where it was logged", async ({ browser }) => {
+  const context = await browser.newContext({ timezoneId: away });
+  const page = await context.newPage();
+  await page.route("**/v1/today", async (r) => {
+    const response = await r.fetch();
+    const day = await response.json();
+    day.entries[0].eaten = "2026-12-28T12:34:00-07:00";
+    await r.fulfill({ response, json: day });
+  });
+  await page.goto("/");
+  await expect(page.getByText(/12:34 PM/)).toBeVisible();
+  await context.close();
+});
