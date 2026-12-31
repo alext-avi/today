@@ -72,6 +72,7 @@ import {
   native,
   secret,
   sync,
+  exportWhenAsked,
   endpoint,
   preview,
 } from "./diary";
@@ -492,6 +493,7 @@ function Dashboard() {
         "Could not schedule meal reminders. Check notification settings.",
       );
     }
+    native?.exportWhileClosed(exp);
     if (exp) {
       try {
         const pending = await sync(k);
@@ -550,6 +552,7 @@ function Dashboard() {
       }
       await refresh(k, "today", undefined, r === "1", w === "1");
     }).finally(() => setReady(true));
+  useEffect(exportWhenAsked, []);
   // iOS also starts the app for a widget push or an hourly update, which need none
   // of this and could be cut short halfway.
   useEffect(() => {

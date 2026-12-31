@@ -19,11 +19,24 @@ function restore(raw: string | null): Progress {
   return { through: 0, pending: [] };
 }
 
+// Starts each run when the one before has ended, so they never share a place in the feed.
+export function inTurn() {
+  let last: Promise<unknown> = Promise.resolve();
+  return <T>(run: () => Promise<T>) => {
+    const next = last.then(run, run);
+    last = next;
+    return next;
+  };
+}
+
+// A brief run, for the seconds that iOS gives a closed app, takes one page of new changes
+// and one of retries.
 export async function exportChanges<T extends { seq: number }>(
   raw: string | null,
   read: (after: number) => Promise<T[]>,
   write: (change: T) => Promise<void>,
   persist: (json: string) => Promise<void>,
+  brief = false,
 ) {
   let { through, pending } = restore(raw);
   const failed: number[] = [];
@@ -54,7 +67,7 @@ export async function exportChanges<T extends { seq: number }>(
       await attempt(item);
     }
     await save();
-    if (page.length < 100) break;
+    if (brief || page.length < 100) break;
   }
   // Retry a page at a time, and stop at one where all are refused again, so that a refresh
   // costs the same however long the history is. Refused ones go to the back and take turns.
@@ -69,7 +82,7 @@ export async function exportChanges<T extends { seq: number }>(
     // One that the feed no longer has was replaced by a newer change.
     pending = pending.filter((n) => !covered.has(n));
     await save();
-    if (due.length && failed.length - before === due.length) break;
+    if (brief || (due.length && failed.length - before === due.length)) break;
   }
   return pending.length + failed.length;
 }

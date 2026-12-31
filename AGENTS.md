@@ -21,7 +21,7 @@ A calorie and nutrient diary for several people on one deployment. One Cloudflar
 | `worker/migrations/` | D1 migrations, applied in filename order by Wrangler and by `test/database.mjs` |
 | `mobile/App.tsx` | The whole Expo dashboard: session, refresh, forms, panels |
 | `mobile/diary.ts` | API client, offline cache validation (`cachedToday`), widget snapshot, Health sync driver |
-| `mobile/health.ts` | Cursor-based HealthKit export with retry of failed sequence numbers |
+| `mobile/health.ts` | Cursor-based HealthKit export with retry of failed sequence numbers. The only export: `BackgroundExport.swift` just asks for it while the app is closed |
 | `mobile/ui/` | Extracted controls, theme and palettes, metrics, diagnostics |
 | `mobile/modules/today/ios/` | Expo native module `TodayNative`: HealthKit, widget snapshot, Watch link |
 | `mobile/targets/` | Widget, Watch app and watch-face complications (built by `@bacons/apple-targets`) |

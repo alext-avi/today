@@ -11,7 +11,7 @@ Pod::Spec.new do |s|
  s.static_framework = true
  s.pod_target_xcconfig = { 'SWIFT_ACTIVE_COMPILATION_CONDITIONS' => '$(inherited) TODAY_NATIVE_POD' }
  s.dependency 'ExpoModulesCore'
- s.frameworks = 'WidgetKit', 'HealthKit', 'WatchConnectivity'
+ s.frameworks = 'BackgroundTasks', 'WidgetKit', 'HealthKit', 'WatchConnectivity'
  s.source_files = '**/*.swift'
  s.swift_version = '5.9'
 end

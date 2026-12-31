@@ -125,6 +125,16 @@ public final class TodayModule: Module {
       HourlyActivity.count(zone: zone, id: id, share: share, day: day, sent: sent)
     }
 
+    Events("export")
+    OnStartObserving("export") {
+      Task { @MainActor [weak self] in
+        BackgroundExport.listen { self?.sendEvent("export") }
+      }
+    }
+    OnStopObserving("export") { Task { @MainActor in BackgroundExport.listen(nil) } }
+    Function("exportWhileClosed") { (on: Bool) in BackgroundExport.on = on }
+    AsyncFunction("exported") { () async in await BackgroundExport.finish() }
+
     AsyncFunction("exportMeal") {
       (
         sync: String, iso: String, kcal: Double, nutrients: [String: Double], revision: Int,
@@ -143,6 +153,10 @@ public final class TodayModule: Module {
             && self.store.authorizationStatus(for: type) == .notDetermined ? type : nil
         })
       if !newTypes.isEmpty {
+        // iOS can't ask in the background. The meal waits until Today is open.
+        guard await UIApplication.shared.applicationState != .background else {
+          throw TodayError.unavailable
+        }
         try await self.store.requestAuthorization(toShare: newTypes, read: [])
       }
       var denied = false
@@ -286,5 +300,6 @@ public enum VoiceSync {
   public static func publish(slot: String?, day: String) async {
     WatchLink.shared.publish()
     if let slot { await MealReminders.logged(slot: slot, day: day) }
+    Task { await BackgroundExport.run() }
   }
 }
