@@ -76,6 +76,28 @@ test("a new day keeps its goals with its first meal, and earlier days don't chan
   ]);
 });
 
+test("a meal added to an earlier day fills in that day's goals but never changes them", async () => {
+  const db = database();
+  const add = (id, favorite) =>
+    person(db, zone, later).apply(
+      "log_meal",
+      { ...meal(id), eaten: noon.toISOString(), favorite },
+      undefined,
+      false,
+      true,
+    );
+  await person(db, zone, later).apply("set_goals", { calories: 2000 });
+  await add("meal-late-1", "Soup");
+  const goals = [
+    ["2026-12-25", 2000, "max"],
+    ["2026-12-26", 2000, "max"],
+  ];
+  assert.deepEqual(kept(db), goals);
+  await person(db, zone, later).apply("set_goals", { calories: 1800 });
+  await add("meal-late-2");
+  assert.deepEqual(kept(db), [goals[0], ["2026-12-26", 1800, "max"]]);
+});
+
 test("a meal saved as a favorite keeps the day's goals, with or without a calorie goal", async () => {
   const db = database();
   await person(db, zone, noon).apply("set_target", { ...protein, unit: "g" });

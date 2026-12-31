@@ -192,13 +192,13 @@ export const preview = Platform.OS === "web";
 export const endpoint = preview
   ? "http://127.0.0.1:4187"
   : (process.env.EXPO_PUBLIC_SERVER || "").replace(/\/$/, "");
-export function day(zone: string) {
+export function day(zone: string, at = new Date()) {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: zone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).format(new Date());
+  }).format(at);
 }
 // Only a simulator build or the web preview can point at the loopback demo server.
 export const demo = preview || /^http:\/\/127\.0\.0\.1:\d+$/.test(endpoint);

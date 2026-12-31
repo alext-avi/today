@@ -186,6 +186,12 @@ function Dashboard() {
     setPicked(id);
   }
   const [regular, setRegular] = useState<Regular>();
+  // When the meal in the form was started. It is saved on that day, even after midnight.
+  const [started, setStarted] = useState(() => new Date());
+  const blank =
+    !edit && !desc.trim() && !cal && !Object.values(amounts).some(Boolean);
+  // An empty form may have been open for hours. The meal starts with the typing.
+  useEffect(() => setStarted(new Date()), [blank]);
   const isPantry = tab === "Pantry";
   const library = isPantry ? data?.pantry : data?.saved;
   function template(f?: Food & { name: string; available?: boolean }) {
@@ -218,6 +224,7 @@ function Dashboard() {
       refresh(key, "log_items", {
         id: requestId.current,
         slotId,
+        eaten: started.toISOString(),
         // Send what is on screen, in case the regular has changed since.
         items: regular!.items!.map(
           ({ description, serving, calories, estimated, ...f }) => ({
@@ -583,13 +590,14 @@ function Dashboard() {
     });
     const interval = setInterval(() => {
       if (data && data.day !== day(data.zone)) {
-        setData(null);
         setActive(null);
-        setMessages([]);
-        setMessage("");
-        setPhoto(undefined);
-        setProposal(undefined);
-        setPanel(null);
+        // An open page stays, with everything typed in it.
+        if (!openPanel.current) {
+          setMessages([]);
+          setMessage("");
+          setPhoto(undefined);
+          setProposal(undefined);
+        }
       }
       reload();
     }, 60000);
@@ -603,6 +611,7 @@ function Dashboard() {
     setSlotId(entry?.slotId ?? selected ?? null);
     setPicked(selected);
     setEdit(entry);
+    setStarted(new Date());
     requestId.current = Crypto.randomUUID();
     setDesc(food?.description || "");
     setPortion(food?.serving || "1 serving");
@@ -673,9 +682,7 @@ function Dashboard() {
   const valid =
     validCal &&
     Object.values(amounts).every((v) => !v.trim() || validAmount(v));
-  const tracked: Nutrient[] = current?.targets?.map((t) => t.key) ?? [
-    "protein",
-  ];
+  const tracked: Nutrient[] = data?.targets?.map((t) => t.key) ?? ["protein"];
   const fieldsFor = keys.filter(
     (k) => tracked.includes(k) || amounts[k] !== undefined,
   );
@@ -705,7 +712,12 @@ function Dashboard() {
         edit ? "update_meal" : "log_meal",
         edit
           ? { id: edit.id, revision: edit.revision, ...entry }
-          : { id: requestId.current, ...entry },
+          : {
+              id: requestId.current,
+              // Also before midnight, so that a retry after it is the same request.
+              eaten: started.toISOString(),
+              ...entry,
+            },
       );
       setProposal(undefined);
     });
@@ -813,6 +825,21 @@ function Dashboard() {
         {error || notice}
       </Text>
     ) : null;
+  // The day of the meal in the form is over.
+  const late = !!data && !blank && day(data.zone, started) !== day(data.zone);
+  const lateDay = started.toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    timeZone: data?.zone,
+  });
+  const lateNote = late && (
+    <Text accessibilityRole="alert" style={s.warn}>
+      {edit
+        ? `This meal is from ${lateDay}. That day is over, so changes can’t be saved.`
+        : `You started this meal on ${lateDay}. It will be saved on that day.`}
+    </Text>
+  );
   const calField = (
     <Field
       key="calories"
@@ -1160,15 +1187,15 @@ function Dashboard() {
               </Pressable>
             </View>
             {warning}
-            {panel === "slots" && current?.slots && (
+            {panel === "slots" && data?.slots && (
               <MealSlots
-                slots={current.slots}
+                slots={data.slots}
                 draft={slot}
                 setDraft={setSlot}
                 busy={busy}
                 save={(action, body) => run(() => refresh(key, action, body))}
-                pushAvailable={!!current.pushAvailable}
-                toggle={(value) => run(() => setAlerts(key, current, value))}
+                pushAvailable={!!data.pushAvailable}
+                toggle={(value) => run(() => setAlerts(key, data, value))}
               />
             )}
             {panel === "diagnostics" && (
@@ -1299,6 +1326,7 @@ function Dashboard() {
               ))}
             {panel === "regular" && regular?.items && (
               <>
+                {lateNote}
                 <Text style={s.bold}>{regular.name}</Text>
                 <Text style={s.body}>
                   Each food is logged as its own entry, so you can correct one
@@ -1315,7 +1343,7 @@ function Dashboard() {
                   </View>
                 ))}
                 <SlotPicker
-                  slots={current?.slots ?? []}
+                  slots={data?.slots ?? []}
                   value={slotId}
                   change={pickSlot}
                   locked={busy || unsure}
@@ -1390,6 +1418,7 @@ function Dashboard() {
             )}
             {panel === "add" && (
               <>
+                {lateNote}
                 {!edit && !!(data?.saved.length || data?.frequent.length) && (
                   <ScrollView
                     horizontal
@@ -1409,7 +1438,7 @@ function Dashboard() {
                   </ScrollView>
                 )}
                 <SlotPicker
-                  slots={current?.slots ?? []}
+                  slots={data?.slots ?? []}
                   value={slotId}
                   change={pickSlot}
                 />
@@ -1429,14 +1458,20 @@ function Dashboard() {
                 )}
                 <Button
                   text={edit ? "Save changes" : "Log meal"}
-                  disabled={busy || !valid || !desc.trim() || !portion.trim()}
+                  disabled={
+                    busy ||
+                    !valid ||
+                    !desc.trim() ||
+                    !portion.trim() ||
+                    (!!edit && late)
+                  }
                   press={save}
                 />
                 {edit && (
                   <Button
                     muted
                     text="Remove meal"
-                    disabled={busy}
+                    disabled={busy || late}
                     press={() =>
                       preview
                         ? window.confirm("Remove this meal?") &&
@@ -1563,8 +1598,8 @@ function Dashboard() {
               <>
                 <Text style={s.section}>Count activity</Text>
                 <ActivityChoice
-                  goal={current?.goals?.calories ?? null}
-                  activity={current?.activity ?? null}
+                  goal={data?.goals?.calories ?? null}
+                  activity={data?.activity ?? null}
                   reading={reads}
                   busy={busy}
                   save={(level, calories) =>
