@@ -781,6 +781,39 @@ test("cleanup retains recently used children and diagnostics count unmigrated cr
   await authenticate(next, ann.widget, now + IDLE + 1000);
   assert.equal(await oldHashes(next, now + IDLE + 1000), 0);
 });
+test("a phone's unused key works while its session is in use, and only then", async () => {
+  const env = setup(),
+    ann = await join(env, "ann"),
+    bob = await join(env, "bob");
+  const now = Date.now(),
+    later = now + IDLE + 86400000;
+  const phone = ["widget", "targets", "log", "favorite"];
+  // Bob's session is in use. Ann's is as idle as her keys.
+  await authenticate(env, bob.token, now + IDLE - 3600000);
+  for (const kind of phone)
+    assert.equal(await authenticate(env, ann[kind], later), null, kind);
+  await env.DB.prepare(
+    "UPDATE credentials SET parent=(SELECT id FROM credentials WHERE user_id=? AND kind='session') WHERE user_id=? AND kind='widget'",
+  )
+    .bind(bob.who.userId, ann.who.userId)
+    .run();
+  assert.equal(await authenticate(env, ann.widget, later), null);
+  // Checking a key counts as use, so the daily cleanup and the operator's count come first.
+  await cleanUp(env, later);
+  const next = {
+    ...env,
+    HASH_KEY_PREVIOUS: env.HASH_KEY,
+    HASH_KEY: "z".repeat(40),
+  };
+  assert.equal(await oldHashes(next, later), 5);
+  for (const kind of phone)
+    assert.equal((await authenticate(next, bob[kind], later)).kind, kind);
+  await authenticate(next, bob.token, later);
+  assert.equal(await oldHashes(next, later), 0);
+  await account(env, bob.who).signOut();
+  for (const kind of phone)
+    assert.equal(await authenticate(next, bob[kind], later), null, kind);
+});
 test("a concurrent insert makes zone reassignment retry and an old zone cannot log", async () => {
   const env = setup(),
     ann = await join(env, "travel", { zone: "UTC" });

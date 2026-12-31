@@ -144,7 +144,8 @@ export async function authenticate(
   const [current, previous] = candidates(env, kind, token);
   const row = (
     await env.DB.prepare(
-      "SELECT c.id,c.parent,c.hash,c.user_id,c.can_write,c.used_at,u.zone FROM credentials c JOIN users u ON u.id=c.user_id WHERE c.hash IN (?,?) AND c.kind=? AND (c.expires_at IS NULL OR c.expires_at>?) AND (c.kind='mcp' OR c.used_at>?)",
+      // A phone's key lasts while it or its session is in use.
+      "SELECT c.id,c.parent,c.hash,c.user_id,c.can_write,c.used_at,u.zone FROM credentials c JOIN users u ON u.id=c.user_id LEFT JOIN credentials p ON p.id=c.parent AND p.user_id=c.user_id WHERE c.hash IN (?1,?2) AND c.kind=?3 AND (c.expires_at IS NULL OR c.expires_at>?4) AND (c.kind='mcp' OR c.used_at>?5 OR p.used_at>?5)",
     )
       .bind(current, previous, kind, now, now - IDLE)
       .all<{

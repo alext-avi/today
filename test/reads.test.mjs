@@ -10,6 +10,7 @@ import { getPlatformProxy } from "wrangler";
 import { refreshWidgets, widgetsChanged } from "../worker/widgets.ts";
 import { diary } from "../worker/diary.ts";
 import { diagnostics } from "../worker/diagnostics.ts";
+import { authenticate, IDLE, mint } from "../worker/credentials.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const now = new Date("2026-12-25T17:00:00Z");
@@ -251,4 +252,32 @@ test("matching a client receipt uses the request index even with a full event hi
     412,
   );
   assert.ok(rows < 10, "read " + rows);
+});
+test("checking a phone's key reads one row for its session", async () => {
+  const env = { DB: db, HASH_KEY: "h".repeat(40) };
+  const at = now.getTime(),
+    old = at - IDLE - 1000;
+  const session = mint(
+    env,
+    "one",
+    "session",
+    { name: "iPhone", write: true },
+    at,
+  );
+  const siri = () =>
+    mint(
+      env,
+      "one",
+      "log",
+      { name: "Siri", write: true, parent: session.id },
+      old,
+    );
+  const keys = Array.from({ length: 50 }, siri);
+  await db.batch([session, ...keys].map((c) => c.statement));
+  const { result, rows } = await reads((d) =>
+    authenticate({ ...env, DB: d }, keys[0].token, at),
+  );
+  assert.equal(result.kind, "log");
+  // The key, its person and its session, then the key again to record the use.
+  assert.ok(rows <= 5, "read " + rows);
 });
