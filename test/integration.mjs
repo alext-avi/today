@@ -556,6 +556,8 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     await request("/v1/widget", { headers: widget })
   ).json();
   assert.deepEqual(totals.targets, check.targets);
+  assert.equal(totals.hasEntries, true);
+  assert.deepEqual(totals.missingSlots, []);
   assert.ok(!("entries" in totals));
   // A widget that takes pushes posts its token and gets the same totals back.
   const posted = await read(

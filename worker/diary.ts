@@ -20,6 +20,7 @@ import {
 } from "../mobile/nutrients.ts";
 import {
   asShown,
+  widgetHeader,
   credit,
   levels,
   share,
@@ -455,25 +456,48 @@ export function diary(
         : null,
     };
   }
-  async function totals() {
-    const [goals, rows, meals] = await db.batch<Record<string, unknown>>([
+  async function totals(widget = false) {
+    const [goals, rows, meals, reminders] = await db.batch<
+      Record<string, unknown>
+    >([
       goalsQuery(),
       targetsQuery(),
       sql(
-        "SELECT calories,protein,nutrients FROM entries WHERE user_id=? AND day=? AND deleted=0",
+        "SELECT calories,protein,nutrients,slot_id AS slotId FROM entries WHERE user_id=? AND day=? AND deleted=0",
         user,
         day,
       ),
+      ...(widget
+        ? [
+            sql(
+              "SELECT id,name,time,remind,remind_at FROM slots WHERE user_id=? AND remind=1 ORDER BY time,name",
+              user,
+            ),
+          ]
+        : []),
     ]);
-    return asShown(
-      summary(
-        goals.results,
-        rows.results,
-        (
-          meals.results as Pick<Meal, "calories" | "protein" | "nutrients">[]
-        ).map(decode),
+    const header: Partial<ReturnType<typeof widgetHeader>> = reminders
+      ? widgetHeader(
+          meals.results,
+          summarize(
+            reminders.results,
+            meals.results,
+            minutesOf(localTime(now, zone)),
+          ),
+        )
+      : {};
+    return {
+      ...header,
+      ...asShown(
+        summary(
+          goals.results,
+          rows.results,
+          (
+            meals.results as Pick<Meal, "calories" | "protein" | "nutrients">[]
+          ).map(decode),
+        ),
       ),
-    );
+    };
   }
   async function today() {
     const [goals, meals, saved, frequent, pantryRows, slotRows, targetRows] =

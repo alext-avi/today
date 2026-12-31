@@ -109,9 +109,17 @@ Pantry tracks portions you keep on hand. Use save_pantry to add or replace an it
 
 The read-only suggest_pantry tool ranks single portions and pairs by the fraction of remaining minimums covered per calorie. It excludes known excesses and flags unknown maximums in `risks`. Optional filters include `minimums`, `maximums`, `maxCalories` and legacy `minProtein`. It returns up to five ideas. Once all minimums are met it favors single portions. Without goals it uses only explicit limits. In the app, choose I’m hungry and review a portion before logging. The widget and HealthKit export exclude unlogged ideas.
 
+### Home Screen widget headers
+
+Today and Today goals show a short line beside the sunrise when there’s room. It changes in the morning, at noon and at 5 p.m. in your diary’s time zone. The widget keeps its choice while it still applies. You might see a greeting before your first entry, a note about a visible goal, or a reminder for the most recently overdue empty meal slot. A line about all goals includes calories and every pinned goal, even those hidden behind a count.
+
+The widget tries shorter wording before leaving the space empty. It skips the line when goals or current totals are missing, when “as of” appears, or when iOS hides private information. VoiceOver reads a visible line before the pace.
+
+The widget receives whether you’ve logged anything today and the names of empty slots with reminders already due. The Watch gets neither field. Slot names stay out of push payloads and diagnostics.
+
 ### Widgets after a change elsewhere
 
-With server push configured, the Worker asks iOS to refresh the Home Screen widgets when Claude, ChatGPT or another phone changes something they show. It sends one push per burst of changes and about one a minute at most. The push contains no diary data, and the widget then fetches the totals itself. iOS decides when to deliver it, so expect seconds to a few minutes, with no guarantee.
+With server push configured, the Worker asks iOS to refresh the Home Screen widgets when Claude, ChatGPT or another phone changes something they show. It sends one push per burst of changes and about one a minute at most. The push contains no diary data, and the widget then fetches its summary itself. iOS decides when to deliver it, so expect seconds to a few minutes, with no guarantee.
 
 This needs iOS 26 and opening the app or widget once after installing this version. It needs no notification permission. Older iOS versions, offline phones and delayed pushes fall back to the regular refresh, about every 20 minutes. A widget shows the time of its last sync only when that was about an hour ago or more. For the latest totals at any moment, open Today. Apple Watch complications don't receive these pushes. They update when the phone sends the Watch a new summary.
 

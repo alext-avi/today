@@ -14,6 +14,7 @@ import {
 } from "./nutrients";
 import {
   asShown,
+  widgetHeader,
   levels,
   share,
   type Activity,
@@ -599,7 +600,10 @@ export async function cache(d: Today) {
   if (!session) return;
   await Storage.setItem("today", JSON.stringify(d));
   await native?.snapshot(
-    JSON.stringify(asShown({ ...d, targets: d.targets })),
+    JSON.stringify({
+      ...asShown({ ...d, targets: d.targets }),
+      ...widgetHeader(d.entries, d.slots),
+    }),
     endpoint,
     session.widget,
     session.targets,

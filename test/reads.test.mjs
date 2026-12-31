@@ -110,7 +110,7 @@ test("a diagnostics insert into a full table reads under 15 rows", async () => {
 });
 test("the widget reads only today's meals and goals", async () => {
   const { result, rows } = await reads((d) =>
-    diary(d, "one", zone, now).totals(),
+    diary(d, "one", zone, now).totals(true),
   );
   assert.equal(result.protein, 30);
   assert.equal(result.targets[0].amount, 120);

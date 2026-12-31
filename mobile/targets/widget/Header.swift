@@ -1,0 +1,126 @@
+import CryptoKit
+import Foundation
+
+// Separate the choice of subject from the choice of wording. A goal with more
+// wording (e.g. protein) should have exactly the same chance as another goal.
+struct Header {
+  struct Lines: Decodable {
+    var long, short: [String]
+  }
+  private struct Catalog: Decodable {
+    typealias ByTime = [String: Lines]
+    let goalToReach, limit, allGoals: [String: ByTime]
+    let special: [String: [String: Lines]]
+    let nothingLogged, slotMissing: ByTime
+  }
+  private static let catalog = try? JSONDecoder().decode(Catalog.self, from: Data(widgetLines.utf8))
+
+  struct Subject {
+    let id, state: String
+    var name = ""
+    var exact = false
+  }
+  let period: String
+  let subjects: [Subject]
+  private let seed: String
+  static func spoken(_ line: String?, details: String, privateData: Bool) -> String {
+    guard !privateData else { return "Today" }
+    guard let line else { return details }
+    return line + (line.last?.isPunctuation == true ? " " : ". ") + details
+  }
+
+  static func part(_ hour: Int) -> String {
+    hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening"
+  }
+
+  init?(_ s: Summary, date: Date, rows: [DailyTarget], widget: String) {
+    guard s.goals != nil, s.valid(date), s.staleSince(date) == nil,
+      !rows.isEmpty, TimeZone(identifier: s.zone) != nil
+    else { return nil }
+    period = Self.part(s.calendar.component(.hour, from: date))
+    seed = "\(widget)/\(s.day)/\(period)"
+    if s.hasEntries == false {
+      subjects = [Subject(id: "empty", state: "empty")]
+      return
+    }
+    func state(_ t: DailyTarget) -> String { t.state(s.marker(t, date)) }
+    var options = rows.compactMap { t -> Subject? in
+      let key: String
+      switch state(t) {
+      case "Behind": key = "behind"
+      case "On pace": key = "onPace"
+      case "Met": key = "met"
+      case "Within": key = "within"
+      case "Nearing": key = "near"
+      case "Over": key = "over"
+      default: return nil
+      }
+      return Subject(
+        id: t.key, state: key,
+        name: t.key == "vitaminD" ? "vitamin D" : t.label.lowercased(),
+        exact: key == "near" && t.total == t.amount)
+    }
+    // The visible rows may omit goals by size or by the person's choice.
+    let pinned = s.metrics.filter(\.pinned)
+    let minimums = Set(pinned.filter { $0.direction == "min" }.map(state))
+    if !pinned.contains(where: { ["Over", "Incomplete"].contains(state($0)) }) {
+      if minimums == ["Met"] {
+        options.append(Subject(id: "all", state: "met"))
+      } else if minimums.isSubset(of: ["Met", "On pace"]) {
+        options.append(Subject(id: "all", state: "onTrack"))
+      } else if minimums == ["Behind"] {
+        options.append(Subject(id: "all", state: "toGo"))
+      }
+    }
+    if s.hasEntries == true, let slot = s.missingSlots?.last {
+      options.append(Subject(id: "slot", state: "slot", name: slot))
+    }
+    subjects = options
+  }
+
+  // Swift's hashValue changes between launches. Use stable, independent draws.
+  private func draw(_ label: String) -> UInt64 {
+    SHA256.hash(data: Data((seed + "/" + label).utf8)).prefix(8).reduce(0) {
+      ($0 << 8) | UInt64($1)
+    }
+  }
+  func pick(keeping previous: String?) -> Subject? {
+    if let previous, let kept = subjects.first(where: { token($0) == previous }) { return kept }
+    guard !subjects.isEmpty else { return nil }
+    return subjects[Int(draw("subject") % UInt64(subjects.count))]
+  }
+  func token(_ subject: Subject) -> String { String(draw(subject.id)) }
+
+  func choices(_ subject: Subject) -> [String] {
+    guard let catalog = Self.catalog else { return [] }
+    let base: Lines?
+    let key = subject.state
+    switch subject.id {
+    case "empty": base = catalog.nothingLogged[period]
+    case "slot": base = catalog.slotMissing[period]
+    case "all": base = catalog.allGoals[key]?[period]
+    default: base = (catalog.goalToReach[key] ?? catalog.limit[key])?[period]
+    }
+    guard var lines = base else { return [] }
+    if let extra = catalog.special[subject.id]?[key] {
+      lines.long += extra.long
+      lines.short += extra.short
+    }
+    func allowed(_ line: String) -> Bool {
+      !subject.exact || !["room", "left", "under"].contains(where: line.lowercased().contains)
+    }
+    func fill(_ line: String) -> String {
+      if subject.id == "slot" { return line.replacingOccurrences(of: "{slot}", with: subject.name) }
+      let name =
+        line.hasPrefix("{goal}")
+        ? subject.name.prefix(1).uppercased() + subject.name.dropFirst() : subject.name
+      return line.replacingOccurrences(of: "{goal}", with: name)
+    }
+    // Independent ranks keep an already truthful line when reaching a limit.
+    func ranked(_ items: [String]) -> [String] {
+      items.filter(allowed).map { (draw(subject.id + "/" + key + "/" + $0), $0) }
+        .sorted { $0.0 < $1.0 }.map { fill($0.1) }
+    }
+    return Array(ranked(lines.long).prefix(1)) + ranked(lines.short)
+  }
+}

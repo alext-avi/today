@@ -265,6 +265,16 @@ struct Summary: Codable {
   let protein: Double
   let goals: Goals?
   var targets: [DailyTarget]? = nil
+  var hasEntries: Bool?
+  var missingSlots: [String]?
+  // The Watch never needs reminder names, even when the widget fetched this snapshot.
+  var watchJSON: String {
+    var copy = self
+    copy.missingSlots = nil
+    copy.hasEntries = nil
+    guard let data = try? JSONEncoder().encode(copy) else { return "" }
+    return String(decoding: data, as: UTF8.self)
+  }
   var metrics: [DailyTarget] {
     var list = (targets ?? []).filter { $0.nutrient != nil && $0.amount > 0 }
     if let g = goals, g.calories > 0 {

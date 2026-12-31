@@ -418,7 +418,7 @@ const routes = {
             who.kind === "widget" && request.method === "POST"
               ? widgetInput.safeParse(await readJson(request, 1024)).data
               : null;
-          const totals = await store.totals();
+          const totals = await store.totals(true);
           if (who.kind === "widget" && request.method === "POST") {
             const registration =
               device && who.parent

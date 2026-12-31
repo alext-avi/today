@@ -48,7 +48,7 @@ async function setup() {
       env,
       { userId, session },
       { token },
-      await diary(userId).totals(),
+      await diary(userId).totals(true),
       t.now,
     );
   // `during` runs while the server waits for a burst to end.
@@ -600,7 +600,7 @@ test("a fetch that read totals before an undo is corrected later", async () => {
   const { env, t, diary, changed, cron } = await setup();
   const id = crypto.randomUUID();
   await diary().apply("log_meal", meal(id));
-  const old = await diary().totals();
+  const old = await diary().totals(true);
   await diary().apply("remove_meal", { id, revision: 1 });
   // The fetch is saved after the check has read what it was compared with.
   await paused(env, changed, () =>
@@ -619,7 +619,7 @@ test("a fetch that read totals before an undo is corrected later", async () => {
 test("a change while a new phone registers is not lost", async () => {
   const { env, t, diary, changed, fetch, cron } = await setup();
   await fetch("one", null);
-  const old = await diary().totals();
+  const old = await diary().totals(true);
   await diary().apply("log_meal", meal(crypto.randomUUID()));
   await changed();
   await registerWidget(
@@ -898,4 +898,49 @@ test("diagnostics separate APNs acceptance, rejection and transport failure with
       ["transport", 503],
     ],
   );
+});
+
+test("only the widget gets due reminder names and a zero-calorie meal changes its header", async () => {
+  const { diary, t, changed, fetch } = await setup();
+  const d = diary();
+  const header = async () => {
+    const { hasEntries, missingSlots } = await d.totals(true);
+    return [hasEntries, missingSlots];
+  };
+  assert.deepEqual(await header(), [false, []]);
+  await d.apply("save_slot", {
+    name: "Late",
+    time: "08:00",
+    remind: true,
+    remindAt: "11:00",
+  });
+  await d.apply("save_slot", {
+    name: "Early",
+    time: "09:00",
+    remind: true,
+    remindAt: "10:00",
+  });
+  await d.apply("save_slot", {
+    name: "Later",
+    time: "11:30",
+    remind: true,
+    remindAt: "13:00",
+  });
+  assert.deepEqual(await header(), [false, ["Early", "Late"]]);
+  assert.ok(!("missingSlots" in (await d.totals())));
+  assert.deepEqual((await diary("person-two").totals(true)).missingSlots, []);
+  await changed();
+  assert.equal(t.sent.length, 1);
+  await fetch("one", phone);
+  t.now += 120000;
+  const zero = { ...meal("zero-water", 0), protein: 0, slotId: null };
+  const today = await d.apply("log_meal", zero);
+  assert.deepEqual(await header(), [true, ["Early", "Late"]]);
+  await changed();
+  assert.equal(t.sent.length, 2);
+  const slotId = today.slots.find((s) => s.name === "Late").id;
+  await d.apply("update_meal", { ...zero, revision: 1, slotId });
+  assert.deepEqual(await header(), [true, ["Early"]]);
+  await d.apply("remove_meal", { id: zero.id, revision: 2 });
+  assert.deepEqual(await header(), [false, ["Early", "Late"]]);
 });

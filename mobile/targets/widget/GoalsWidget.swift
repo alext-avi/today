@@ -72,7 +72,7 @@ struct GoalsProvider: AppIntentTimelineProvider {
   }
   func timeline(for intent: ChooseGoals, in context: Context) async -> Timeline<GoalsEntry> {
     let base = await withCheckedContinuation { done in
-      Provider().getTimeline(in: context) { done.resume(returning: $0) }
+      Provider(selected: chosen(intent)).getTimeline(in: context) { done.resume(returning: $0) }
     }
     return Timeline(
       entries: base.entries.map { GoalsEntry(today: $0, chosen: chosen(intent)) },
