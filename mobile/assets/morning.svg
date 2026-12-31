@@ -1,0 +1,15 @@
+<!-- The app shows morning-light.png and morning-dark.png: this drawing at 1320 × 552,
+     once in each appearance. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 92">
+  <style>
+    .sky { fill: #bfe3f7 } .far { fill: #79bfe0 } .near { fill: #13567a }
+    @media (prefers-color-scheme: dark) {
+      .sky { fill: #0c3157 } .far { fill: #095fab } .near { fill: #05111e }
+    }
+  </style>
+  <path class="sky" d="M0 0h220v92H0z"/>
+  <path stroke="#ffc971" stroke-width="5" stroke-linecap="round" d="M110 14v8M82 21l4 7M138 21l-4 7M62 41l7 4M158 41l-7 4"/>
+  <circle cx="110" cy="62" r="25" fill="#ffc971"/>
+  <path class="far" d="M0 64q55-22 110 0t110 0v28H0z"/>
+  <path class="near" d="M0 78q60-16 120 0t100-2v16H0z"/>
+</svg>

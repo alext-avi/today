@@ -74,7 +74,6 @@ import {
   sync,
   exportWhenAsked,
   stopExports,
-  endpoint,
   preview,
 } from "./diary";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -107,8 +106,7 @@ export default function App() {
   );
 }
 function Dashboard() {
-  const { s, ink, dim, green, card, soft, dark, amber, mint, stack } =
-    useTheme();
+  const { s, ink, dim, green, card, soft, dark, amber, stack } = useTheme();
   const [loaded, fontError] = useFonts({
     Manrope_500Medium,
     Manrope_700Bold,
@@ -852,24 +850,13 @@ function Dashboard() {
     return <ActivityIndicator style={s.screen} color={green} />;
   if (!key)
     return (
-      <SafeAreaView testID="today-screen" style={s.screen}>
-        <ScrollView
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[s.page, { paddingTop: 80 }]}
-        >
-          {icon(dark ? "moon.fill" : "sun.max.fill", dark ? mint : green, 48)}
-          <Text style={s.h}>{preview ? "Today · Demo" : "Today"}</Text>
-          <Text style={s.body}>
-            Your calories and nutrients, one day at a time.
-          </Text>
-          <Text style={s.small}>{endpoint || "No server configured"}</Text>
-          {blocked ? (
-            <Button text="Try again" disabled={busy} press={start} />
-          ) : (
-            <SignIn busy={busy} enter={enter} />
-          )}
-          {warning}
-        </ScrollView>
+      <SafeAreaView testID="today-screen" edges={["bottom"]} style={s.screen}>
+        <SignIn
+          busy={busy}
+          enter={enter}
+          retry={blocked ? start : undefined}
+          warning={warning}
+        />
       </SafeAreaView>
     );
   if (welcome)

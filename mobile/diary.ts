@@ -342,6 +342,7 @@ export async function api<T = Today>(
             ? " · Ref " +
               response.headers.get("X-Today-Request-Id")!.slice(0, 8)
             : ""),
+        data.code,
       );
     return data;
   } catch (e) {

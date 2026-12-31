@@ -1,6 +1,11 @@
 appId: com.alexanderjthomas.today
 ---
 - launchApp
+- tapOn: "New to Today? Use an invite"
+- assertVisible: "Start your diary"
+- tapOn: "I already have a diary"
+- assertVisible: "Welcome back"
+- tapOn: "Connection details"
 - assertVisible: "http://127.0.0.1:4187"
 - tapOn: "Open demo diary"
 - assertVisible: "Welcome, Demo"

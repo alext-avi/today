@@ -7,6 +7,8 @@ export type Icon = React.ComponentProps<typeof SymbolView>["name"];
 const drawn: Record<string, string> = {
   "chevron.left": "‹",
   "chevron.right": "›",
+  "chevron.down": "⌄",
+  "chevron.up": "⌃",
   xmark: "×",
   "sun.max.fill": "☀",
 };
@@ -84,6 +86,8 @@ export function Field({
   numeric,
   secure,
   capitals,
+  note,
+  wrong,
 }: {
   label: string;
   value: string;
@@ -93,15 +97,26 @@ export function Field({
   secure?: boolean;
   // For names and codes: fixed capitals and no autocorrect.
   capitals?: "words" | "characters";
+  // Help below the box, or what is wrong with what it holds.
+  note?: string;
+  wrong?: boolean;
 }) {
-  const { s } = useTheme();
+  const { s, warning } = useTheme();
   return (
     <View style={[s.fill, { gap: 7 }]}>
       <Text style={s.small}>{label}</Text>
       <TextInput
-        style={s.input}
+        style={[
+          s.input,
+          capitals === "characters" && {
+            fontFamily: "Menlo",
+            letterSpacing: 1,
+          },
+          wrong && { borderColor: warning },
+        ]}
         testID={label}
         accessibilityLabel={label}
+        accessibilityHint={note}
         value={value}
         onChangeText={set}
         onBlur={done}
@@ -110,6 +125,14 @@ export function Field({
         autoCapitalize={capitals ?? (secure ? "none" : "sentences")}
         autoCorrect={!secure && !capitals}
       />
+      {!!note && (
+        <Text
+          accessibilityRole={wrong ? "alert" : undefined}
+          style={[s.small, wrong && { color: warning }]}
+        >
+          {note}
+        </Text>
+      )}
     </View>
   );
 }

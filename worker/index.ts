@@ -16,6 +16,7 @@ import {
 import { createMcpHandler } from "agents/mcp/server";
 import { z } from "zod";
 import { authorize, canWrite } from "./auth.ts";
+import { stopPage } from "./pages.ts";
 import {
   account,
   allowed as within,
@@ -306,7 +307,9 @@ const routes = {
             ? 20
             : 0;
       if (budget && !(await within(env, path, from, budget)))
-        return json({ error: "Too many tries. Wait an hour." }, 429);
+        return path === "/authorize"
+          ? stopPage("hour")
+          : json({ error: "Too many tries. Wait an hour." }, 429);
       if (operator) {
         // Issues invites and reads telemetry. It has no route to anyone's diary.
         if (!matches(env.OPERATOR_KEY, bearer(request)))
@@ -589,7 +592,7 @@ const routes = {
       const resource = env.ORIGIN + "/mcp";
       const oauth = authorizationServer(env);
       if (path === "/authorize" || path === "/apple/callback")
-        return await authorize(request, env, oauth.getOAuthApi(env));
+        return await authorize(request, env, oauth.getOAuthApi(env), trace);
       const tools = async (
         req: Request,
         context: ExecutionContext,
@@ -684,7 +687,9 @@ const routes = {
       if (e instanceof TooLarge)
         return json({ error: "Request too large" }, 413);
       if (e instanceof TooMany)
-        return json({ error: "Too many requests. Wait a minute." }, 429);
+        return path === "/authorize" || path === "/apple/callback"
+          ? stopPage("minute")
+          : json({ error: "Too many requests. Wait a minute." }, 429);
       if (e instanceof Denied)
         return json({ error: e.message, code: e.code }, e.status);
       if (e instanceof Conflict) return json({ error: e.message }, 409);
