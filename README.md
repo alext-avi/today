@@ -54,10 +54,11 @@ After confirming sign-in and MCP access on production and closing the rollback w
 A Worker can answer on two addresses, so nothing that is connected stops working during a move. Do these in order, with this version already deployed:
 
 1. At Apple, add the new domain and `https://NEW-HOST/apple/callback` to the Services ID. Keep the old ones.
-2. In your production config, set `"OTHER_ORIGIN": "https://NEW-HOST"` in `vars`, add `"routes": [{"pattern": "NEW-HOST", "custom_domain": true}]` and keep `"workers_dev": true`. The domain must be in the same Cloudflare account, and the new host must not have a CNAME record yet. If the deploy is refused, check that the deploy token may edit that domain's Workers routes and DNS.
-3. Deploy. Cloudflare creates the DNS record and certificate, and the deploy job checks both addresses.
-4. Build the iPhone app with the new address, and change `TODAY_URL` in `.env.operator`.
-5. Add the new address to each chat app and approve it there. A sign-in works only on the address it was made for. Secret keys work on both.
+2. In your production config, set `"OTHER_ORIGIN": "https://NEW-HOST"` in `vars`, add `"routes": [{"pattern": "NEW-HOST", "custom_domain": true}]` and keep `"workers_dev": true`. The domain must be in the same Cloudflare account. Pick a host that nothing uses: no DNS record of any kind, and not another Worker's domain. The deploy job can replace what is there without asking. If the deploy is refused, check that the deploy token may edit that domain's Workers routes and DNS.
+3. Deploy. Cloudflare creates the DNS record and certificate, and the deploy job checks both addresses. If only the check of the new address fails, the certificate may need longer. Wait and run the job again.
+4. Connect one chat app at the new address, to test the return URL at Apple. Check that an old connection still works.
+5. Build the iPhone app with the new address, and change `TODAY_URL` in `.env.operator`.
+6. Add the new address to each chat app and approve it there. A sign-in works only on the address it was made for, and approving an app on the new address can end its connection on the old one. Secret keys work on both.
 
 Keep the old address for as long as an older app build or chat connection uses it.
 
