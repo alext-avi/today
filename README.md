@@ -51,14 +51,15 @@ After confirming sign-in and MCP access on production and closing the rollback w
 
 ### Move to another address
 
-A Worker can answer on two addresses, so everything that is connected keeps working until you move it. Do these in order, with this version already deployed:
+A Worker can answer on two addresses, so everything that is connected keeps working until you move it. Prove the new address first. Do these in order:
 
-1. At Apple, add the new domain and `https://NEW-HOST/apple/callback` to the Services ID. Keep the old ones.
-2. In your production config, set `"OTHER_ORIGIN": "https://NEW-HOST"` in `vars`, add `"routes": [{"pattern": "NEW-HOST", "custom_domain": true}]` and keep `"workers_dev": true`. The domain must be in the same Cloudflare account. Pick a host that nothing uses: no DNS record of any kind, and not another Worker's domain. The deploy job can replace what is there without asking. If the deploy is refused, check that the deploy token may edit that domain's Workers routes and DNS.
-3. Deploy. Cloudflare creates the DNS record and certificate, and the deploy job checks both addresses. If only the check of the new address fails, the certificate may need longer. Wait and run the job again.
-4. Connect one chat app at the new address, to test the return URL at Apple. Check that another app still works on the old one.
-5. Build the iPhone app with the new address, and change `TODAY_URL` in `.env.operator`.
-6. Add the new address to each chat app and approve it there. A sign-in works only on the address it was made for, and approving an app on the new address can end its connection on the old one. Secret keys work on both.
+1. In Cloudflare, check that NEW-HOST has no DNS record. Then add it to the Worker under Settings → Domains & Routes as a custom domain. The domain must be in the same Cloudflare account. To undo, remove it there.
+2. Open `https://NEW-HOST/health`. A valid certificate and a 421 "Invalid host" mean the address reaches this Worker, which doesn't accept it yet. Don't go on before this works.
+3. At Apple, add NEW-HOST and `https://NEW-HOST/apple/callback` to the Services ID. Keep the old ones. To undo, remove those two.
+4. With this version deployed, set `"OTHER_ORIGIN": "https://NEW-HOST"` in `vars` of your production config and deploy again. The deploy job checks both addresses. To undo, remove the line and deploy. Don't add `routes`: a deploy leaves a domain added in the dashboard alone, and without `routes` the `workers.dev` address stays on.
+5. Test health and an app sign-in on the new address, and connect one chat app there. Check that another app still works on the old one.
+6. Build the iPhone app with the new address, and change `TODAY_URL` in `.env.operator`. To undo, install the earlier build and change it back.
+7. Add the new address to each chat app and approve it there. A sign-in works only on the address it was made for, and approving an app on the new address can end its connection on the old one. Secret keys work on both.
 
 Keep the old address for as long as an older app build or chat connection uses it.
 
