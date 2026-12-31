@@ -152,6 +152,11 @@ test("the server decides whether a meal was saved on an earlier day", async ({
   });
   await button(page, "Log meal").click();
   await expect(field(page, "Food")).toHaveCount(0);
+  // The form can log again once the save, and any text about it, is done.
+  await button(page, /Quick add/).click();
+  await field(page, "Food").fill("More rice");
+  await field(page, "Calories · kcal").fill("90");
+  await expect(button(page, "Log meal")).toBeEnabled();
   await expect(page.getByText(/^Saved on/)).toHaveCount(0);
 });
 test("an edit from the day before keeps its text and says it can't be saved", async ({
