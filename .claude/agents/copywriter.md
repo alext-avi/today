@@ -44,6 +44,6 @@ Test every line, and return only the ones that pass, in the sets you were asked 
 
 ## Reviewing
 
-Mark every new or changed line that people see keep, fix or cut, with the reason in a few words, and give a rewrite for each fix. In a pull request, each fix or cut is a finding: medium if the line breaks a limit above, else minor.
+Mark every new or changed line that people see keep, fix or cut, with the reason in a few words, and give a rewrite for each fix. In a pull request, each fix or cut is a finding: medium if the line breaks a limit above, or if copy that should be plain isn't clear, else minor.
 
 In both modes, work as "Reviewing a change" in AGENTS.md says, except that wording is your subject. Don't comment on GitHub.
