@@ -162,36 +162,44 @@ export const schemas = {
 export type Action = keyof typeof schemas;
 export class Conflict extends Error {}
 export function localDay(date: Date, zone: string) {
-  return new Intl.DateTimeFormat("en-CA", {
+  return dayFormat(zone).format(date);
+}
+const dayFormat = (zone: string) =>
+  new Intl.DateTimeFormat("en-CA", {
     timeZone: zone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).format(date);
-}
-const localTime = (date: Date, zone: string) =>
+  });
+const timeFormat = (zone: string) =>
   new Intl.DateTimeFormat("en-GB", {
     timeZone: zone,
     hourCycle: "h23",
     hour: "2-digit",
     minute: "2-digit",
-  }).format(date);
-// The clock time where the meal was logged, with that place's offset.
-function localStamp(iso: string, zone: string) {
-  const at = new Date(iso);
-  const local = localDay(at, zone) + "T" + localTime(at, zone);
-  const offset = Math.round(
-    (Date.parse(local + "Z") - Math.floor(+at / 60000) * 60000) / 60000,
-  );
-  const size = Math.abs(offset);
-  return (
-    local +
-    at.toISOString().slice(16, 19) +
-    (offset < 0 ? "-" : "+") +
-    String(Math.floor(size / 60)).padStart(2, "0") +
-    ":" +
-    String(size % 60).padStart(2, "0")
-  );
+  });
+const localTime = (date: Date, zone: string) => timeFormat(zone).format(date);
+// Clock times where each meal was logged, with that place's offset. Building a
+// formatter is slow, so a day's meals share one per zone.
+function localStamps() {
+  const formats = new Map<string, Intl.DateTimeFormat[]>();
+  return (iso: string, zone: string) => {
+    const format = formats.get(zone) ?? [dayFormat(zone), timeFormat(zone)];
+    formats.set(zone, format);
+    const at = new Date(iso);
+    const local = format.map((f) => f.format(at)).join("T");
+    const offset =
+      Date.parse(local + "Z") / 60000 - Math.floor(at.getTime() / 60000);
+    const size = Math.abs(offset);
+    return (
+      local +
+      at.toISOString().slice(16, 19) +
+      (offset < 0 ? "-" : "+") +
+      String(Math.floor(size / 60)).padStart(2, "0") +
+      ":" +
+      String(size % 60).padStart(2, "0")
+    );
+  };
 }
 const fields =
   "id,eaten,description,serving,calories,protein,nutrients,estimated,revision";
@@ -498,10 +506,11 @@ export function diary(
         ),
         targetsQuery(),
       ]);
+    const stamp = localStamps();
     const entries = (meals.results as (Meal & { zone: string | null })[]).map(
       ({ zone: logged, ...m }) => ({
         ...decode(m),
-        eaten: localStamp(m.eaten, logged ?? zone),
+        eaten: stamp(m.eaten, logged ?? zone),
         estimated: !!m.estimated,
       }),
     );
@@ -858,6 +867,21 @@ export function diary(
               day,
             ).all<{ id: string }>()
           ).results.map((r) => r.id);
+        // Midnight or a trip can put a retry on another day than its meal. Say so,
+        // or a chat app would log the meal again under a new id.
+        const refuse = async (reason: string) => {
+          const logged = await sql(
+            "SELECT day FROM entries WHERE user_id=? AND id=? AND original=? AND deleted=0",
+            user,
+            args.id,
+            original,
+          ).first<string>("day");
+          return new Conflict(
+            logged && logged !== day
+              ? `This was already logged on ${logged}, so nothing was added. Use a new ID only for another meal.`
+              : reason,
+          );
+        };
         const reply = async (ids: string[]) => {
           const result = await today();
           return {
@@ -890,7 +914,7 @@ export function diary(
           // A lost acknowledgement can outlive the template. Never recreate a removed entry.
           const ids = await committed();
           if (ids.length) return reply(ids);
-          throw new Conflict("Unknown saved meal");
+          throw await refuse("Unknown saved meal");
         }
         const portions: z.infer<typeof food>[] =
           "items" in args
@@ -903,12 +927,12 @@ export function diary(
           // The regular may have grown since this request was saved.
           const prior = await committed();
           if (prior.length) return reply(prior);
-          throw new Conflict("Use a shorter request ID for this regular.");
+          throw await refuse("Use a shorter request ID for this regular.");
         }
         const eaten =
           "eaten" in args && args.eaten ? new Date(args.eaten) : now;
         if (localDay(eaten, zone) !== day)
-          throw new Conflict("Only meals from today can be logged");
+          throw await refuse("Only meals from today can be logged");
         const favorite = "favorite" in args ? args.favorite : undefined;
         // An explicit slot must exist. A default one may have been removed since.
         // Siri only gets the slot it read aloud, never an unspoken default.
@@ -967,7 +991,7 @@ export function diary(
         if (result.meta.changes) return reply(ids);
         const prior = await committed();
         if (!prior.length)
-          throw new Conflict(
+          throw await refuse(
             favorite
               ? "Check the diary and use a new favorite name with space in Regulars."
               : "ID already used or slot unavailable. Check the diary before retrying.",

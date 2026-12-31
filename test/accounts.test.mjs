@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPair } from "jose";
 import { createHash } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { database } from "./database.mjs";
 import { bundleId, fakeApple } from "./apple.mjs";
 import {
@@ -810,10 +812,54 @@ test("a meal keeps the clock time where it was logged", async () => {
   assert.deepEqual(await shown(york), [
     "lunch-denver 2026-12-28T12:30:00-07:00",
   ]);
-  // Totals, reminders and the slot follow the day it was logged on.
+  // Totals follow the day it was logged on.
   assert.equal((await york.totals()).calories, meal.calories);
   await assert.rejects(denver.apply("log_meal", { ...meal, id: "late-id-1" }));
   assert.equal((await york.changes(0))[0].eaten, "2026-12-28T19:30:00.000Z");
+});
+test("a retry after a trip says the meal is already logged", async () => {
+  for (const [from, to, eaten] of [
+    ["America/Denver", "Asia/Kolkata"],
+    ["Asia/Kolkata", "America/Denver"],
+    ["America/Denver", "Asia/Kolkata", "2026-12-28T19:30:00Z"],
+  ]) {
+    const env = setup(),
+      ann = await join(env, "retry", { zone: from });
+    const now = new Date("2026-12-28T20:00:00Z");
+    const at = (zone) => diary(env.DB, ann.who.userId, zone, now);
+    const request = { ...meal, id: "lost-answer", ...(eaten && { eaten }) };
+    await at(from).apply("log_meal", request);
+    await account(env, ann.who).update({ zone: to }, now);
+    await assert.rejects(
+      at(to).apply("log_meal", request),
+      /already logged on 2026-12-2[89], so nothing was added/,
+    );
+    // Another request with that id learns nothing about the meal.
+    await assert.rejects(
+      at(to).apply("log_meal", { ...request, calories: 1 }),
+      (e) => !/already logged on/.test(e.message),
+    );
+    assert.equal((await at(to).today()).entries.length, 0);
+  }
+});
+test("meals from before the zone column get the account's zone", () => {
+  const db = new DatabaseSync(":memory:");
+  const dir = new URL("../worker/migrations/", import.meta.url);
+  const files = readdirSync(dir)
+    .filter((n) => n.endsWith(".sql"))
+    .sort();
+  const cut = files.indexOf("0019_entry_zone.sql");
+  const run = (names) =>
+    names.forEach((n) => db.exec(readFileSync(new URL(n, dir), "utf8")));
+  run(files.slice(0, cut));
+  db.exec(
+    "INSERT INTO users(id,apple_sub,zone,created_at) VALUES('p','a','Asia/Tokyo',0); INSERT INTO entries(user_id,id,day,eaten,description,serving,calories,protein,nutrients,estimated,original) VALUES('p','old-meal','2026-12-28','2026-12-28T03:00:00.000Z','Soup','1 bowl',200,5,'{}',0,'{}')",
+  );
+  const feed = () => db.prepare("SELECT count(*) AS n FROM changes").get().n;
+  const before = feed();
+  run(files.slice(cut));
+  assert.equal(db.prepare("SELECT zone FROM entries").get().zone, "Asia/Tokyo");
+  assert.equal(feed(), before);
 });
 test("a repeated hour keeps the offset it was logged with", async () => {
   const env = setup(),
