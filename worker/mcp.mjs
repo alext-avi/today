@@ -1,3 +1,4 @@
+import versions from "./mcp-catalog.json" with { type: "json" };
 import { McpServer } from "@modelcontextprotocol/server";
 import { schemas, Conflict } from "./diary.ts";
 import { BadGoal } from "./nutrients.ts";
@@ -56,9 +57,11 @@ export function server(diary, write, requestId = "") {
     { name: "today-nutrition", version: "1.1.0" },
     { instructions: grams },
   );
+  const tools = [];
   for (const [action, inputSchema] of Object.entries(schemas)) {
     const read = action === "get_today" || action === "suggest_pantry";
     if (!read && !write) continue;
+    tools.push(action);
     mcp.registerTool(
       action,
       {
@@ -102,7 +105,17 @@ export function server(diary, write, requestId = "") {
       },
       async (args) => {
         try {
-          const result = await diary.apply(action, args);
+          const value = await diary.apply(action, args);
+          const result =
+            action === "get_today"
+              ? {
+                  ...value,
+                  mcpCatalog: {
+                    version: write ? versions.write : versions.read,
+                    tools,
+                  },
+                }
+              : value;
           return {
             content: [{ type: "text", text: JSON.stringify(result) }],
             structuredContent: result,
@@ -125,5 +138,6 @@ export function server(diary, write, requestId = "") {
       },
     );
   }
+  tools.sort();
   return mcp;
 }

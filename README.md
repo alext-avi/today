@@ -80,8 +80,14 @@ A read-only connection omits all write tools. Reconnect with write access if you
 
 After a server update, a client can keep using the tool list it saved earlier. If it lacks `set_target`, `log_items`, `save_items` or a `slotId` field, refresh it:
 
-- **ChatGPT:** open the Today connection under Plugins, choose Refresh and check that the tools changed. Then start a new conversation. Signing in again does not refresh the list. If your workspace manages the plugin, an admin may need to refresh it. OpenAI describes this under [Refresh metadata](https://developers.openai.com/apps-sdk/deploy/testing/).
+- **ChatGPT:** open [Plugins](https://chatgpt.com/plugins), select Today → Settings → Manage app → Refresh tools. Wait for “Tools refreshed”, then start a new conversation. Signing in again does not refresh the list. If your workspace manages the plugin, an admin may need to refresh it. OpenAI describes this under [Refresh metadata](https://developers.openai.com/apps-sdk/deploy/testing/).
 - **Claude Code:** reconnect through /mcp or start a new session.
+
+To check a connection, ask the chat to call `get_today` and compare `mcpCatalog.tools` with the tools it can actually call. A write connection should include `log_items` and `set_target`. A read-only connection should show only `get_today` and `suggest_pantry`. A tool name in the response does not grant access to that tool.
+
+Each connection gets a catalog version for its access level. The deployment summary shows both versions. After changing tool names, schemas, descriptions, annotations or server instructions, run `npm run mcp:catalog` and commit `worker/mcp-catalog.json`. CI checks both versions against MCP discovery. The version helps detect changes to a tool even when its name stays the same.
+
+Personal ChatGPT plugins may require a manual refresh. A local automation can compare the versions from successful production deployments and use Refresh tools when either changes. It requires a signed-in browser. Existing conversations may retain the previous list.
 
 Older tool lists keep working. A meal they log without `slotId` gets a slot by the same rules as any other, described under Meal slots. A list that still requires `slotId` can send null instead, which leaves the meal unassigned, so refresh it.
 

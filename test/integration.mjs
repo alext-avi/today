@@ -341,7 +341,11 @@ for (const name of [
 }
 const call = async (name, args = {}) =>
   (await rpc("tools/call", { name, arguments: args })).structuredContent;
-assert.equal((await call("get_today")).calories, initial.calories);
+const summary = await call("get_today");
+assert.equal(summary.calories, initial.calories);
+assert.deepEqual(summary.mcpCatalog.tools, [...tools].sort());
+assert.match(summary.mcpCatalog.version, /^[0-9a-f]{16}$/);
+assert.ok(!("mcpCatalog" in initial));
 console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
 {
   await request("/v1/diagnostics", {}, 401);
@@ -959,7 +963,12 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   assert.ok(made.createdAt >= finishing, "dates start at the exchange");
   assert.equal(made.usedAt, made.createdAt);
   for (const bearer of [reader.key, readonly.access_token]) {
-    assert.deepEqual(await names(bearer), ["get_today", "suggest_pantry"]);
+    const allowed = await names(bearer);
+    assert.deepEqual(allowed, ["get_today", "suggest_pantry"]);
+    const { mcpCatalog } = (await rpc("tools/call", today, bearer))
+      .structuredContent;
+    assert.deepEqual(mcpCatalog.tools, allowed);
+    assert.notEqual(mcpCatalog.version, summary.mcpCatalog.version);
     const attempt = await fetch(base + "/mcp", {
       ...json(
         {

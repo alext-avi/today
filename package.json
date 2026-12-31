@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "mcp:catalog": "node scripts/mcp-catalog.mjs --write",
     "test": "node --experimental-strip-types --test test/*.test.mjs",
     "dev": "wrangler dev",
     "check": "tsc --noEmit",
