@@ -38,6 +38,9 @@ export function label(date, sequence, pr = "") {
     (pr ? "-PR" + pr : "")
   );
 }
+// Apple refuses a build number it has seen, so a rerun on GitHub adds a part.
+export const appleVersion = (version, attempt) =>
+  Number(attempt) > 1 ? version + "." + attempt : version;
 export function allocate(root, date, pr, run, privateRoot) {
   const day = join(root, date);
   mkdirSync(day, { recursive: true });
@@ -232,13 +235,14 @@ function main() {
   const env = process.env;
   const date = env.TODAY_BUILD_DATE || buildDate();
   if (!/^\d{4}-\d\d-\d\d$/.test(date)) throw Error("Invalid build date");
-  const { id, dir, version } = allocate(
+  const { id, dir, ...reserved } = allocate(
     archive,
     date,
     env.TODAY_PR,
     env.GITHUB_ACTIONS ? Number(env.GITHUB_RUN_NUMBER) : undefined,
     join(mobile, "artifacts"),
   );
+  const version = appleVersion(reserved.version, env.GITHUB_RUN_ATTEMPT);
   const git = (...args) =>
     execFileSync("git", args, { cwd: mobile, encoding: "utf8" }).trim();
   const artifacts = join(mobile, "artifacts", date, id);

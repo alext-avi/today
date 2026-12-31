@@ -251,6 +251,20 @@ gh variable set DEPLOY_ENABLED --body true
 gh workflow run verify.yml --ref main
 ```
 
+### TestFlight
+
+A push to main can also build the iPhone app, sign it and upload it to TestFlight for internal testers. The job waits for the deploy and the simulator build, and skips a commit that main has passed. It is off until you turn it on:
+
+1. In App Store Connect, add the app under its bundle ID. Under Users and Access → Integrations, make a team key with the Admin role. Lower roles can upload but not sign.
+2. In GitHub, make a `testflight` environment that allows only the main branch. An Admin key reaches your whole developer account.
+3. Add these secrets to that environment: `APP_STORE_KEY_ID`, `APP_STORE_ISSUER_ID`, `APP_STORE_KEY` (the text of the .p8 file), `APPLE_TEAM_ID` and `TODAY_SERVER` (the Worker's https address).
+4. Add the repository variable `TESTFLIGHT_ENABLED` with the value `true`. Delete it to stop the builds.
+5. After the first upload, make an internal group in TestFlight with automatic distribution, and add yourself.
+
+Apple checks a build after the upload and reports problems by email, so a passed job doesn't prove the build arrived. A build works for 90 days.
+
+TestFlight builds use Apple's production push service. The Worker sends to one service at a time. With `APNS_ENVIRONMENT` set to `production`, a phone with a build installed from a Mac gets no pushes, and its meal reminders stop too. Set the `APNS_*` secrets once your main phone runs the TestFlight build.
+
 Install the CodeRabbit GitHub App for your repository to activate automatic reviews. Dependabot checks both npm projects and GitHub Actions weekly.
 
 ## Diagnostics
