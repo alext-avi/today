@@ -128,8 +128,20 @@ struct DailyTarget: Codable {
   var nutrient: NutrientKey? { NutrientKey(rawValue: key) }
   var label: String { nutrient?.label ?? key }
   var unit: String { nutrient?.unit ?? "" }
-  var intake: String {
-    quantityTotal(total, unit, unknown: unknown) + " / " + quantity(amount, unit) + " " + unit
+  // Beside the name "Calories", the number needs no unit.
+  var amounts: String {
+    quantityTotal(total, unit, unknown: unknown) + " / " + quantity(amount, unit)
+      + (key == "calories" ? "" : " " + unit)
+  }
+  // A minimum that is met or a maximum that is passed.
+  var outcome: String? {
+    direction == "min" ? (total >= amount ? "met" : nil) : (total > amount ? "over" : nil)
+  }
+  // The name, with a check or an exclamation mark for that. As text, the mark shrinks with
+  // the name. iOS hides private text block by block, so an extra block would give it away.
+  func title(_ redacted: RedactionReasons) -> Text {
+    guard let outcome, !redacted.contains(.privacy) else { return Text(label) }
+    return Text(label) + Text(outcome == "met" ? " ✓" : " !").accessibilityLabel(", " + outcome)
   }
   var missing: String { unknown > 0 ? " · " + String(unknown) + " unknown" : "" }
   // Distance from the pace marker, without the noise of decimal arithmetic.
@@ -137,12 +149,11 @@ struct DailyTarget: Codable {
     ((total - amount * fraction) * 1_000_000).rounded() / 1_000_000
   }
   func state(_ fraction: Double) -> String {
+    if let outcome { return outcome.capitalized }
     if direction == "min" {
-      if total >= amount { return "✓ Met" }
       if unknown > 0 { return "Incomplete" }
       return gap(fraction) < 0 ? "Behind" : "On pace"
     }
-    if total > amount { return "Over" }
     if total >= amount * 0.8 || gap(fraction) > 0 { return "Nearing" }
     return unknown > 0 ? "Incomplete" : "Within"
   }
@@ -288,14 +299,12 @@ struct Summary: Codable {
   func marker(_ t: DailyTarget, _ date: Date) -> Double {
     t.key == "calories" ? elapsed(date) : proteinFraction
   }
-  // Protein until someone chooses. Without that goal, or once it's unpinned, calories. The
-  // push digest deliberately excludes unpinned goals, including their removal.
-  func pace(_ chosen: String?, _ date: Date) -> HeaderPace? {
+  // Protein, or calories without that goal or once it's unpinned. The push digest
+  // deliberately excludes unpinned goals, including their removal.
+  func pace(_ date: Date) -> HeaderPace? {
     guard day.isEmpty || valid(date), goals != nil else { return nil }
     let list = metrics.filter { $0.pinned }
-    let selected = chosen.flatMap { NutrientKey(rawValue: $0) }
-    let key = selected ?? .protein
-    guard let t = list.first(where: { $0.nutrient == key }) ?? list.first(where: { $0.nutrient == .calories }),
+    guard let t = list.first(where: { $0.nutrient == .protein }) ?? list.first(where: { $0.nutrient == .calories }),
       let label = HeaderPace.label(t.key) else { return nil }
     return HeaderPace(t, label: label, fraction: marker(t, date))
   }
@@ -448,6 +457,8 @@ struct PaceBar: View {
   @Environment(\.redactionReasons) private var redacted
   let fraction, marker, added: Double
   let tint, activity: Color
+  // What the bar shows, in words for VoiceOver.
+  let detail: String
   init(_ s: Summary, _ t: DailyTarget, marker: Double, palette: TodayPalette) {
     let calories = t.key == "calories"
     fraction = t.total / t.amount
@@ -455,10 +466,11 @@ struct PaceBar: View {
     self.marker = marker
     tint = calories ? palette.calories : palette.protein
     activity = palette.protein
+    detail = t.direction + ", " + t.detail(marker).replacingOccurrences(of: " · ", with: ", ")
   }
   var spoken: String {
     let share = Int((added * 100).rounded())
-    return "Progress \(Int(fraction*100)) percent, pace \(Int(marker*100)) percent"
+    return detail + ". Progress \(Int(fraction*100)) percent, pace \(Int(marker*100)) percent"
       + (added > 0
         ? ", \(share > 0 ? "\(share)" : "less than 1") percent of the goal from activity" : "")
   }
@@ -477,7 +489,7 @@ struct PaceBar: View {
               x: max(0, geo.size.width - 2) * marker)
         }.opacity(hidden ? 0 : 1)
       }.frame(height: geo.size.height)
-    }.frame(height: 6).accessibilityLabel(hidden ? "Progress hidden" : spoken)
+    }.frame(height: 8).accessibilityElement().accessibilityLabel(hidden ? "Progress hidden" : spoken)
   }
 }
 

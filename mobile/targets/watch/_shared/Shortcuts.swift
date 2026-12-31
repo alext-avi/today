@@ -35,7 +35,7 @@ private func report(_ key: NutrientKey) async -> String {
   let progress =
     s.goals == nil
     ? ""
-    : " Pace is \(quantity(pace*t.amount, t.unit)) \(t.unit). \(t.detail(pace).replacingOccurrences(of:"✓ ",with:""))."
+    : " Pace is \(quantity(pace*t.amount, t.unit)) \(t.unit). \(t.detail(pace))."
   return
     (prefix
     + "\(t.label). \(missing)\(logged) \(t.unit) logged. Daily \(goal) \(quantity(t.amount, t.unit)) \(t.unit)."
