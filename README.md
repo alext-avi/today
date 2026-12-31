@@ -24,7 +24,7 @@ It can't be turned on in production. A Worker accepts the stand-in only when its
 
 ## Host your own Worker
 
-1. Sign in with `npx wrangler login`. Copy wrangler.jsonc to wrangler.local.json. Choose a unique Worker name and set ORIGIN to its HTTPS URL without a trailing slash. Each person's time zone comes from their iPhone at sign-up. All of their clients use it for day boundaries, including daylight saving time.
+1. Sign in with `npx wrangler login`. Copy wrangler.jsonc to wrangler.local.json. Choose a unique Worker name and set ORIGIN to its HTTPS URL without a trailing slash. Each person's time zone comes from their iPhone. All of their clients use it for day boundaries, including daylight saving time.
 2. Create a dedicated D1 database and KV namespace using Wrangler. Set the database name and IDs in your local config. Keep DB and OAUTH_KV as the binding names.
 3. Keep the existing Worker and its credentials active during setup. For an upgrade, test the new Worker on a separate host with its own D1 and KV bindings first. Configure the test and production callback URLs at Apple. Verify an invitation, real iPhone sign-in, MCP approval and sign-out on that host before cutting over. Existing owner-key clients will stop working and the new accounts start empty.
 4. Set up Sign in with Apple in your Apple developer account:
@@ -85,7 +85,7 @@ After a server update, a client can keep using the tool list it saved earlier. I
 
 Older tool lists keep working. A meal they log without `slotId` gets a slot by the same rules as any other, described under Meal slots. A list that still requires `slotId` can send null instead, which leaves the meal unassigned, so refresh it.
 
-For a client that can't use OAuth, open Settings → Connections on iPhone and create a secret key. It can be read-only and can expire. For Claude Code, use `claude mcp add --transport http today https://YOUR-HOST/mcp --header "Authorization: Bearer YOUR-KEY"`. Each key is shown once unless you save it in the iPhone's Keychain. Keep keys out of conversations. The same screen lists every signed-in phone, connected app and key. Revoking one takes effect on its next request.
+For a client that can't use OAuth, open Settings → Connections on iPhone and make a secret key. It can be read-only and can expire. For Claude Code, use `claude mcp add --transport http today https://YOUR-HOST/mcp --header "Authorization: Bearer YOUR-KEY"`. Each key is shown once unless you save it in the iPhone's Keychain. Keep keys out of conversations. The same screen lists every signed-in phone, connected app and key. Revoking one takes effect on its next request.
 
 Try “I had two eggs and sourdough. Log it as an estimate.” Then “Actually it was three eggs.” Use “How would a burrito fit?” for planning. Use get_today, log_meal, log_items, update_meal, remove_meal and set_goals for the diary. If you count activity, get_today shows the base goal, what activity added and the day's total. Ask for more or less with set_activity. Chat apps never see your workouts.
 
@@ -197,11 +197,11 @@ In-app chat is off. It uses a separate, billable OpenAI API key, and the operato
 
 Siri uses separate iPhone credentials for targets, meal logging and favorite edits. Saving and logging together requires both permissions from the same phone session. Revoking that session also revokes its Siri and widget access.
 
-Food, times, goals, saved meals and revisions are private to each person's account. So are today's two activity totals, if you count activity. Each day overwrites the last, and turning it off deletes them. For each day you log a meal, change a goal or count activity, the database also keeps the goals that applied. That calorie goal includes activity, so the calories activity added can be worked out for past days, even after you turn it off. Whoever operates the deployment can read its database. It holds each person's Apple user id, time zone and, if shared, name, but never an email address. Sessions, widget and Siri credentials, secret keys and invite codes are stored only as keyed hashes, and Apple refresh tokens are encrypted. Removed meals are retained as tombstones for sync. Sign out revokes this phone's session and its widget and Siri credentials, and clears local data, including secret keys saved in its Keychain. Those keys keep working until you revoke them. Without a connection you can still clear the phone, then revoke its session from another one. Sign out before you give a phone away. Deleting the app alone leaves the session active until you revoke it. Your diary and Apple Health records stay. After 180 days without use, a phone must sign in again. The widget's and Siri's keys keep working while they or Today itself are in use.
+Food, times, goals, saved meals and revisions are private to each person's account. So are today's two activity totals, if you count activity. Each day overwrites the last, and turning it off deletes them. For each day you log a meal, change a goal or count activity, the database also keeps the goals that applied. That calorie goal includes activity, so the calories activity added can be worked out for past days, even after you turn it off. Whoever operates the deployment can read its database. It holds each person's Apple user id, time zone and, if shared, name, and the time zone each meal was logged in, but never an email address. Sessions, widget and Siri credentials, secret keys and invite codes are stored only as keyed hashes, and Apple refresh tokens are encrypted. Removed meals are retained as tombstones for sync. Sign out revokes this phone's session and its widget and Siri credentials, and clears local data, including secret keys saved in its Keychain. Those keys keep working until you revoke them. Without a connection you can still clear the phone, then revoke its session from another one. Sign out before you give a phone away. Deleting the app alone leaves the session active until you revoke it. Your diary and Apple Health records stay. After 180 days without use, a phone must sign in again. The widget's and Siri's keys keep working while they or Today itself are in use.
 
 Delete account removes your diary, goals, keys, connections and diagnostics from the database and revokes the app's access at Apple. If Apple is unreachable, that step retries hourly for up to 30 days. Samples already in Apple Health stay there. Remove them in the Health app.
 
-Changing time zone under Settings → Account moves the current day's meals to the day they fall on in the new zone. Days already finished in the old zone don't change, even if you switch back. If you count activity, today's total goes back to the base goal until the iPhone sends it again.
+The diary follows your iPhone's time zone. After you travel, open Today once. Until then, widgets, reminders and chat apps keep the old zone. Connected chat apps can see the zone. With two iPhones on one account, the diary follows the one that last changed zone or signed in. The other can take it back under Settings → Account. A meal keeps the day and clock time where you logged it. After you fly west, meals already logged on the next day show again when that day comes. Apple Health stores the exact moment and shows it in the phone's current zone. If you count activity, today's total goes back to the base goal until the iPhone sends it again.
 
 Revoke a lost phone, app or key from another signed-in iPhone. Do not publish deployment config, credentials, health records or screenshots of personal data.
 
@@ -221,7 +221,7 @@ Use the mobile npm scripts for numbered builds. Settings shows the label, e.g. `
 
 - Open `mobile/screenshots/index.html` to browse captures by date and build. Browser and Maestro runs archive success and failure images automatically. From the repository root, use `node scripts/build.mjs add 261227.03 path/to/screenshot.png` for additional synthetic captures of an existing build. Duplicate filenames are rejected.
 - Open `mobile/artifacts/index.html` for local build products, manifests, test output and available debug symbols. Each build records the commit and whether local changes were present. Older groups use capture dates when a build stamp is unavailable. Run `node scripts/build.mjs index` to refresh both indexes.
-- For a provisioned iPhone build, set `EXPO_PUBLIC_SERVER` and `APPLE_TEAM_ID` in your shell and run `npm run build:phone` from mobile. This archives a signed device app locally without installing it. If your generated workspace predates build numbering, regenerate it once with Expo as described above. Direct Xcode builds bypass the catalog.
+- For a provisioned iPhone build, set `APPLE_TEAM_ID` in your shell and run `npm run build:phone` from mobile. With this repository's bundle ID it uses the server in `scripts/phone-server.sh`. With your own, also set `EXPO_PUBLIC_SERVER` in your shell. This build doesn't read `mobile/.env.local`. This archives a signed device app locally without installing it. If your generated workspace predates build numbering, regenerate it once with Expo as described above. Direct Xcode builds bypass the catalog.
 - Both folders are gitignored. Keep signed builds, private logs and personal data local. CI retains synthetic UI captures, reports, failure traces and unsigned simulator builds for seven days. Local archives stay until removed.
 
 ## Automated UI testing
@@ -252,6 +252,21 @@ gh workflow run verify.yml --ref main
 ```
 
 Install the CodeRabbit GitHub App for your repository to activate automatic reviews. Dependabot checks both npm projects and GitHub Actions weekly.
+
+### TestFlight
+
+A push to main can also build the iPhone app, sign it and upload it to TestFlight for internal testers. It waits for the deploy, so deployments must be on, and for the simulator build. It skips a commit that main has passed. Its build number is the usual one with the attempt added, such as 261230.305.1. It is off until you turn it on:
+
+1. In App Store Connect, add the app under its bundle ID. Under Users and Access → Integrations, make a team key with the Admin role. Lower roles can upload but not sign.
+2. In GitHub, make a `testflight` environment that allows only the main branch. Do this before adding any secret or the variable. An Admin key reaches your whole developer account.
+3. Add these secrets to that environment: `APP_STORE_KEY_ID`, `APP_STORE_ISSUER_ID`, `APP_STORE_KEY` (the text of the .p8 file) and `APPLE_TEAM_ID`.
+4. For your own deployment, add the repository variable `TODAY_SERVER` with your Worker's https address. With your own bundle ID the build stops without it.
+5. Add the repository variable `TESTFLIGHT_ENABLED` with the value `true`. Delete it to stop the builds.
+6. After the first upload, make an internal group in TestFlight with automatic distribution, and add yourself.
+
+Apple checks a build after the upload and reports problems by email, so a passed job doesn't prove the build arrived. If an upload fails halfway, rerun all the jobs. Rerunning only the last one repeats the build number. A build works for 90 days.
+
+TestFlight builds use Apple's production push service, and the Worker sends to one service at a time. Set the `APNS_*` secrets, with `APNS_ENVIRONMENT` as `production`, once your main phone runs a TestFlight build. A phone with a build installed from a Mac then gets no pushes. Reminders already on there keep working, but don't turn them off and on again.
 
 ## Diagnostics
 

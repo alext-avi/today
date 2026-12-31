@@ -63,6 +63,7 @@ import {
   scheduleSlots,
   setAlerts,
   day,
+  followZone,
   forgetDevice,
   restore,
   Profile,
@@ -79,12 +80,14 @@ import { ThemeProvider, ThemePicker, useTheme } from "./ui/Theme";
 import { Button, Toggle, Field, confirm, icon } from "./ui/Controls";
 import { SettingsMenu, pages, type Page } from "./ui/Settings";
 import { Metric, wakingFraction } from "./ui/Metric";
-const time = (iso: string, zone: string) =>
-  new Date(iso).toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: zone,
-  });
+// A meal shows the clock time where it was logged. Answers from an older server are in UTC.
+const time = (iso: string, zone: string) => {
+  const utc = iso.endsWith("Z");
+  return new Date(utc ? iso : iso.slice(0, 19) + "Z").toLocaleTimeString(
+    "en-US",
+    { hour: "numeric", minute: "2-digit", timeZone: utc ? zone : "UTC" },
+  );
+};
 const errorText = (e: unknown) =>
   e instanceof TypeError && /fetch|network/i.test(e.message)
     ? "Connection lost. Check your diary or retry this entry when you’re back online."
@@ -151,6 +154,7 @@ function Dashboard() {
     }, true);
   }
   const [panel, setPanel] = useState<Panel>(null),
+    openPanel = useRef(panel),
     // Shows active energy on this phone. Counting it is a separate choice.
     [activity, setActivity] = useState(false),
     [write, setWrite] = useState(false),
@@ -158,6 +162,7 @@ function Dashboard() {
   // Health refused the last read, for example because the phone was locked.
   const [unread, setUnread] = useState(false);
   const [unsent, setUnsent] = useState(false);
+  openPanel.current = panel;
   const [slotId, setSlotId] = useState<string | null>(null);
   const [edit, setEdit] = useState<Entry>(),
     [desc, setDesc] = useState(""),
@@ -381,6 +386,14 @@ function Dashboard() {
     if (action !== "today") setSaving(true);
     let d = await api(k, action, input);
     setData(d);
+    // Another zone can mean another day, where an open form can't be saved. Wait for it.
+    if (action === "today" && !openPanel.current)
+      try {
+        if (await followZone(k, d.zone)) setData((d = await api(k, action)));
+      } catch (e) {
+        if (e instanceof SignedOut) throw e;
+        // The next refresh tries again.
+      }
     noteHealth("");
     // Just chosen on this phone.
     if (counting.current?.id === "" && action === "set_activity" && d.activity)
@@ -1147,7 +1160,6 @@ function Dashboard() {
                 slots={current.slots}
                 draft={slot}
                 setDraft={setSlot}
-                zone={current.zone}
                 busy={busy}
                 save={(action, body) => run(() => refresh(key, action, body))}
                 pushAvailable={!!current.pushAvailable}
@@ -1499,9 +1511,7 @@ function Dashboard() {
                 </View>
                 <Text style={s.small}>
                   {validHours
-                    ? "The calorie marker follows these hours in " +
-                      data?.zone +
-                      ". Nutrient markers follow calories eaten."
+                    ? "The calorie marker follows these hours. Nutrient markers follow calories eaten."
                     : "Enter two times like 07:00 and 23:00, with bedtime later the same day."}
                 </Text>
                 <Button
