@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
-export EXPO_PUBLIC_SERVER="${EXPO_PUBLIC_SERVER:-$(cat ../scripts/phone-server.txt)}"
+EXPO_PUBLIC_SERVER=$(bash ../scripts/phone-server.sh)
+export EXPO_PUBLIC_SERVER
 echo "Server: $EXPO_PUBLIC_SERVER"
 : "${APPLE_TEAM_ID:?Set the Apple developer team ID}"
 : "${TODAY_BUNDLE_VERSION:?Use npm run build:phone}"

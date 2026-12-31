@@ -27,6 +27,13 @@ test("a TestFlight build keeps every permission", () => {
   const empty = signed();
   empty[app]["com.apple.security.application-groups"] = [];
   assert.equal(problems(empty, empty).length, 1);
+  const apart = signed();
+  apart["Today.app/PlugIns/TodayWidget.appex"][
+    "com.apple.security.application-groups"
+  ] = ["y"];
+  assert.deepEqual(problems(apart, apart), [
+    "Today.app/PlugIns/TodayWidget.appex has another app group",
+  ]);
   // Added to the app later, but not to the list.
   const built = signed();
   built[app].camera = true;

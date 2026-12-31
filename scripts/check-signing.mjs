@@ -29,6 +29,14 @@ export function problems(built, signed) {
       ]
         .filter((key) => !has[key] || has[key].length === 0)
         .map((key) => part + " has no " + key);
+      // The parts share data only through the same group.
+      const shared = signed["Today.app"]?.[group] ?? [];
+      if (
+        shared.length &&
+        has[group]?.length &&
+        `${has[group]}` !== `${shared}`
+      )
+        found.push(part + " has another app group");
       if (has["aps-environment"] && has["aps-environment"] !== "production")
         found.push(part + " uses the development push service");
       if (has["get-task-allow"]) found.push(part + " is a development build");

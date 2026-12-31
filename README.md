@@ -221,7 +221,7 @@ Use the mobile npm scripts for numbered builds. Settings shows the label, e.g. `
 
 - Open `mobile/screenshots/index.html` to browse captures by date and build. Browser and Maestro runs archive success and failure images automatically. From the repository root, use `node scripts/build.mjs add 261227.03 path/to/screenshot.png` for additional synthetic captures of an existing build. Duplicate filenames are rejected.
 - Open `mobile/artifacts/index.html` for local build products, manifests, test output and available debug symbols. Each build records the commit and whether local changes were present. Older groups use capture dates when a build stamp is unavailable. Run `node scripts/build.mjs index` to refresh both indexes.
-- For a provisioned iPhone build, set `APPLE_TEAM_ID` in your shell and run `npm run build:phone` from mobile. It uses the server in `scripts/phone-server.txt`. For your own deployment, set `EXPO_PUBLIC_SERVER` in your shell too, because this build doesn't read `mobile/.env.local`. This archives a signed device app locally without installing it. If your generated workspace predates build numbering, regenerate it once with Expo as described above. Direct Xcode builds bypass the catalog.
+- For a provisioned iPhone build, set `APPLE_TEAM_ID` in your shell and run `npm run build:phone` from mobile. With this repository's bundle ID it uses the server in `scripts/phone-server.sh`. With your own, also set `EXPO_PUBLIC_SERVER` in your shell. This build doesn't read `mobile/.env.local`. This archives a signed device app locally without installing it. If your generated workspace predates build numbering, regenerate it once with Expo as described above. Direct Xcode builds bypass the catalog.
 - Both folders are gitignored. Keep signed builds, private logs and personal data local. CI retains synthetic UI captures, reports, failure traces and unsigned simulator builds for seven days. Local archives stay until removed.
 
 ## Automated UI testing
@@ -260,7 +260,7 @@ A push to main can also build the iPhone app, sign it and upload it to TestFligh
 1. In App Store Connect, add the app under its bundle ID. Under Users and Access → Integrations, make a team key with the Admin role. Lower roles can upload but not sign.
 2. In GitHub, make a `testflight` environment that allows only the main branch. Do this before adding any secret or the variable. An Admin key reaches your whole developer account.
 3. Add these secrets to that environment: `APP_STORE_KEY_ID`, `APP_STORE_ISSUER_ID`, `APP_STORE_KEY` (the text of the .p8 file) and `APPLE_TEAM_ID`.
-4. For your own deployment, add the repository variable `TODAY_SERVER` with your Worker's https address. Without it the app uses the address in `scripts/phone-server.txt`.
+4. For your own deployment, add the repository variable `TODAY_SERVER` with your Worker's https address. With your own bundle ID the build stops without it.
 5. Add the repository variable `TESTFLIGHT_ENABLED` with the value `true`. Delete it to stop the builds.
 6. After the first upload, make an internal group in TestFlight with automatic distribution, and add yourself.
 

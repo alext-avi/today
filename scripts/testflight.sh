@@ -17,18 +17,21 @@ archive="$work/Today.xcarchive"
 app="$archive/Products/Applications/Today.app"
 
 if [[ "$1" == build ]]; then
-  export EXPO_PUBLIC_SERVER="${EXPO_PUBLIC_SERVER:-$(cat ../scripts/phone-server.txt)}"
+  EXPO_PUBLIC_SERVER=$(bash ../scripts/phone-server.sh)
+  export EXPO_PUBLIC_SERVER
   [[ "$EXPO_PUBLIC_SERVER" =~ ^https://[a-z0-9.-]+$ ]] || {
     echo "The server must be an https address without a path."; exit 1; }
   echo "Server: $EXPO_PUBLIC_SERVER"
   export EXPO_NO_DOTENV=1
+  # A rerun is another build, so Settings shows its number too.
+  export EXPO_PUBLIC_TODAY_BUILD="$TODAY_BUNDLE_VERSION.${GITHUB_RUN_ATTEMPT:-1}"
   CI=1 npx expo prebuild -p ios --no-install
   (cd ios && pod install)
   # Signing here would make a new development certificate on every run.
   # Apple refuses a build number it has seen, so each attempt gets its own.
   xcodebuild -workspace ios/Today.xcworkspace -scheme Today -configuration Release \
     -destination 'generic/platform=iOS' -archivePath "$archive" \
-    CURRENT_PROJECT_VERSION="$TODAY_BUNDLE_VERSION.${GITHUB_RUN_ATTEMPT:-1}" CODE_SIGNING_ALLOWED=NO \
+    CURRENT_PROJECT_VERSION="$EXPO_PUBLIC_TODAY_BUILD" CODE_SIGNING_ALLOWED=NO \
     archive > "$TODAY_ARTIFACTS/build.log" 2>&1 || { grep "error:" "$TODAY_ARTIFACTS/build.log" | tail -10; exit 1; }
   # The export reads each part's permissions from its signature, so give it one. Innermost first.
   sign() { codesign --force --sign - --generate-entitlement-der ${2:+--entitlements "$2"} "$1"; }
