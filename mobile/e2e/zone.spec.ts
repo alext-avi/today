@@ -102,7 +102,9 @@ test("a phone that comes home after a lost answer brings the diary home", async 
     await r.fetch();
     await r.abort();
   });
-  const lost = abroad.waitForEvent("requestfailed");
+  const lost = abroad.waitForEvent("requestfailed", (r) =>
+    r.url().endsWith("/v1/profile"),
+  );
   await abroad.reload();
   await lost;
   expect(await stored(request)).toBe(away);
