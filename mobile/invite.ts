@@ -1,19 +1,26 @@
-const letters = (text: string) => text.toUpperCase().replace(/[^A-Z0-9]/g, "");
 // What the invite code box shows after an edit turned `old` into `text`: capitals and
 // digits in groups of four, as `npm run invite` prints them.
 export function inviteCode(text: string, old = "") {
-  const now = letters(text),
-    before = letters(old);
+  const kept = text.toUpperCase().replace(/[^A-Z0-9-]/g, "");
+  if (old && kept === old) return old;
+  const letters = kept.replaceAll("-", "");
   const grouped =
-    now
+    letters
       .slice(0, 16)
       .match(/.{1,4}/g)
       ?.join("-") ?? "";
-  // Regrouping while someone fixes a letter in the middle would put the cursor in the
-  // wrong place, so the dashes stay as they are until the box is left.
-  const kept = text.toUpperCase().replace(/[^A-Z0-9-]/g, "");
-  if (old && now === before) return text.length < old.length ? kept : old;
-  const atEnd = now.startsWith(before) || before.startsWith(now);
-  if (atEnd || Math.abs(now.length - before.length) !== 1) return grouped;
-  return now.length > 16 ? old : kept;
+  // How much of the old text is still there, before and after the edit.
+  const shorter = Math.min(kept.length, old.length);
+  let start = 0,
+    end = 0;
+  while (start < shorter && kept[start] === old[start]) start++;
+  while (end < shorter - start && kept.at(-1 - end) === old.at(-1 - end)) end++;
+  // Typed or deleted at the end, or something else was pasted over it.
+  if (!end || (start + end) * 2 <= shorter) return grouped;
+  // An edit in the middle. iOS keeps the cursor's distance from the end, so regrouping
+  // would put it at the wrong letter. The dashes wait until the person leaves the box.
+  return letters.length > 16 ||
+    (letters === old.replaceAll("-", "") && kept.length > old.length)
+    ? old
+    : kept;
 }
