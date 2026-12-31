@@ -857,12 +857,14 @@ export function diary(
           Array.from({ length: count }, (_, i) =>
             i ? args.id + "-" + String(i + 1).padStart(2, "0") : args.id,
           );
+        const requestIds = () =>
+          JSON.stringify(entryIds(action === "log_meal" ? 1 : MAX_ITEMS));
         const committed = async () =>
           (
             await sql(
               "SELECT id FROM entries WHERE user_id=? AND id IN (SELECT value FROM json_each(?)) AND original=? AND day=? AND deleted=0",
               user,
-              JSON.stringify(entryIds(action === "log_meal" ? 1 : MAX_ITEMS)),
+              requestIds(),
               original,
               day,
             ).all<{ id: string }>()
@@ -871,14 +873,14 @@ export function diary(
         // or a chat app would log the meal again under a new id.
         const refuse = async (reason: string) => {
           const logged = await sql(
-            "SELECT day FROM entries WHERE user_id=? AND id=? AND original=? AND deleted=0",
+            "SELECT day FROM entries WHERE user_id=? AND id IN (SELECT value FROM json_each(?)) AND original=? AND deleted=0 LIMIT 1",
             user,
-            args.id,
+            requestIds(),
             original,
           ).first<string>("day");
           return new Conflict(
             logged && logged !== day
-              ? `This was already logged on ${logged}, so nothing was added. Use a new ID only for another meal.`
+              ? `This was already logged on ${logged}, so nothing was added. If this is another meal, log it as a new entry with a new ID.`
               : reason,
           );
         };

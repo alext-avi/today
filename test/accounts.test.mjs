@@ -821,7 +821,7 @@ test("a retry after a trip says the meal is already logged", async () => {
   for (const [from, to, eaten] of [
     ["America/Denver", "Asia/Kolkata"],
     ["Asia/Kolkata", "America/Denver"],
-    ["America/Denver", "Asia/Kolkata", "2026-12-28T19:30:00Z"],
+    ["America/Denver", "Asia/Kolkata", "2026-12-28T17:00:00Z"],
   ]) {
     const env = setup(),
       ann = await join(env, "retry", { zone: from });
@@ -842,6 +842,25 @@ test("a retry after a trip says the meal is already logged", async () => {
     assert.equal((await at(to).today()).entries.length, 0);
   }
 });
+test("a retry after a trip finds a meal whose first food was removed", async () => {
+  const env = setup(),
+    ann = await join(env, "partial", { zone: "America/Denver" });
+  const now = new Date("2026-12-28T20:00:00Z");
+  const at = (zone) => diary(env.DB, ann.who.userId, zone, now);
+  const { protein, ...food } = meal;
+  const item = { ...food, nutrients: { protein } };
+  const request = { id: "two-foods", items: [item, item] };
+  const { logged } = await at("America/Denver").apply("log_items", request);
+  await at("America/Denver").apply("remove_meal", {
+    id: logged[0].id,
+    revision: logged[0].revision,
+  });
+  await account(env, ann.who).update({ zone: "Asia/Kolkata" }, now);
+  await assert.rejects(
+    at("Asia/Kolkata").apply("log_items", request),
+    /already logged on 2026-12-28/,
+  );
+});
 test("meals from before the zone column get the account's zone", () => {
   const db = new DatabaseSync(":memory:");
   const dir = new URL("../worker/migrations/", import.meta.url);
@@ -855,7 +874,8 @@ test("meals from before the zone column get the account's zone", () => {
   db.exec(
     "INSERT INTO users(id,apple_sub,zone,created_at) VALUES('p','a','Asia/Tokyo',0); INSERT INTO entries(user_id,id,day,eaten,description,serving,calories,protein,nutrients,estimated,original) VALUES('p','old-meal','2026-12-28','2026-12-28T03:00:00.000Z','Soup','1 bowl',200,5,'{}',0,'{}')",
   );
-  const feed = () => db.prepare("SELECT count(*) AS n FROM changes").get().n;
+  const feed = () =>
+    db.prepare("SELECT max(seq) AS n FROM entry_changes").get().n;
   const before = feed();
   run(files.slice(cut));
   assert.equal(db.prepare("SELECT zone FROM entries").get().zone, "Asia/Tokyo");
