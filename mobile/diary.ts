@@ -646,12 +646,13 @@ export async function restore(): Promise<Session | null> {
   await Storage.setItem("installed", "1");
   return null;
 }
-// The diary follows the iPhone's time zone. Each phone sends its zone only once per
-// change, so two phones in different places don't switch the diary back and forth.
-// Returns whether the diary changed.
+export const deviceZone = () =>
+  native?.zone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+// The diary follows the iPhone's time zone. Each phone sends its zone only when it
+// changes or someone signs in, so two phones in different places don't switch the diary
+// back and forth. Returns whether the diary changed.
 export async function followZone(token: string, stored: string) {
-  const zone =
-    native?.zone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zone = deviceZone();
   if (!zone || zone === (await Storage.getItem("zone"))) return false;
   if (zone !== stored) await api<Profile>(token, "profile", { zone });
   await Storage.setItem("zone", zone);

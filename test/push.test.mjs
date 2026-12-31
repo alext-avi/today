@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { database, person } from "./database.mjs";
+import { account } from "../worker/accounts.ts";
 import { dispatch, register, reminderPayload } from "../worker/push.ts";
 const destination = {
   installation: crypto.randomUUID(),
@@ -153,6 +154,28 @@ test("a phone that changes accounts, or signs out, stops the earlier alerts", as
   await dispatch(env, at("12:46"), send);
   assert.equal(received.length, 1);
   assert.ok(d);
+});
+test("a day repeated by traveling west has its reminders again", async () => {
+  const { env } = await setup();
+  const who = { userId: "person-one" };
+  let sent = 0;
+  const deliver = async () => (sent++, 200);
+  await account(env, { ...who, zone: "America/New_York" }).update(
+    { zone: "Asia/Tokyo" },
+    at("08:00"),
+  );
+  // 12:45 the next day in Tokyo.
+  await dispatch(env, at("23:45"), deliver);
+  assert.equal(sent, 1);
+  await account(env, { ...who, zone: "Asia/Tokyo" }).update(
+    { zone: "America/New_York" },
+    at("23:50"),
+  );
+  const next = new Date(at("12:45").getTime() + 86400000);
+  await dispatch(env, next, deliver);
+  assert.equal(sent, 2);
+  await dispatch(env, next, deliver);
+  assert.equal(sent, 2);
 });
 test("signing out and in again does not repeat a reminder", async () => {
   const { env } = await setup();

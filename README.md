@@ -85,7 +85,7 @@ After a server update, a client can keep using the tool list it saved earlier. I
 
 Older tool lists keep working. A meal they log without `slotId` gets a slot by the same rules as any other, described under Meal slots. A list that still requires `slotId` can send null instead, which leaves the meal unassigned, so refresh it.
 
-For a client that can't use OAuth, open Settings → Connections → Connect another tool on iPhone and create a secret key. It can be read-only and can expire. For Claude Code, use `claude mcp add --transport http today https://YOUR-HOST/mcp --header "Authorization: Bearer YOUR-KEY"`. Each key is shown once unless you save it in the iPhone's Keychain. Keep keys out of conversations. The same screen lists every signed-in phone, connected app and key. Revoking one takes effect on its next request.
+For a client that can't use OAuth, open Settings → Connections on iPhone and make a secret key. It can be read-only and can expire. For Claude Code, use `claude mcp add --transport http today https://YOUR-HOST/mcp --header "Authorization: Bearer YOUR-KEY"`. Each key is shown once unless you save it in the iPhone's Keychain. Keep keys out of conversations. The same screen lists every signed-in phone, connected app and key. Revoking one takes effect on its next request.
 
 Try “I had two eggs and sourdough. Log it as an estimate.” Then “Actually it was three eggs.” Use “How would a burrito fit?” for planning. Use get_today, log_meal, log_items, update_meal, remove_meal and set_goals for the diary. If you count activity, get_today shows the base goal, what activity added and the day's total. Ask for more or less with set_activity. Chat apps never see your workouts.
 
@@ -201,7 +201,7 @@ Food, times, goals, saved meals and revisions are private to each person's accou
 
 Delete account removes your diary, goals, keys, connections and diagnostics from the database and revokes the app's access at Apple. If Apple is unreachable, that step retries hourly for up to 30 days. Samples already in Apple Health stay there. Remove them in the Health app.
 
-The diary follows your iPhone's time zone. After you travel, open Today once. Until then, widgets, reminders and chat apps keep the old zone. With two iPhones on one account, the one whose zone changed last decides. A change moves the current day's meals to the day they fall on in the new zone. Days already finished in the old zone don't change, even if you switch back. If you count activity, today's total goes back to the base goal until the iPhone sends it again.
+The diary follows your iPhone's time zone. After you travel, open Today once. Until then, widgets, reminders and chat apps keep the old zone. Connected chat apps can see the zone. With two iPhones on one account, the diary follows the one that last changed zone or signed in. The other can take it back under Settings → Account. A change moves the current day's meals to the day they fall on in the new zone. Meals on days already finished in the old zone stay there, even if you switch back. If you count activity, today's total goes back to the base goal until the iPhone sends it again.
 
 Revoke a lost phone, app or key from another signed-in iPhone. Do not publish deployment config, credentials, health records or screenshots of personal data.
 

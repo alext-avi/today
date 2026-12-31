@@ -4,6 +4,7 @@ import {
   api,
   endpoint,
   preview,
+  deviceZone,
   savedKeys,
   SignedOut,
   type Access,
@@ -67,16 +68,15 @@ export function Connections({
     );
   return (
     <>
-      <View style={[s.box, { gap: 6 }]}>
-        <Text style={s.bold}>Claude and ChatGPT</Text>
-        <Text style={s.small}>
-          Add this address there, then choose Continue with Apple. You don’t
-          need a key.
-        </Text>
-        <Text style={s.body} selectable>
-          {endpoint}/mcp
-        </Text>
-      </View>
+      <Text style={s.section}>Connect Claude or ChatGPT</Text>
+      <Text style={s.body}>
+        In Claude or ChatGPT, add this address as a connector. Then choose
+        Continue with Apple. You don’t need a key.
+      </Text>
+      <Text style={s.bold} selectable>
+        {endpoint}/mcp
+      </Text>
+      <Text style={s.section}>Connected</Text>
       {profile.access.map((a) => (
         <View
           key={a.id}
@@ -146,8 +146,9 @@ export function Connections({
             {saved[shown.id]
               ? "Saved in this iPhone’s Keychain."
               : "Copy it now. It can’t be shown again unless you save it."}{" "}
-            Paste it into the tool as its bearer token. Anyone with this key can
-            use it as you.
+            Give the tool this key and the address at the top of this page. If
+            it asks for a bearer token, that’s this key. Anyone with it can use
+            it as you.
           </Text>
           {!preview && !saved[shown.id] && (
             <Button
@@ -171,20 +172,18 @@ export function Connections({
           <Button muted text="Done" press={() => setShown(null)} />
         </View>
       )}
-      {!making && (
-        <Button
-          muted
-          text="Connect another tool"
-          press={() => setMaking(true)}
-        />
-      )}
+      <Text style={s.section}>Other tools</Text>
+      <Text style={s.body}>
+        If a tool can’t use Continue with Apple, give it a secret key instead.
+      </Text>
+      <Button
+        muted
+        text="Make a secret key"
+        expanded={making}
+        press={() => setMaking(!making)}
+      />
       {making && (
         <>
-          <Text style={s.section}>New secret key</Text>
-          <Text style={s.small}>
-            Only for a tool that can’t use Continue with Apple. Give it the
-            address above and this key.
-          </Text>
           <Field label="Key name" value={name} set={setName} />
           <Toggle text="Can change my diary" value={write} change={setWrite} />
           <View style={s.group}>
@@ -224,9 +223,11 @@ export function Connections({
   );
 }
 export function Account({
+  changed,
   leave,
   ...props
 }: Props & {
+  changed: () => Promise<void>;
   leave: () => Promise<void>;
 }) {
   const { token, busy, run, error } = props;
@@ -305,6 +306,22 @@ export function Account({
           )
         }
       />
+      {/* Only when another phone has taken the diary to its own zone. */}
+      {profile.zone !== deviceZone() && (
+        <Button
+          muted
+          text="Use this iPhone’s time zone"
+          disabled={busy}
+          press={() =>
+            run(async () => {
+              show(
+                await api<Profile>(token, "profile", { zone: deviceZone() }),
+              );
+              await changed();
+            })
+          }
+        />
+      )}
       {!!error && <Text style={s.warn}>{error}</Text>}
       {signOut}
       <Button

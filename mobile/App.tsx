@@ -152,6 +152,7 @@ function Dashboard() {
     }, true);
   }
   const [panel, setPanel] = useState<Panel>(null),
+    openPanel = useRef(panel),
     // Shows active energy on this phone. Counting it is a separate choice.
     [activity, setActivity] = useState(false),
     [write, setWrite] = useState(false),
@@ -159,6 +160,7 @@ function Dashboard() {
   // Health refused the last read, for example because the phone was locked.
   const [unread, setUnread] = useState(false);
   const [unsent, setUnsent] = useState(false);
+  openPanel.current = panel;
   const [slotId, setSlotId] = useState<string | null>(null);
   const [edit, setEdit] = useState<Entry>(),
     [desc, setDesc] = useState(""),
@@ -381,7 +383,9 @@ function Dashboard() {
   ) {
     if (action !== "today") setSaving(true);
     let d = await api(k, action, input);
-    if (action === "today")
+    setData(d);
+    // Another zone can mean another day, where an open form can't be saved. Wait for it.
+    if (action === "today" && !openPanel.current)
       try {
         if (await followZone(k, d.zone)) d = await api(k, action);
       } catch (e) {
@@ -1180,6 +1184,7 @@ function Dashboard() {
                 busy={busy}
                 run={run}
                 error={error}
+                changed={() => refresh(key)}
                 leave={leave}
               />
             )}
@@ -1505,9 +1510,7 @@ function Dashboard() {
                 </View>
                 <Text style={s.small}>
                   {validHours
-                    ? "The calorie marker follows these hours in " +
-                      data?.zone +
-                      ". Nutrient markers follow calories eaten."
+                    ? "The calorie marker follows these hours. Nutrient markers follow calories eaten."
                     : "Enter two times like 07:00 and 23:00, with bedtime later the same day."}
                 </Text>
                 <Button

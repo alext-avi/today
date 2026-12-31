@@ -36,6 +36,7 @@ export function Button({
   muted = false,
   disabled = false,
   checked,
+  expanded,
 }: {
   text: string;
   press: () => void;
@@ -43,13 +44,16 @@ export function Button({
   disabled?: boolean;
   // Set for one of a group of choices.
   checked?: boolean;
+  // Set for a button that opens and closes what is below it.
+  expanded?: boolean;
 }) {
   const { s, ink, soft, dim } = useTheme();
   return (
     <Pressable
       accessibilityRole={checked === undefined ? "button" : "radio"}
-      accessibilityState={{ disabled, checked }}
+      accessibilityState={{ disabled, checked, expanded }}
       aria-checked={checked}
+      aria-expanded={expanded}
       disabled={disabled}
       onPress={press}
       style={({ pressed }) => [

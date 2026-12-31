@@ -85,7 +85,7 @@ test("200% text fits a 320px dashboard, settings and meal form", async ({
     await page.getByRole("button", { name, exact: true }).click();
     await expect(page.getByLabel("Back", { exact: true })).toBeVisible();
     const loaded = {
-      Connections: "Connect another tool",
+      Connections: "Make a secret key",
       Account: "Save name",
     }[name];
     if (loaded) await expect(page.getByText(loaded)).toBeVisible();

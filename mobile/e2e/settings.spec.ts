@@ -13,7 +13,7 @@ test("settings pages lead back to where they were opened", async ({ page }) => {
   for (const [name, inside] of [
     ["Goals", "Waking hours"],
     ["Siri and widgets", "Color palette"],
-    ["Connections", "Connect another tool"],
+    ["Connections", "Make a secret key"],
     ["Account", "Save name"],
     ["Diagnostics", "Refresh diagnostics"],
   ]) {
