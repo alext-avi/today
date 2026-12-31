@@ -1,27 +1,39 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { problems } from "../scripts/check-signing.mjs";
-test("a TestFlight build keeps every permission and uses production push", () => {
-  const built = {
-    app: { "aps-environment": "development", health: true, groups: ["a"] },
-    watch: { groups: ["a"] },
-  };
-  const signed = {
-    app: { "aps-environment": "production", health: true, groups: ["a"] },
-    watch: { groups: ["a"], "get-task-allow": false },
-  };
-  assert.deepEqual(problems(built, signed), []);
-  assert.deepEqual(problems(built, { app: signed.app }), [
-    "watch has no groups",
-  ]);
-  assert.deepEqual(
-    problems(built, {
-      ...signed,
-      watch: { groups: [], "get-task-allow": true },
-    }),
-    ["watch has no groups", "watch is a development build"],
+import { parts, problems } from "../scripts/check-signing.mjs";
+const app = "Today.app";
+const signed = () =>
+  Object.fromEntries(
+    Object.entries(parts).map(([part, keys]) => [
+      part,
+      Object.fromEntries(
+        keys.map((key) => [
+          key,
+          key === "aps-environment" ? "production" : ["x"],
+        ]),
+      ),
+    ]),
   );
-  assert.deepEqual(problems(built, built), [
-    "app uses the development push service",
+test("a TestFlight build keeps every permission", () => {
+  assert.deepEqual(problems(signed(), signed()), []);
+  // Lost before the build was signed, so both sides lack it.
+  for (const [part, keys] of Object.entries(parts))
+    for (const key of keys) {
+      const lost = signed();
+      delete lost[part][key];
+      assert.deepEqual(problems(lost, lost), [part + " has no " + key]);
+    }
+  // Added to the app later, but not to the list.
+  const built = signed();
+  built[app].camera = true;
+  assert.deepEqual(problems(built, signed()), [app + " has no camera"]);
+});
+test("a TestFlight build uses production push and no debugging", () => {
+  const wrong = signed();
+  wrong[app]["aps-environment"] = "development";
+  wrong[app]["get-task-allow"] = true;
+  assert.deepEqual(problems(wrong, wrong), [
+    app + " uses the development push service",
+    app + " is a development build",
   ]);
 });

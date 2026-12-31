@@ -205,6 +205,7 @@ jobs:
         with:
           name: testflight-attempt-${{ github.run_attempt }}
           path: today.enc
+          if-no-files-found: error
           retention-days: 1
   testflight:
     needs: testflight-build
@@ -214,21 +215,33 @@ jobs:
     environment: testflight
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-      SEALED: ${{ github.workspace }}/today.enc
     steps:
       # Install nothing here. This machine holds Apple's key.
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      # The build took a while, and a rerun can come much later.
+      - name: Skip a commit that main has passed
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ "$latest" == "$GITHUB_SHA" ]]; then echo "current=true" >> "$GITHUB_OUTPUT"; else echo "::notice::Superseded by $latest"; fi
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           package-manager-cache: false
-      - uses: actions/download-artifact@v8
+      # Outside the checkout, so it can't replace the scripts that hold the key.
+      - if: steps.head.outputs.current == 'true'
+        uses: actions/download-artifact@v8
         with:
           name: ${{ needs.testflight-build.outputs.artifact }}
+          path: ${{ runner.temp }}/sealed
       - name: Sign, check and upload
+        if: steps.head.outputs.current == 'true'
         env:
+          SEALED: ${{ runner.temp }}/sealed/today.enc
           ARCHIVE_PASSWORD: ${{ secrets.ARCHIVE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APP_STORE_KEY: ${{ secrets.APP_STORE_KEY }}

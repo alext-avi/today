@@ -264,7 +264,7 @@ A push to main can also build the iPhone app, sign it and upload it to TestFligh
 5. Add the repository variable `TESTFLIGHT_ENABLED` with the value `true`. Delete it to stop the builds.
 6. After the first upload, make an internal group in TestFlight with automatic distribution, and add yourself.
 
-Apple checks a build after the upload and reports problems by email, so a passed job doesn't prove the build arrived. A build works for 90 days.
+Apple checks a build after the upload and reports problems by email, so a passed job doesn't prove the build arrived. If an upload fails halfway, rerun all the jobs. Rerunning only the last one repeats the build number. A build works for 90 days.
 
 TestFlight builds use Apple's production push service, and the Worker sends to one service at a time. Set the `APNS_*` secrets, with `APNS_ENVIRONMENT` as `production`, once your main phone runs a TestFlight build. A phone with a build installed from a Mac then gets no pushes. Reminders already on there keep working, but don't turn them off and on again.
 

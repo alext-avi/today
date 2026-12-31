@@ -5,25 +5,43 @@ import { readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// `before` and `after` map each part of the app to its permissions.
-export function problems(before, after) {
-  return Object.entries(before).flatMap(([part, wanted]) => {
-    const has = after[part] ?? {};
-    const found = Object.keys(wanted)
-      .filter((key) => !has[key] || has[key].length === 0)
-      .map((key) => part + " has no " + key);
-    if (has["aps-environment"] && has["aps-environment"] !== "production")
-      found.push(part + " uses the development push service");
-    if (has["get-task-allow"]) found.push(part + " is a development build");
-    return found;
-  });
+const group = "com.apple.security.application-groups";
+export const parts = {
+  "Today.app": [
+    group,
+    "aps-environment",
+    "com.apple.developer.applesignin",
+    "com.apple.developer.healthkit",
+    "com.apple.developer.healthkit.background-delivery",
+  ],
+  "Today.app/PlugIns/TodayWidget.appex": [group, "aps-environment"],
+  "Today.app/Watch/TodayWatch.app": [group],
+  "Today.app/Watch/TodayWatch.app/PlugIns/TodayComplications.appex": [group],
+};
+// `built` and `signed` hold each part's permissions before and after Apple's
+// signing. The list above catches one the build lost, `built` one it added since.
+export function problems(built, signed) {
+  return [...new Set([...Object.keys(parts), ...Object.keys(built)])].flatMap(
+    (part) => {
+      const has = signed[part] ?? {};
+      const found = [
+        ...new Set([...(parts[part] ?? []), ...Object.keys(built[part] ?? {})]),
+      ]
+        .filter((key) => !has[key] || has[key].length === 0)
+        .map((key) => part + " has no " + key);
+      if (has["aps-environment"] && has["aps-environment"] !== "production")
+        found.push(part + " uses the development push service");
+      if (has["get-task-allow"]) found.push(part + " is a development build");
+      return found;
+    },
+  );
 }
 function permissions(app) {
-  const parts = readdirSync(app, { recursive: true }).filter((path) =>
+  const inside = readdirSync(app, { recursive: true }).filter((path) =>
     /\.(app|appex)$/.test(path),
   );
   return Object.fromEntries(
-    ["", ...parts].map((part) => {
+    ["", ...inside].map((part) => {
       const plist = execFileSync(
         "codesign",
         ["-d", "--entitlements", "-", "--xml", join(app, part)],
@@ -36,7 +54,7 @@ function permissions(app) {
           input: plist,
         },
       );
-      return ["Today.app/" + part, JSON.parse(json)];
+      return [join("Today.app", part), JSON.parse(json)];
     }),
   );
 }
@@ -44,10 +62,8 @@ if (
   process.argv[1] &&
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-  const [before, after] = process.argv.slice(2).map(permissions);
-  const found = problems(before, after);
-  if (Object.keys(before).length < 4)
-    found.push("A part of the app is missing");
+  const [built, signed] = process.argv.slice(2).map(permissions);
+  const found = problems(built, signed);
   if (found.length) throw Error(found.join("\n"));
-  console.log("Signed for distribution: " + Object.keys(before).join(", "));
+  console.log("Signed for distribution: " + Object.keys(signed).join(", "));
 }
