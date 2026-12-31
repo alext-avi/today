@@ -1,6 +1,6 @@
 import React from "react";
 import { Button } from "./Controls";
-import type { Session } from "../diary";
+import { deviceZone, type Session } from "../diary";
 // Only in an app built for a Worker on this computer. See SignIn.tsx.
 const people = { "test-one": "Test One", "test-two": "Test Two" };
 async function session(person: string): Promise<Session> {
@@ -10,7 +10,7 @@ async function session(person: string): Promise<Session> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       person,
-      zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      zone: deviceZone(),
     }),
   }).catch(() => {
     throw Error(stopped);
