@@ -42,7 +42,7 @@ test("200% text fits a 320px dashboard, settings and meal form", async ({
   });
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto("/");
-  await expect(page.getByText(/By now/)).toBeVisible();
+  await expect(page.getByLabel(/by now/)).toBeVisible();
   const check = async () => {
     const failures = await page.evaluate(async () => {
       await document.fonts.ready;
