@@ -7,10 +7,14 @@ final class Steps: XCTestCase {
     var app = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     let device = XCUIDevice.shared
     let steps = ProcessInfo.processInfo.environment["STEPS"] ?? ""
+    XCTAssertFalse(steps.allSatisfy(\.isWhitespace), "No steps arrived")
     var shots = Set<String>()
     for line in steps.split(separator: "\n") where !line.allSatisfy(\.isWhitespace) {
       let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
       let rest = parts.count > 1 ? parts[1] : ""
+      // An empty name would match the first thing without a label.
+      let complete = !rest.allSatisfy(\.isWhitespace) || ["home", "lock"].contains(parts[0])
+      XCTAssert(complete, "Incomplete step: \(line)")
       // Label or identifier first, then any label that contains the text.
       func find() -> XCUIElement {
         let all = app.descendants(matching: .any)
@@ -42,7 +46,7 @@ final class Steps: XCTestCase {
       // A switch shares its label with the text beside it.
       case "switch": press(app.switches[rest]) { $0.tap() }
       case "hold": press(find()) { $0.press(forDuration: 1.5) }
-      case "see": XCTAssert(find().exists, "Not on the screen: \(rest)")
+      case "see": XCTAssert(find().isHittable, "Not on the screen: \(rest)")
       case "gone":
         let left = app.descendants(matching: .any).matching(
           NSPredicate(format: "identifier == %@ OR label CONTAINS[c] %@", rest, rest)
@@ -63,7 +67,7 @@ final class Steps: XCTestCase {
       // Labels and their order, as VoiceOver gets them. With VoiceOver on, taps and swipes open things.
       case "tree": print("TREE \(rest)\n\(app.debugDescription)\nEND TREE")
       case "shot":
-        XCTAssert(shots.insert(rest).inserted, "Two pictures named \(rest)")
+        XCTAssert(shots.insert(rest.lowercased()).inserted, "Two pictures named \(rest)")
         let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         picture.name = rest
         picture.lifetime = .keepAlways

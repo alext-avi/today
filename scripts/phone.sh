@@ -24,7 +24,8 @@ if ((!status)); then
   plutil -remove TestConfigurations.0.TestTargets.0.DSTROOTPath "$plan"
   TEST_RUNNER_STEPS=$steps run test-without-building -xctestrun "$plan" -resultBundlePath "$out/run.xcresult" || status=$?
 fi
-grep 'error:' "$out/log.txt" | sort -u | head -5 | sed "s/$TODAY_PHONE/<phone>/g; s/$APPLE_TEAM_ID/<team>/g" || true
+# Only Xcode's own errors: the log also holds what was on the screen.
+grep -E '^(/.*: |xcodebuild: )?error: ' "$out/log.txt" | sort -u | head -5 | sed "s/$TODAY_PHONE/<phone>/g; s/$APPLE_TEAM_ID/<team>/g" || true
 [[ -d "$out/run.xcresult" ]] || exit $status
 xcrun xcresulttool export attachments --path "$out/run.xcresult" --output-path "$out" > /dev/null
 # Give the pictures the names from the steps.
