@@ -3,6 +3,7 @@
 # scripts/phone/Steps.swift has every step. Pictures and the log go to mobile/artifacts/phone/<name>, which git ignores.
 # TODAY_PHONE and APPLE_TEAM_ID are the ones for npm run build:phone. AGENTS.md says how to get them.
 set -euo pipefail
+umask 077
 : "${1:?Name this run}" "${TODAY_PHONE:?Set the iPhone identifier}" "${APPLE_TEAM_ID:?Set the Apple developer team ID}"
 [[ "$1" != */* ]] || { echo "Use a name without slashes"; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd)

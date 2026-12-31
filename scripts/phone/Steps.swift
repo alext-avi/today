@@ -15,14 +15,12 @@ final class Steps: XCTestCase {
       // An empty name would match the first thing without a label.
       let complete = !rest.allSatisfy(\.isWhitespace) || ["home", "lock"].contains(parts[0])
       XCTAssert(complete, "Incomplete step: \(line)")
-      // Label or identifier first, then any label that contains the text.
+      // The whole label or identifier. For a part of it, use *, as in: see Log Test soup*
+      let found = app.descendants(matching: .any).matching(
+        NSPredicate(format: "label LIKE %@ OR identifier LIKE %@", rest, rest))
       func find() -> XCUIElement {
-        let all = app.descendants(matching: .any)
-        let exact = all.matching(NSPredicate(format: "label == %@ OR identifier == %@", rest, rest))
-        if exact.firstMatch.waitForExistence(timeout: 10) {
-          return exact.allElementsBoundByIndex.first { $0.isHittable } ?? exact.firstMatch
-        }
-        return all.matching(NSPredicate(format: "label CONTAINS[c] %@", rest)).firstMatch
+        _ = found.firstMatch.waitForExistence(timeout: 10)
+        return found.allElementsBoundByIndex.first { $0.isHittable } ?? found.firstMatch
       }
       // A covered element still has a place on the screen, and a tap there hits what covers it.
       func press(_ element: XCUIElement, _ action: (XCUIElement) -> Void) {
@@ -48,10 +46,8 @@ final class Steps: XCTestCase {
       case "hold": press(find()) { $0.press(forDuration: 1.5) }
       case "see": XCTAssert(find().isHittable, "Not on the screen: \(rest)")
       case "gone":
-        let left = app.descendants(matching: .any).matching(
-          NSPredicate(format: "identifier == %@ OR label CONTAINS[c] %@", rest, rest)
-        ).firstMatch
-        XCTAssert(left.waitForNonExistence(timeout: 10), "Still on the screen: \(rest)")
+        XCTAssert(
+          found.firstMatch.waitForNonExistence(timeout: 10), "Still on the screen: \(rest)")
       case "type": app.typeText(rest)
       case "swipe":
         switch rest {
