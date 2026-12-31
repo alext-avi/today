@@ -125,7 +125,7 @@ Pick a slot in Quick add or when editing a meal, or leave it as No slot. A slot 
 
 Turn on Remind if empty for a slot. Set a separate reminder time, or leave it blank for 30 minutes after the usual time, capped at 23:59. The dashboard prompt opens Quick Add with the slot selected. You can still choose No slot. An unassigned entry does not count toward a slot.
 
-If the day ends while a page is open in the app, the page stays open with what you typed. A new meal is saved on the day you started it, and the form names that day. A meal from the day before can no longer be edited, and its form says so. Chat apps and Siri log meals for the current day only.
+If the day ends while a form is open in the app, it stays open with what you typed. A new meal is saved on the day you started it, and the form names that day. A meal from the day before can no longer be edited, and its form says so. Chat apps and Siri log meals for the current day only.
 
 Notifications are opt-in under Settings → Goals → Meal slots → Notify on this iPhone. Local alerts show the slot name. Remote alerts use a generic message because a notification in transit can arrive after someone else signs in. With server push configured, the Worker checks for any matching non-deleted entry before sending. Without it, iOS schedules local alerts for five calendar dates based on the last refresh. Refresh Today after logging via MCP to cancel a local alert. If you provision push later, switch notifications off and on again to register. Turn them off while connected before retiring the device.
 

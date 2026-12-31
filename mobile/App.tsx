@@ -217,7 +217,8 @@ function Dashboard() {
       ...meal,
     });
     // Today's diary doesn't show it.
-    if (pastDay()) setNotice(`Saved on ${pastDay()}.`);
+    if (pastDay())
+      setNotice((now) => `Saved on ${pastDay()}. ${now}`.trimEnd());
   }
   const isPantry = tab === "Pantry";
   const library = isPantry ? data?.pantry : data?.saved;
@@ -615,7 +616,8 @@ function Dashboard() {
     });
     const interval = setInterval(() => {
       if (data && data.day !== day(data.zone)) {
-        setActive(null);
+        // Not read yet for the new day.
+        setActive(undefined);
         // An open page stays, with everything typed in it. The library has only the
         // day's figures.
         setPanel((now) => (now === "library" ? null : now));
