@@ -172,7 +172,6 @@ jobs:
     env:
       TODAY_BUILD_DATE: ${{ needs.build-date.outputs.date }}
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-      SEALED: ${{ github.workspace }}/today.enc
     defaults:
       run:
         working-directory: mobile
@@ -196,15 +195,15 @@ jobs:
       - name: Build without Apple's key
         if: steps.head.outputs.current == 'true'
         env:
-          EXPO_PUBLIC_SERVER: ${{ secrets.TODAY_SERVER }}
-          ARCHIVE_PASSWORD: ${{ secrets.ARCHIVE_PASSWORD }}
-        run: bash ../scripts/testflight.sh build
-      # Anyone can download this, so it is encrypted. It holds the server's address.
+          # Empty means the address in scripts/phone-server.txt.
+          EXPO_PUBLIC_SERVER: ${{ vars.TODAY_SERVER }}
+        run: bash ../scripts/testflight.sh build "$GITHUB_WORKSPACE/today.tar.gz"
+      # Anyone can download this. It must never hold a secret.
       - if: steps.head.outputs.current == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: testflight-attempt-${{ github.run_attempt }}
-          path: today.enc
+          path: today.tar.gz
           if-no-files-found: error
           retention-days: 1
   testflight:
@@ -237,14 +236,12 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: ${{ needs.testflight-build.outputs.artifact }}
-          path: ${{ runner.temp }}/sealed
+          path: ${{ runner.temp }}/passed
       - name: Sign, check and upload
         if: steps.head.outputs.current == 'true'
         env:
-          SEALED: ${{ runner.temp }}/sealed/today.enc
-          ARCHIVE_PASSWORD: ${{ secrets.ARCHIVE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APP_STORE_KEY: ${{ secrets.APP_STORE_KEY }}
           APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
           APP_STORE_ISSUER_ID: ${{ secrets.APP_STORE_ISSUER_ID }}
-        run: bash scripts/testflight.sh upload
+        run: bash scripts/testflight.sh upload "$RUNNER_TEMP/passed/today.tar.gz"

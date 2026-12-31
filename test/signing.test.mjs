@@ -23,6 +23,10 @@ test("a TestFlight build keeps every permission", () => {
       delete lost[part][key];
       assert.deepEqual(problems(lost, lost), [part + " has no " + key]);
     }
+  // Listed, but without an app group.
+  const empty = signed();
+  empty[app]["com.apple.security.application-groups"] = [];
+  assert.equal(problems(empty, empty).length, 1);
   // Added to the app later, but not to the list.
   const built = signed();
   built[app].camera = true;

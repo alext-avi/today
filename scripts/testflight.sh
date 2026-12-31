@@ -1,24 +1,23 @@
 #!/bin/bash
 # GitHub's TestFlight build, on two machines. The first runs packages from npm and
 # CocoaPods and never holds Apple's key. The second holds it and runs none of them.
+# Usage: testflight.sh build|upload <file that carries the app between them>
 set -euo pipefail
-: "${ARCHIVE_PASSWORD:?Set the password that protects the build between the two jobs}"
-sealed="${SEALED:?Set the path of the encrypted build}"
+passed="${2:?Name the file that carries the app}"
 # Check every setting before the trap. In macOS's bash a missing one would pass after it.
 if [[ "$1" == build ]]; then
   : "${TODAY_BUNDLE_VERSION:?Run scripts/build.mjs first}" "${TODAY_ARTIFACTS:?}"
-  : "${EXPO_PUBLIC_SERVER:?Set the public Worker origin}"
 else
   : "${APPLE_TEAM_ID:?}" "${APP_STORE_KEY:?}" "${APP_STORE_KEY_ID:?}" "${APP_STORE_ISSUER_ID:?}"
 fi
-# The build gets a folder of its own, so nothing in it can point at the key.
-work=$(mktemp -d) private=$(mktemp -d)
-trap 'rm -rf "$work" "$private"' EXIT
+# The build and the signed app get folders of their own, away from the key.
+work=$(mktemp -d) private=$(mktemp -d) signed=$(mktemp -d)
+trap 'rm -rf "$work" "$private" "$signed"' EXIT
 archive="$work/Today.xcarchive"
 app="$archive/Products/Applications/Today.app"
-seal() { openssl enc "$@" -aes-256-cbc -pbkdf2 -iter 600000 -pass env:ARCHIVE_PASSWORD; }
 
 if [[ "$1" == build ]]; then
+  export EXPO_PUBLIC_SERVER="${EXPO_PUBLIC_SERVER:-$(cat ../scripts/phone-server.txt)}"
   [[ "$EXPO_PUBLIC_SERVER" =~ ^https://[a-z0-9.-]+$ ]] || {
     echo "The server must be an https address without a path."; exit 1; }
   export EXPO_NO_DOTENV=1
@@ -38,11 +37,11 @@ if [[ "$1" == build ]]; then
   sign "$app/PlugIns/TodayWidget.appex" targets/widget/generated.entitlements
   sign "$app" ios/Today/Today.entitlements
   node ../scripts/check-release.mjs "$app"
-  tar -czf - -C "$work" Today.xcarchive | seal -out "$sealed"
+  tar -czf "$passed" -C "$work" Today.xcarchive
   exit
 fi
 
-seal -d -in "$sealed" | tar -xpzf - -C "$work"
+tar -xpzf "$passed" -C "$work"
 printf '%s\n' "$APP_STORE_KEY" > "$private/key.p8"
 unset APP_STORE_KEY
 plutil -convert xml1 -o "$private/export.plist" - <<JSON
@@ -54,8 +53,8 @@ xcodebuild -exportArchive -archivePath "$archive" -exportPath "$private/out" \
   -exportOptionsPlist "$private/export.plist" -allowProvisioningUpdates \
   -authenticationKeyPath "$private/key.p8" -authenticationKeyID "$APP_STORE_KEY_ID" \
   -authenticationKeyIssuerID "$APP_STORE_ISSUER_ID"
-ditto -x -k "$private/out/Today.ipa" "$private/app"
-node scripts/check-release.mjs "$private/app/Payload/Today.app"
-node scripts/check-signing.mjs "$app" "$private/app/Payload/Today.app"
+ditto -x -k "$private/out/Today.ipa" "$signed"
+node scripts/check-release.mjs "$signed/Payload/Today.app"
+node scripts/check-signing.mjs "$app" "$signed/Payload/Today.app"
 xcrun altool --upload-app -t ios -f "$private/out/Today.ipa" --api-key "$APP_STORE_KEY_ID" \
   --api-issuer "$APP_STORE_ISSUER_ID" --p8-file-path "$private/key.p8"
