@@ -117,6 +117,42 @@ test("the widget reads only today's meals and goals", async () => {
   // Six meals and one goals row, with room for index lookups but not a second day.
   assert.ok(rows < 12, "read " + rows);
 });
+test("widget reminders scan only this person's slots", async () => {
+  const measure = () => reads((d) => diary(d, "one", zone, now).totals(true));
+  const base = await measure();
+  await db
+    .prepare("UPDATE slots SET remind=1,remind_at='00:00' WHERE user_id='one'")
+    .run();
+  try {
+    const { result, rows } = await reads((d) =>
+      diary(d, "one", zone, now).totals(true),
+    );
+    assert.equal(result.missingSlots.length, 4);
+    // Each due slot costs an index lookup and a table row. The index cursor can read one boundary row from the next user.
+    assert.ok(
+      rows <= base.rows + 2 * result.missingSlots.length,
+      "read " + rows,
+    );
+    await db
+      .prepare(
+        "UPDATE slots SET remind=1,remind_at='00:00' WHERE user_id='two'",
+      )
+      .run();
+    const boundary = (await measure()).rows;
+    assert.ok(boundary <= rows + 1);
+    await db
+      .prepare(
+        "INSERT INTO slots(user_id,id,name,time,remind) SELECT 'two','more-'||id,'Extra '||name,time,1 FROM slots WHERE user_id='one'",
+      )
+      .run();
+    assert.equal((await measure()).rows, boundary);
+  } finally {
+    await db
+      .prepare("DELETE FROM slots WHERE user_id='two' AND id LIKE 'more-%'")
+      .run();
+    await db.prepare("UPDATE slots SET remind=0,remind_at=NULL").run();
+  }
+});
 test("checking widgets after a change does not grow with history", async () => {
   const env = {
     APNS_KEY_ID: "k",

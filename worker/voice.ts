@@ -114,6 +114,7 @@ export function voice(db: D1Database, store: ReturnType<typeof diary>) {
         !!cmd.slotId && logged.some((e) => e.slotId === cmd.slotId);
       return {
         ...(await store.totals()),
+        hasEntries: true,
         confirmedSlotId: inSlot ? cmd.slotId : null,
       };
     }

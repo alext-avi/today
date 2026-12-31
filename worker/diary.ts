@@ -387,7 +387,7 @@ export function diary(
       "SELECT key,amount,direction,pinned FROM nutrient_targets WHERE user_id=? ORDER BY rowid",
       user,
     );
-  // Both routes use the same rollup. Only aggregate fields can leave via widget credentials.
+  // Both routes use the same rollup. The widget separately adds logging status and overdue reminder names.
   function summary(
     goals: Record<string, unknown>[],
     rows: Record<string, unknown>[],

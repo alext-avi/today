@@ -145,7 +145,10 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   await expect(page.getByText("/ 2,340")).toBeVisible();
   await shot("activity-day");
   expect(await filled(page, "day-activity")).toBeCloseTo(640 / 2340, 2);
-  expect(JSON.parse(await page.evaluate("saved")).goals.calories).toBe(2340);
+  const snapshot = JSON.parse(await page.evaluate("saved"));
+  expect(snapshot.goals.calories).toBe(2340);
+  expect(snapshot.hasEntries).toBe((await today(page)).entries.length > 0);
+  expect(snapshot.missingSlots).toEqual([]);
   // Settings edits the base, not the day's total.
   await page.getByLabel("Settings", { exact: true }).click();
   await button(page, "Goals").click();

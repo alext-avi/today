@@ -46,6 +46,8 @@ test("voice favorite confirmation is conditional, atomic and never edits past me
   for (let i = 0; i < 2; i++) {
     const s = await log({ saved, slotId });
     assert.equal(s.calories, 310);
+    assert.equal(s.hasEntries, true);
+    assert.ok(!("missingSlots" in s));
     assert.ok(!("entries" in s));
   }
   await edit({ action: "create", name: "Other", food });

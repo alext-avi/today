@@ -43,7 +43,11 @@ struct Header {
       subjects = [Subject(id: "empty", state: "empty")]
       return
     }
-    func state(_ t: DailyTarget) -> String { t.state(s.marker(t, date)) }
+    func state(_ t: DailyTarget) -> String {
+      let value = t.state(s.marker(t, date))
+      // "Nearing" can be based on a lower bound. It cannot promise room.
+      return value == "Nearing" && t.unknown > 0 ? "Incomplete" : value
+    }
     var options = rows.compactMap { t -> Subject? in
       let key: String
       switch state(t) {
@@ -58,7 +62,7 @@ struct Header {
       return Subject(
         id: t.key, state: key,
         name: t.key == "vitaminD" ? "vitamin D" : t.label.lowercased(),
-        exact: key == "near" && t.total == t.amount)
+        exact: key == "near" && quantity(t.total, t.unit) == quantity(t.amount, t.unit))
     }
     // The visible rows may omit goals by size or by the person's choice.
     let pinned = s.metrics.filter(\.pinned)
@@ -84,6 +88,21 @@ struct Header {
       ($0 << 8) | UInt64($1)
     }
   }
+  // Store one winner per part of the day, including an upcoming part drawn
+  // before the next refresh. Other periods have different seeds.
+  static func winners(
+    _ s: Summary, at date: Date, widget: String, selected: [String], capacity: Int,
+    previous: [String]
+  ) -> [String] {
+    (0...capacity).map { count in
+      let rows = s.shown(selected, limit: count).rows
+      guard let h = Header(s, date: date, rows: rows, widget: widget),
+        let winner = h.pick(keeping: count < previous.count ? previous[count] : nil)
+      else { return "" }
+      return h.token(winner)
+    }
+  }
+
   func pick(keeping previous: String?) -> Subject? {
     if let previous, let kept = subjects.first(where: { token($0) == previous }) { return kept }
     guard !subjects.isEmpty else { return nil }

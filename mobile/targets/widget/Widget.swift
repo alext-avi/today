@@ -51,30 +51,36 @@ struct Provider: TimelineProvider {
 
   // Remember the subject, never the words or slot name. A new reminder or a
   // newly eligible group shouldn't displace a still-valid choice. Each row
-  // count can win ViewThatFits. Only the current entry updates preferences.
+  // count can win ViewThatFits. Carry picks through the timeline in date order.
   private static let lock = NSLock()
-  private func preferences(_ summary: Summary?, _ context: Context, at date: Date) -> [String] {
-    guard let summary, summary.staleSince(date) == nil,
-      let defaults = UserDefaults(suiteName: group) else { return [] }
+  private func timelineEntries(_ dates: [Date], _ summary: Summary?, _ context: Context) -> [Entry] {
+    guard let summary, let defaults = UserDefaults(suiteName: group) else {
+      return dates.map { Entry(date: $0, summary: summary) }
+    }
     let widget = widgetKey(context.family, selected)
     let ids = WidgetChoices.current.ids
     let key = widgetKey(context.family, selected?.compactMap { ids[$0] })
     Self.lock.lock()
     defer { Self.lock.unlock() }
     var picks = defaults.dictionary(forKey: "widgetHeaders") as? [String: [String]] ?? [:]
-    let old = picks[key] ?? []
-    let next = (0...capacity(context.family)).map { count -> String in
-      let rows = summary.shown(selected ?? [], limit: count).rows
-      guard let h = Header(summary, date: date, rows: rows, widget: widget),
-        let subject = h.pick(keeping: count < old.count ? old[count] : nil)
-      else { return "" }
-      return h.token(subject)
+    let saved = picks
+    var rolling: [String: [String]] = [:]
+    let entries = dates.map { date in
+      guard summary.valid(date), summary.staleSince(date) == nil else {
+        return Entry(date: date, summary: summary)
+      }
+      let period = Header.part(summary.calendar.component(.hour, from: date))
+      let bucket = key + "." + period
+      let next = Header.winners(summary, at: date, widget: widget, selected: selected ?? [],
+        capacity: capacity(context.family), previous: rolling[bucket] ?? picks[bucket] ?? [])
+      if rolling[bucket] == nil { picks[bucket] = next }
+      rolling[bucket] = next
+      return Entry(date: date, summary: summary, preferred: next)
     }
-    if next != old && !ids.isEmpty && ids == WidgetChoices.current.ids {
-      picks[key] = next
+    if picks != saved && !ids.isEmpty && ids == WidgetChoices.current.ids {
       defaults.set(picks, forKey: "widgetHeaders")
     }
-    return next
+    return entries
   }
   func placeholder(in context: Context) -> Entry {
     Entry(
@@ -102,18 +108,15 @@ struct Provider: TimelineProvider {
       let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
       // iOS may refresh much later than asked. Until then, the pace keeps moving, in
       // fewer steps because each one is drawn ahead of time.
-      let preferred = preferences(s, context, at: now)
       var dates = (Array(stride(from: 0, through: 60, by: 5)) + [90, 120, 150, 180, 210, 240]).map {
         now.addingTimeInterval(Double($0) * 60)
       }
       // Do not leave a morning greeting on screen after noon.
       for hour in [12, 17] {
         if let boundary = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: now),
-          boundary > now, boundary <= now.addingTimeInterval(3600) { dates.append(boundary) }
+          boundary > now, boundary <= now.addingTimeInterval(4 * 3600) { dates.append(boundary) }
       }
-      var entries = Set(dates).sorted().filter { $0 < midnight }.map {
-        Entry(date: $0, summary: s, preferred: preferred)
-      }
+      var entries = timelineEntries(Set(dates).sorted().filter { $0 < midnight }, s, context)
       entries.append(Entry(date: midnight, summary: nil, rollover: s != nil))
       if let (id, request, replaced) = receipt {
         let result = fresh != nil ? "timeline" : (s?.valid(now) == true ? (replaced ? "superseded" : "cached") : "unavailable")
@@ -154,6 +157,7 @@ struct TodayView: View {
         content(count, spacing: 16, inner: 6)
         content(count, spacing: 10, inner: 4)
         content(count, spacing: 4, inner: 2)
+        content(count, spacing: 4, inner: 2, allowLine: false)
       }
     }.frame(maxWidth: .infinity, maxHeight: .infinity)
       // Beyond these sizes text is cut off instead of getting easier to read.
@@ -196,10 +200,10 @@ struct TodayView: View {
     return header.choices(subject)
   }
 
-  private func content(_ count: Int, spacing: CGFloat, inner: CGFloat) -> some View {
+  private func content(_ count: Int, spacing: CGFloat, inner: CGFloat, allowLine: Bool = true) -> some View {
     VStack(alignment: .leading, spacing: spacing) {
       let shown = ready?.shown(chosen ?? [], limit: count)
-      header(shown?.hidden ?? 0, lines: lines(shown?.rows ?? [], count: count))
+      header(shown?.hidden ?? 0, lines: allowLine ? lines(shown?.rows ?? [], count: count) : [])
       if let s = ready {
         ForEach(shown?.rows ?? [], id: \.key) { t in
           let marker = s.marker(t, entry.date)
