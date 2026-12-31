@@ -83,6 +83,23 @@ test("a refresh with a year of history reads under 500 rows", async () => {
   assert.equal(result.frequent.length, 5);
   assert.ok(rows < 500, "read " + rows);
 });
+test("keeping the day's goals adds little to a change", async () => {
+  const store = (d) => diary(d, "one", "UTC", now);
+  const refresh = await reads((d) => store(d).today());
+  const change = await reads((d) =>
+    store(d).apply("set_target", {
+      key: "calories",
+      amount: 2000,
+      unit: "kcal",
+      direction: "max",
+    }),
+  );
+  assert.ok(change.rows < refresh.rows + 15, "read " + change.rows);
+  const { results } = await db
+    .prepare("SELECT calories FROM day_goals WHERE user_id='one'")
+    .all();
+  assert.deepEqual(results, [{ calories: 2000 }]);
+});
 test("a diagnostics insert into a full table reads under 15 rows", async () => {
   const { rows } = await reads((d) =>
     diagnostics(d).record("test", "app", "today", 200, 1, "one"),

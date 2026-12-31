@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 test("set and persist a waking window", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Settings", { exact: true }).click();
+  await page.getByRole("button", { name: "Goals", exact: true }).click();
   const wake = page.getByLabel("Wake · 24h"),
     bed = page.getByLabel("Bedtime · 24h");
   await wake.fill("06:00");
@@ -17,6 +18,7 @@ test("set and persist a waking window", async ({ page }) => {
   await expect(page.getByText(/ \/ 2,000$/)).toBeVisible();
   await page.reload();
   await page.getByLabel("Settings", { exact: true }).click();
+  await page.getByRole("button", { name: "Goals", exact: true }).click();
   await expect(wake).toHaveValue("06:00");
   await expect(bed).toHaveValue("23:00");
   // The demo day has at least 360 kcal.
@@ -24,6 +26,7 @@ test("set and persist a waking window", async ({ page }) => {
   await save.click();
   await expect(page.getByText("over", { exact: true })).toBeVisible();
   await page.getByLabel("Settings", { exact: true }).click();
+  await page.getByRole("button", { name: "Goals", exact: true }).click();
   await calories.fill("2000");
   await save.click();
   await expect(page.getByText(/ \/ 2,000$/)).toBeVisible();

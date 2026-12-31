@@ -319,10 +319,17 @@ for (const name of [
 {
   // What a client sees over the wire: slots, separate foods and every nutrient.
   const schema = (name) => listing.find((t) => t.name === name).inputSchema;
-  for (const name of ["log_meal", "log_items", "attribute_meal"])
-    assert.ok(schema(name).required.includes("slotId"), name);
-  for (const name of ["update_meal", "log_saved", "save_items"])
+  assert.ok(schema("attribute_meal").required.includes("slotId"));
+  for (const name of [
+    "log_meal",
+    "log_items",
+    "log_saved",
+    "update_meal",
+    "save_items",
+  ]) {
     assert.ok(schema(name).properties.slotId, name);
+    assert.ok(!schema(name).required.includes("slotId"), name);
+  }
   for (const food of [
     schema("log_meal"),
     schema("save_meal"),
@@ -345,6 +352,11 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   });
   assert.ok(fail.isError);
   const ref = fail.content[0].text.match(/Ref ([0-9a-f]{8})/)[1];
+  const goal = await rpc("tools/call", {
+    name: "set_target",
+    arguments: { key: "vitaminD", amount: 20, unit: "kcal", direction: "min" },
+  });
+  const goalRef = goal.content[0].text.match(/Ref ([0-9a-f]{8})/)[1];
   const body = json({
     events: [
       { source: "watch", operation: "sync", status: 503, at: Date.now() },
@@ -357,7 +369,12 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   const events = async (headers = auth) =>
     (await read("/v1/diagnostics", { headers })).events;
   let rows = await events();
-  for (let i = 0; i < 10 && !rows.some((e) => e.id.startsWith(ref)); i++) {
+  for (
+    let i = 0;
+    i < 10 &&
+    ![ref, goalRef].every((r) => rows.some((e) => e.id.startsWith(r)));
+    i++
+  ) {
     await new Promise((r) => setTimeout(r, 100));
     rows = await events();
   }
@@ -365,6 +382,14 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     rows.some(
       (e) =>
         e.id.startsWith(ref) && e.operation === "log_saved" && e.status === 409,
+    ),
+  );
+  assert.ok(
+    rows.some(
+      (e) =>
+        e.id.startsWith(goalRef) &&
+        e.operation === "set_target" &&
+        e.status === 400,
     ),
   );
   assert.ok(
@@ -467,7 +492,35 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     d.goals.calories,
     d.targets.filter((t) => t.key !== "vitaminD").map((t) => [t.key, t.amount]),
   ];
-  const before = kept(await call("get_today"));
+  const start = await call("get_today");
+  const before = kept(start);
+  // A goal it can't set comes back with what to change, and leaves the goals alone.
+  for (const [goal, problem] of [
+    [
+      { key: "vitaminD", amount: 20, unit: "kcal" },
+      /^unit must be g, mg or µg/,
+    ],
+    [{ key: "calories", amount: 2000, unit: "g" }, /^unit must be kcal/],
+    [{ key: "calories", amount: 1999.5 }, /^amount must be a whole number/],
+    [{ key: "calories", amount: 60000 }, /^amount must be .* 1 to 50000/],
+  ]) {
+    const { isError, content } = await rpc("tools/call", {
+      name: "set_target",
+      arguments: { ...goal, direction: "max" },
+    });
+    assert.ok(isError);
+    assert.match(content[0].text, problem);
+  }
+  const { goals, targets } = await call("get_today");
+  assert.deepEqual([goals, targets], [start.goals, start.targets]);
+  assert.deepEqual(
+    await read(
+      "/v1/set_target",
+      json({ key: "calories", amount: 1999.5, direction: "max" }, auth),
+      400,
+    ),
+    { error: "Check the fields and portion amounts." },
+  );
   const vitamin = await call("set_target", {
     key: "vitaminD",
     direction: "min",
@@ -699,10 +752,36 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     bobBefore.calories,
   );
   assert.equal((await call("get_today")).calories, initial.calories);
-  // A client with an older tool list omits slotId.
-  const older = { ...food, id: randomUUID() };
-  assert.equal((await call("log_meal", older)).logged[0].slotId, null);
-  await call("remove_meal", { id: older.id, revision: 1 });
+  // A client with an older tool list omits slotId, and so does one that wasn't
+  // told a slot. "Now" is the closest slot, and its name wins a tie.
+  const { zone } = await read("/v1/account", { headers: auth });
+  const eaten = new Date();
+  const time = eaten.toLocaleTimeString("en-GB", {
+    timeZone: zone,
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const now = (
+    await call("save_slot", { name: "A now slot", time, remind: false })
+  ).slots.find((s) => s.name === "A now slot");
+  for (const [choice, expected] of [
+    [{}, now.id],
+    [{ slotId: "dinner" }, "dinner"],
+    [{ slotId: null }, null],
+  ]) {
+    const meal = { ...food, id: randomUUID(), eaten, ...choice };
+    assert.equal((await call("log_meal", meal)).logged[0].slotId, expected);
+    await call("remove_meal", { id: meal.id, revision: 1 });
+  }
+  // The app leaves it out to mean No slot.
+  const unassigned = { ...food, id: randomUUID() };
+  const fromApp = await read("/v1/log_meal", json(unassigned, auth));
+  assert.equal(
+    fromApp.entries.find((e) => e.id === unassigned.id).slotId,
+    null,
+  );
+  await call("remove_meal", { id: unassigned.id, revision: 1 });
+  await call("remove_slot", { id: now.id, revision: now.revision });
   console.log("Local MCP goal, write, retry, edit and undo passed");
 }
 {

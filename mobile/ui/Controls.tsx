@@ -1,6 +1,35 @@
 import React from "react";
-import { View, Text, Pressable, TextInput, Switch } from "react-native";
+import { Alert, View, Text, Pressable, TextInput, Switch } from "react-native";
+import { SymbolView } from "expo-symbols";
+import { preview } from "../diary";
 import { useTheme } from "./Theme";
+export type Icon = React.ComponentProps<typeof SymbolView>["name"];
+const drawn: Record<string, string> = {
+  "chevron.left": "‹",
+  "chevron.right": "›",
+  xmark: "×",
+  "sun.max.fill": "☀",
+};
+export const icon = (name: Icon, color: string, size = 20) =>
+  preview ? (
+    <Text style={{ color, fontSize: size }}>{drawn[String(name)] ?? "⚙"}</Text>
+  ) : (
+    <SymbolView name={name} tintColor={color} size={size} />
+  );
+export function confirm(
+  title: string,
+  body: string,
+  act: string,
+  then: () => void,
+) {
+  if (preview) {
+    if (window.confirm(title)) then();
+  } else
+    Alert.alert(title, body, [
+      { text: "Cancel" },
+      { text: act, style: "destructive", onPress: then },
+    ]);
+}
 export function Button({
   text,
   press,

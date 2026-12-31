@@ -34,17 +34,33 @@ export const setTarget = targetSchema.extend({
 });
 export const removeTarget = z.strictObject({ key: nutrient });
 export const mode = direction;
+// Chat apps get this message, so it says what to change. Never put what was sent in it.
+export class BadGoal extends SyntaxError {}
 export function convert(t: z.infer<typeof setTarget>) {
-  const unit = t.key === "calories" ? "kcal" : catalog[t.key][1];
   const scales = { g: 1000000, mg: 1000, µg: 1, "\u03bcg": 1, ug: 1 };
   if (t.key === "calories") {
-    if (t.unit && t.unit !== "kcal") throw new SyntaxError();
-    return z.int().min(1).max(50000).parse(t.amount);
+    if (t.unit && t.unit !== "kcal")
+      throw new BadGoal("unit must be kcal for Calories, or left out.");
+    if (!z.int().min(1).max(50000).safeParse(t.amount).success)
+      throw new BadGoal(
+        "amount must be a whole number of kcal from 1 to 50000 for Calories.",
+      );
+    return t.amount;
   }
-  if (t.unit === "kcal" || unit === "kcal") throw new SyntaxError();
+  const [name, unit] = catalog[t.key];
+  if (t.unit === "kcal")
+    throw new BadGoal(
+      `unit must be g, mg or µg for ${name}, or left out for ${unit}.`,
+    );
   const n = t.unit ? (t.amount * scales[t.unit]) / scales[unit] : t.amount;
-  if (Math.abs(n - round(n)) > 1e-8) throw new SyntaxError();
-  return amount.positive().parse(round(n));
+  if (
+    Math.abs(n - round(n)) > 1e-8 ||
+    !amount.positive().safeParse(round(n)).success
+  )
+    throw new BadGoal(
+      `amount for ${name}, converted to ${unit}, must be from 0.001 to 1000000 with up to three decimals.`,
+    );
+  return round(n);
 }
 export function values(food: { protein?: number; nutrients?: Values }): Values {
   const map = { ...food.nutrients };

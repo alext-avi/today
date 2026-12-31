@@ -89,7 +89,7 @@ test("twenty items keep their order and every id can be edited", async () => {
     { id: long + "x", slotId: null, items: many },
     { id, slotId: null, items: [...many, milk] },
     { id, slotId: null, items: [] },
-    { id, items },
+    { id },
     { id, slotId: null, items: [{ ...milk, protein: 3 }] },
   ])
     await assert.rejects(d.apply("log_items", bad));
@@ -345,7 +345,7 @@ test("the previous Worker's Siri edit can't erase separate foods after a rollbac
   assert.equal(usual.slotId, "breakfast");
 });
 
-test("tool listing asks for a slot and items while older calls still work", async () => {
+test("tool listing leaves the slot to the server and older calls still work", async () => {
   const { d } = setup();
   const mcp = server(d, true);
   const tools = mcp._registeredTools;
@@ -353,15 +353,20 @@ test("tool listing asks for a slot and items while older calls still work", asyn
     tools[name].inputSchema["~standard"].jsonSchema.input({
       target: "draft-2020-12",
     });
-  assert.ok(listed("log_meal").required.includes("slotId"));
   assert.ok(!("favorite" in listed("log_meal").properties));
   const schema = listed("log_items");
-  assert.deepEqual(schema.required.sort(), ["id", "items", "slotId"]);
+  assert.deepEqual(schema.required.sort(), ["id", "items"]);
   assert.ok(
     "fiber" in schema.properties.items.items.properties.nutrients.properties,
   );
-  assert.ok(!listed("log_saved").required.includes("slotId"));
-  // The wording is what makes a model separate foods and ask about slots.
+  // A required slot makes a model send null whenever it is unsure.
+  for (const name of ["log_meal", "log_items", "log_saved"]) {
+    assert.ok(listed(name).properties.slotId, name);
+    assert.ok(!listed(name).required.includes("slotId"), name);
+    assert.match(tools[name].description, /null only if they ask for no slot/);
+    assert.match(tools[name].description, /set eaten if they ate earlier/);
+  }
+  // The wording is what makes a model separate foods and leave the slot out.
   for (const name of ["log_items", "save_items"])
     assert.match(
       tools[name].description,
@@ -370,9 +375,14 @@ test("tool listing asks for a slot and items while older calls still work", asyn
   for (const name of ["log_items", "log_meal"])
     assert.match(
       tools[name].description,
-      /ambiguous, ask.*Never choose one from the time/,
+      /ambiguous, ask.*Otherwise leave slotId out/,
     );
   assert.match(tools.log_meal.description, /two or more, use log_items/);
+  // A "Breakfast burrito" that is usually lunch stays lunch.
+  assert.match(
+    tools.log_saved.description,
+    /user names a slot, or if the regular has no slotId and its name says one/,
+  );
   for (const [name, tool] of Object.entries(tools))
     assert.ok(tool.description, name);
   const old = await tools.log_meal.inputSchema["~standard"].validate({

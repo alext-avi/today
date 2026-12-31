@@ -19,7 +19,7 @@ import {
   type Principal,
   type VaultEnv,
 } from "./credentials.ts";
-import { Conflict, localDay } from "./diary.ts";
+import { Conflict, keepGoals, localDay } from "./diary.ts";
 export type AccountEnv = VaultEnv & AppleEnv;
 const HOUR = 3600000,
   DAY = 24 * HOUR;
@@ -334,6 +334,8 @@ export function account(env: AccountEnv, who: Principal) {
             )
             .bind(JSON.stringify(moves), userId),
         );
+        // Does nothing unless the new zone was stored.
+        queries.push(keepGoals(db, userId, localDay(now, zone), zone));
       }
       if (queries.length) {
         const done = await db.batch(queries);

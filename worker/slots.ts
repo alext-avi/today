@@ -61,6 +61,21 @@ export function reminderTime(time: string, override: unknown) {
     String(due % 60).padStart(2, "0")
   );
 }
+export const minutesOf = (clock: string) => {
+  const [h, m] = clock.split(":").map(Number);
+  return h * 60 + m;
+};
+// The slot a meal most likely belongs to. Rows come in time order, so the
+// earlier slot wins a tie. Further away than two hours, it's anyone's guess.
+export function nearest(rows: { id: string; time: string }[], clock: string) {
+  let best: string | null = null,
+    gap = 121;
+  for (const { id, time } of rows) {
+    const away = Math.abs(minutesOf(time) - minutesOf(clock));
+    if (away < gap) [best, gap] = [id, away];
+  }
+  return best;
+}
 export function summarize(
   rows: Record<string, unknown>[],
   entries: { slotId?: string | null }[],
@@ -69,8 +84,6 @@ export function summarize(
   return rows.map((row) => {
     const count = entries.filter((e) => e.slotId === row.id).length;
     const remindAt = reminderTime(String(row.time), row.remind_at);
-    const [h, m] = remindAt.split(":").map(Number);
-    const due = h * 60 + m;
     return {
       id: row.id,
       name: row.name,
@@ -80,7 +93,7 @@ export function summarize(
       remind: !!row.remind,
       count,
       remindAt,
-      missing: !!row.remind && count === 0 && minutes >= due,
+      missing: !!row.remind && count === 0 && minutes >= minutesOf(remindAt),
     };
   });
 }
