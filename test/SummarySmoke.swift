@@ -339,10 +339,14 @@ struct SummarySmoke {
     precondition(!save(answer(700, 3)), "equal totals end it")
     precondition(!save(answer(900, 60)), "a push a minute later refreshes each widget once")
     precondition(saved()?.calories == 900)
-    DispatchQueue.concurrentPerform(iterations: 50) { n in
-      _ = SummaryStore(defaults: defaults).save(answer(n, 100 + Double(n)))
+    for round in 1...500 {
+      let second = 100 + Double(round)
+      let pair = [answer(1, second), answer(2, second + 0.5)]
+      DispatchQueue.concurrentPerform(iterations: 2) {
+        _ = SummaryStore(defaults: UserDefaults(suiteName: suite)).save(pair[$0])
+      }
+      precondition(saved()?.calories == 2, "answers saved at the same moment leave the newest")
     }
-    precondition(saved()?.calories == 49, "answers saved at the same moment leave the newest")
     print("Widgets that refresh together end up with the newest totals")
     print("The widget header speaks the pace of one metric")
     print("Widgets show the chosen goals and count the hidden ones")
