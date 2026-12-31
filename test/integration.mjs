@@ -345,6 +345,11 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   });
   assert.ok(fail.isError);
   const ref = fail.content[0].text.match(/Ref ([0-9a-f]{8})/)[1];
+  const goal = await rpc("tools/call", {
+    name: "set_target",
+    arguments: { key: "vitaminD", amount: 20, unit: "kcal", direction: "min" },
+  });
+  const goalRef = goal.content[0].text.match(/Ref ([0-9a-f]{8})/)[1];
   const body = json({
     events: [
       { source: "watch", operation: "sync", status: 503, at: Date.now() },
@@ -357,7 +362,12 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   const events = async (headers = auth) =>
     (await read("/v1/diagnostics", { headers })).events;
   let rows = await events();
-  for (let i = 0; i < 10 && !rows.some((e) => e.id.startsWith(ref)); i++) {
+  for (
+    let i = 0;
+    i < 10 &&
+    ![ref, goalRef].every((r) => rows.some((e) => e.id.startsWith(r)));
+    i++
+  ) {
     await new Promise((r) => setTimeout(r, 100));
     rows = await events();
   }
@@ -365,6 +375,14 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     rows.some(
       (e) =>
         e.id.startsWith(ref) && e.operation === "log_saved" && e.status === 409,
+    ),
+  );
+  assert.ok(
+    rows.some(
+      (e) =>
+        e.id.startsWith(goalRef) &&
+        e.operation === "set_target" &&
+        e.status === 400,
     ),
   );
   assert.ok(
@@ -467,7 +485,35 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     d.goals.calories,
     d.targets.filter((t) => t.key !== "vitaminD").map((t) => [t.key, t.amount]),
   ];
-  const before = kept(await call("get_today"));
+  const start = await call("get_today");
+  const before = kept(start);
+  // A goal it can't set comes back with what to change, and leaves the goals alone.
+  for (const [goal, problem] of [
+    [
+      { key: "vitaminD", amount: 20, unit: "kcal" },
+      /^unit must be g, mg or µg/,
+    ],
+    [{ key: "calories", amount: 2000, unit: "g" }, /^unit must be kcal/],
+    [{ key: "calories", amount: 1999.5 }, /^amount must be a whole number/],
+    [{ key: "calories", amount: 60000 }, /^amount must be .* 1 to 50000/],
+  ]) {
+    const { isError, content } = await rpc("tools/call", {
+      name: "set_target",
+      arguments: { ...goal, direction: "max" },
+    });
+    assert.ok(isError);
+    assert.match(content[0].text, problem);
+  }
+  const { goals, targets } = await call("get_today");
+  assert.deepEqual([goals, targets], [start.goals, start.targets]);
+  assert.deepEqual(
+    await read(
+      "/v1/set_target",
+      json({ key: "calories", amount: 1999.5, direction: "max" }, auth),
+      400,
+    ),
+    { error: "Check the fields and portion amounts." },
+  );
   const vitamin = await call("set_target", {
     key: "vitaminD",
     direction: "min",
