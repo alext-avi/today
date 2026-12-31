@@ -142,7 +142,7 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   await expect(page.getByLabel("Calories · kcal")).toHaveValue("1700");
   await button(page, "Close setup").click();
   await expect(added).toBeVisible();
-  await expect(page.getByText("/ 2,340 kcal")).toBeVisible();
+  await expect(page.getByText("/ 2,340")).toBeVisible();
   await shot("activity-day");
   expect(await filled(page, "day-activity")).toBeCloseTo(640 / 2340, 2);
   expect(JSON.parse(await page.evaluate("saved")).goals.calories).toBe(2340);
@@ -160,7 +160,7 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   await page.getByRole("radio", { name: "Lower" }).click();
   await expect(parts(page, /base \+ 500 activity/)).toBeVisible();
   await button(page, "Stop counting activity").click();
-  await expect(page.getByText("/ 1,700 kcal")).toBeVisible();
+  await expect(page.getByText("/ 1,700")).toBeVisible();
   await expect(added).toHaveCount(0);
 });
 
@@ -412,7 +412,7 @@ for (const how of ["stopping", "a chat app stopping it"])
           data: { level: "off" },
         });
         await button(page, "Close setup").click();
-        await expect(page.getByText("/ 1,800 kcal")).toBeVisible();
+        await expect(page.getByText("/ 1,800")).toBeVisible();
       }
       expect(await page.evaluate(() => localStorage.getItem("counting"))).toBe(
         null,
@@ -492,7 +492,7 @@ test("hourly updates run only while this phone counts activity", async ({
 }) => {
   await phone(page, { moving: 600, other: 200 });
   await page.goto("/");
-  await expect(page.getByText("/ 1,800 kcal")).toBeVisible();
+  await expect(page.getByText("/ 1,800")).toBeVisible();
   expect(await page.evaluate("hourly")).toBeNull();
   await turnOn(page);
   await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
@@ -608,5 +608,5 @@ test("starting in the background waits until Today is open", async ({
     Object.assign(globalThis, { opened: true });
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  await expect(page.getByText("/ 1,800 kcal")).toBeVisible();
+  await expect(page.getByText("/ 1,800")).toBeVisible();
 });

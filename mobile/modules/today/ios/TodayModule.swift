@@ -84,6 +84,11 @@ public final class TodayModule: Module {
       await TodayPushDelegate.unregister()
       UNUserNotificationCenter.current().removeAllDeliveredNotifications()
     }
+    // iOS keeps the old zone in memory for an app that is open while it changes.
+    Function("zone") { () -> String in
+      NSTimeZone.resetSystemTimeZone()
+      return TimeZone.current.identifier
+    }
     Function("slotAlertsEnabled") { MealReminders.enabled }
     AsyncFunction("enableSlotAlerts") { (enabled: Bool) async throws -> Bool in
       try await MealReminders.enable(enabled)

@@ -13,7 +13,7 @@ test("settings pages lead back to where they were opened", async ({ page }) => {
   for (const [name, inside] of [
     ["Goals", "Waking hours"],
     ["Siri and widgets", "Color palette"],
-    ["Connections", "New secret key"],
+    ["Connections", "Make a secret key"],
     ["Account", "Save name"],
     ["Diagnostics", "Refresh diagnostics"],
   ]) {
@@ -45,7 +45,7 @@ test("goals that aren't saved are never dropped without asking", async ({
     return answer ? d.accept() : d.dismiss();
   });
   await page.goto("/");
-  await expect(page.getByText(/By now/)).toBeVisible();
+  await expect(page.getByLabel(/by now/)).toBeVisible();
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
   const calories = page.getByLabel("Calories · kcal");
@@ -92,7 +92,7 @@ test("goals that aren't saved are never dropped without asking", async ({
   await expect(calories).toHaveValue("2200");
   await calories.fill("1900");
   await click("Save goals");
-  await expect(page.getByText(/ \/ 1,900 kcal/)).toBeVisible();
+  await expect(page.getByText("/ 1,900")).toBeVisible();
   expect(asked).toHaveLength(4);
 });
 
@@ -118,7 +118,7 @@ test("a slow save can't close a page opened since, and Goals waits for it", asyn
   await hold("save_slot");
   await hold("set_goals");
   await page.goto("/");
-  await expect(page.getByText(/By now/)).toBeVisible();
+  await expect(page.getByLabel(/by now/)).toBeVisible();
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
   const back = page.getByLabel("Back", { exact: true });
@@ -151,7 +151,7 @@ test("a slow save can't close a page opened since, and Goals waits for it", asyn
   await page.getByLabel("Close", { exact: true }).click();
   await expect(calories).toHaveCount(0);
   answer();
-  await expect(page.getByText(/ \/ 1,900 kcal/)).toBeVisible();
+  await expect(page.getByText("/ 1,900")).toBeVisible();
   expect(asked).toEqual([]);
   // An edit made after tapping Save goals stays, still unsaved.
   await page.getByLabel("Settings", { exact: true }).click();
@@ -186,7 +186,7 @@ test("diagnostics opened while an account page loads still arrive", async ({
     await r.continue();
   });
   await page.goto("/");
-  await expect(page.getByText(/By now/)).toBeVisible();
+  await expect(page.getByLabel(/by now/)).toBeVisible();
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
   await page.getByLabel("Settings", { exact: true }).click();
@@ -209,7 +209,7 @@ test("a page that waited keeps the error of a failed save", async ({
     await r.fulfill({ status: 500, json: { error: "Not saved. Try again." } });
   });
   await page.goto("/");
-  await expect(page.getByText(/By now/)).toBeVisible();
+  await expect(page.getByLabel(/by now/)).toBeVisible();
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
   await page.getByLabel("Settings", { exact: true }).click();
@@ -236,7 +236,7 @@ test("diagnostics opened during a sign-out don't load", async ({ page }) => {
     if (r.method() === "GET" && r.url().endsWith("/v1/diagnostics")) loaded++;
   });
   await page.goto("/");
-  await expect(page.getByText(/By now/)).toBeVisible();
+  await expect(page.getByLabel(/by now/)).toBeVisible();
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
   await page.getByLabel("Settings", { exact: true }).click();

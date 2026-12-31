@@ -14,8 +14,10 @@ test("names, secret keys, sign-out and account deletion", async ({ page }) => {
   await page.getByLabel("Back").click();
   await page.getByRole("button", { name: "Connections" }).click();
   await expect(page.getByText(/^This iPhone · Signed in/)).toBeVisible();
-  await expect(page.getByText("Create key")).toBeVisible();
-
+  // Claude and ChatGPT need only the address, so the key form stays out of the way.
+  await expect(page.getByText(/You don’t need a key/)).toBeVisible();
+  await expect(page.getByText("Create key")).toHaveCount(0);
+  await page.getByText("Make a secret key").click();
   await page.getByLabel("Key name").fill("Desk script");
   await page.getByText("Create key").click();
   const secret = page.getByTestId("secret-key");
@@ -87,6 +89,7 @@ test("a confirmed revoke waits for a refresh already running", async ({
   await page.goto("/");
   await page.getByLabel("Settings", { exact: true }).click();
   await page.getByRole("button", { name: "Connections", exact: true }).click();
+  await page.getByText("Make a secret key").click();
   await page.getByLabel("Key name").fill("Lost laptop");
   await page.getByText("Create key").click();
   await expect(page.getByTestId("access-Lost laptop")).toBeVisible();
@@ -127,6 +130,7 @@ test("a key issued while the panel closes is shown once on reopening", async ({
     await ready;
     await route.continue();
   });
+  await page.getByText("Make a secret key").click();
   await page.getByLabel("Key name").fill("Delayed key");
   const started = page.waitForRequest("**/v1/create_key");
   await page.getByText("Create key").click();

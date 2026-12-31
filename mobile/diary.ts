@@ -138,6 +138,7 @@ export function flush(key: string) {
 }
 export const native = requireOptionalNativeModule<{
   voiceEstimates: () => boolean;
+  zone: () => string;
   setVoiceEstimates: (enabled: boolean) => void;
   registerPush: () => Promise<string>;
   unregisterPush: () => Promise<void>;
@@ -616,6 +617,7 @@ export async function forgetDevice() {
       "today",
       "activity",
       "counting",
+      "zone",
       "export",
       "cursor",
       installationKey,
@@ -643,6 +645,22 @@ export async function restore(): Promise<Session | null> {
   await forgetDevice();
   await Storage.setItem("installed", "1");
   return null;
+}
+export const deviceZone = () =>
+  native?.zone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+// The diary follows the iPhone's time zone. Each phone sends its zone only when it
+// changes or someone signs in, so two phones in different places don't switch the diary
+// back and forth. Returns whether the diary changed.
+export async function followZone(token: string, stored: string) {
+  const zone = deviceZone();
+  if (!zone || zone === (await Storage.getItem("zone"))) return false;
+  if (zone !== stored) {
+    // If the answer is lost, the next refresh compares the zones again.
+    await Storage.removeItem("zone");
+    await api<Profile>(token, "profile", { zone });
+  }
+  await Storage.setItem("zone", zone);
+  return zone !== stored;
 }
 export async function sync(key: string) {
   const bridge = native;

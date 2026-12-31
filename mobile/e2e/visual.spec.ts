@@ -42,7 +42,7 @@ test("200% text fits a 320px dashboard, settings and meal form", async ({
   });
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto("/");
-  await expect(page.getByText(/By now/)).toBeVisible();
+  await expect(page.getByLabel(/by now/)).toBeVisible();
   const check = async () => {
     const failures = await page.evaluate(async () => {
       await document.fonts.ready;
@@ -84,9 +84,10 @@ test("200% text fits a 320px dashboard, settings and meal form", async ({
     await check();
     await page.getByRole("button", { name, exact: true }).click();
     await expect(page.getByLabel("Back", { exact: true })).toBeVisible();
-    const loaded = { Connections: "New secret key", Account: "Save name" }[
-      name
-    ];
+    const loaded = {
+      Connections: "Make a secret key",
+      Account: "Save name",
+    }[name];
     if (loaded) await expect(page.getByText(loaded)).toBeVisible();
     await check();
     await page.getByLabel("Back", { exact: true }).click();
