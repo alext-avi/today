@@ -75,6 +75,8 @@ export type Today = {
   protein: number;
   slots?: MealSlot[];
   entries: Entry[];
+  // After logging: the meal's entries that are on this day.
+  logged?: Entry[];
   saved: Regular[];
   pantry?: (Food & { name: string; available: boolean })[];
   suggestions?: {

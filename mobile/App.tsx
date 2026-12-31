@@ -91,6 +91,14 @@ const time = (iso: string, zone: string) => {
     { hour: "numeric", minute: "2-digit", timeZone: utc ? zone : "UTC" },
   );
 };
+const dayName = (on: string) =>
+  new Date(on).toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+const onePortion = "1 serving";
 const errorText = (e: unknown) =>
   e instanceof TypeError && /fetch|network/i.test(e.message)
     ? "Connection lost. Check your diary or retry this entry when you’re back online."
@@ -193,7 +201,9 @@ function Dashboard() {
   // The day a meal being edited is on.
   const [editDay, setEditDay] = useState("");
   const blank =
-    !edit && !desc.trim() && !cal && !Object.values(amounts).some(Boolean);
+    !edit &&
+    portion === onePortion &&
+    ![desc, cal, favorite, ...Object.values(amounts)].some((v) => v.trim());
   useEffect(() => {
     if (!blank) setStarted((at) => at ?? new Date());
   }, [blank]);
@@ -201,25 +211,15 @@ function Dashboard() {
   function pastDay() {
     if (!data || !started) return "";
     const on = edit ? editDay : day(data.zone, started);
-    if (on === day(data.zone)) return "";
-    return new Date(on).toLocaleDateString("en-US", {
-      weekday: "long",
-      month: "long",
-      day: "numeric",
-      timeZone: "UTC",
-    });
+    return on === day(data.zone) ? "" : dayName(on);
   }
-  async function log(action: "log_meal" | "log_items", meal: object) {
-    await refresh(key, action, {
+  const log = (action: "log_meal" | "log_items", meal: object) =>
+    refresh(key, action, {
       id: requestId.current,
       // Also before midnight, so that a retry after it is the same request.
       eaten: started?.toISOString(),
       ...meal,
     });
-    // Today's diary doesn't show it.
-    if (pastDay())
-      setNotice((now) => `Saved on ${pastDay()}. ${now}`.trimEnd());
-  }
   const isPantry = tab === "Pantry";
   const library = isPantry ? data?.pantry : data?.saved;
   function template(f?: Food & { name: string; available?: boolean }) {
@@ -421,6 +421,9 @@ function Dashboard() {
     if (action !== "today") setSaving(true);
     let d = await api(k, action, input);
     setData(d);
+    // The server put the meal on an earlier day, so today's diary doesn't show it.
+    const savedOn =
+      started && d.logged?.length === 0 && dayName(day(d.zone, started));
     // Another zone can mean another day, where an open form can't be saved. Wait for it.
     if (action === "today" && !openPanel.current)
       try {
@@ -542,6 +545,7 @@ function Dashboard() {
         noteHealth("Diary saved. Apple Health sync will retry on refresh.");
       }
     }
+    if (savedOn) setNotice((now) => `Saved on ${savedOn}. ${now}`.trimEnd());
     void flush(k);
   }
   const [blocked, setBlocked] = useState(false);
@@ -644,7 +648,7 @@ function Dashboard() {
     setStarted(food && new Date());
     requestId.current = Crypto.randomUUID();
     setDesc(food?.description || "");
-    setPortion(food?.serving || "1 serving");
+    setPortion(food?.serving || onePortion);
     setCal(food ? String(food.calories) : "");
     const map =
       food?.nutrients ??

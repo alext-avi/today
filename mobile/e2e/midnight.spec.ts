@@ -14,11 +14,15 @@ const soup = {
 // to that day.
 async function evening(page: Page) {
   const now = await (await page.request.get("/v1/today", { headers })).json();
-  const local = new Date(now.asOf).toLocaleString("sv", { timeZone: zone });
-  const offset =
-    Date.parse(local.replace(" ", "T") + "Z") -
-    Math.floor(Date.parse(now.asOf) / 1000) * 1000;
-  const start = Date.parse(now.day + "T00:00:00Z") - offset - 120000;
+  const offset = (at: number) =>
+    Date.parse(
+      new Date(at).toLocaleString("sv", { timeZone: zone }).replace(" ", "T") +
+        "Z",
+    ) -
+    Math.floor(at / 1000) * 1000;
+  // The clocks may have changed since midnight.
+  const day = Date.parse(now.day + "T00:00:00Z");
+  const start = day - offset(day - offset(Date.parse(now.asOf))) - 120000;
   const eaten = new Date(start).toISOString();
   let over = false;
   await page.route("**/v1/today", async (r) => {
@@ -121,6 +125,34 @@ test("an empty form left open overnight logs a meal today", async ({
     headers,
     data: { id, revision },
   });
+});
+test("a meal starts with whatever is typed first", async ({ page }) => {
+  const { pass } = await evening(page);
+  await button(page, /Quick add/).click();
+  await field(page, "Portion").fill("2 slices");
+  await pass();
+  await field(page, "Food").fill("Late bread");
+  await expect(page.getByText(/You started this meal/)).toBeVisible();
+});
+test("the server decides whether a meal was saved on an earlier day", async ({
+  page,
+}) => {
+  const { pass } = await evening(page);
+  await button(page, /Quick add/).click();
+  await field(page, "Food").fill("Late rice");
+  await field(page, "Calories · kcal").fill("90");
+  await pass();
+  // As when another phone has moved the diary to a zone where it is the same day.
+  await page.route("**/v1/log_meal", async (r) => {
+    const response = await r.fetch();
+    await r.fulfill({
+      response,
+      json: { ...(await response.json()), logged: [soup] },
+    });
+  });
+  await button(page, "Log meal").click();
+  await expect(field(page, "Food")).toHaveCount(0);
+  await expect(page.getByText(/^Saved on/)).toHaveCount(0);
 });
 test("an edit from the day before keeps its text and says it can't be saved", async ({
   page,
