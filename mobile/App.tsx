@@ -91,13 +91,6 @@ const time = (iso: string, zone: string) => {
     { hour: "numeric", minute: "2-digit", timeZone: utc ? zone : "UTC" },
   );
 };
-const dayName = (on: string) =>
-  new Date(on).toLocaleDateString("en-US", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    timeZone: "UTC",
-  });
 const onePortion = "1 serving";
 const errorText = (e: unknown) =>
   e instanceof TypeError && /fetch|network/i.test(e.message)
@@ -211,7 +204,13 @@ function Dashboard() {
   function pastDay() {
     if (!data || !started) return "";
     const on = edit ? editDay : day(data.zone, started);
-    return on === day(data.zone) ? "" : dayName(on);
+    if (on === day(data.zone)) return "";
+    return new Date(on).toLocaleDateString("en-US", {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+      timeZone: "UTC",
+    });
   }
   const log = (action: "log_meal" | "log_items", meal: object) =>
     refresh(key, action, {
@@ -421,9 +420,8 @@ function Dashboard() {
     if (action !== "today") setSaving(true);
     let d = await api(k, action, input);
     setData(d);
-    // The server put the meal on an earlier day, so today's diary doesn't show it.
-    const savedOn =
-      started && d.logged?.length === 0 && dayName(day(d.zone, started));
+    // The meal is on an earlier day, so today's diary doesn't show it.
+    const savedEarlier = d.logged?.length === 0;
     // Another zone can mean another day, where an open form can't be saved. Wait for it.
     if (action === "today" && !openPanel.current)
       try {
@@ -545,7 +543,8 @@ function Dashboard() {
         noteHealth("Diary saved. Apple Health sync will retry on refresh.");
       }
     }
-    if (savedOn) setNotice((now) => `Saved on ${savedOn}. ${now}`.trimEnd());
+    if (savedEarlier)
+      setNotice((now) => `Saved on the day you started it. ${now}`.trimEnd());
     void flush(k);
   }
   const [blocked, setBlocked] = useState(false);

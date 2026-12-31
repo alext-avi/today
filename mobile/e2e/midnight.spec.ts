@@ -97,7 +97,9 @@ test("a meal typed before midnight stays and is saved on its day", async ({
   await expect(page.getByText(/You started this meal/)).toBeVisible();
   await button(page, "Log meal").click();
   await expect(field(page, "Food")).toHaveCount(0);
-  await expect(page.getByText(/^Saved on \w+day, /)).toBeVisible();
+  await expect(
+    page.getByText("Saved on the day you started it."),
+  ).toBeVisible();
   expect(sent[1]).toEqual(sent[0]);
   expect(sent[0]).toMatchObject({ slotId: "dinner" });
   await expect(page.getByText("Late toast", { exact: true })).toHaveCount(0);
