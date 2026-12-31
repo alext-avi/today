@@ -20,6 +20,7 @@ if [[ "$1" == build ]]; then
   export EXPO_PUBLIC_SERVER="${EXPO_PUBLIC_SERVER:-$(cat ../scripts/phone-server.txt)}"
   [[ "$EXPO_PUBLIC_SERVER" =~ ^https://[a-z0-9.-]+$ ]] || {
     echo "The server must be an https address without a path."; exit 1; }
+  echo "Server: $EXPO_PUBLIC_SERVER"
   export EXPO_NO_DOTENV=1
   CI=1 npx expo prebuild -p ios --no-install
   (cd ios && pod install)
