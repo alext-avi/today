@@ -76,6 +76,19 @@ xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b
 kill -0 "$server"
 xcrun simctl install "$device" "$app"
+# A new simulator stays busy long after it has started. On a slower Mac it then
+# loses taps and typed letters. Wait until its processes, which all belong to its
+# own launchd_sim, use under a tenth of this Mac for 20 seconds.
+launchd=$(pgrep -f "launchd_sim.*$device")
+limit=$(($(sysctl -n hw.ncpu) * 10))
+quiet=0
+for ((begun = SECONDS; quiet < 4; )); do
+  if ((SECONDS - begun > 900)); then echo "The new simulator is still busy after 15 minutes. Close other programs and try again."; exit 1; fi
+  sleep 5
+  used=$(ps -axo ppid=,%cpu= | awk -v p="$launchd" '$1 == p { n += $2 } END { print int(n) }')
+  if ((used < limit)); then quiet=$((quiet + 1)); else quiet=0; fi
+done
+echo "The simulator settled in $((SECONDS - begun)) seconds."
 cd "$out"
 maestro --device "$device" test --test-output-dir "$out" "$root/mobile/.maestro/diary.yaml"
 # Exercise the same Swift payloads on the simulator without requiring a microphone.
