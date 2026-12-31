@@ -72,6 +72,8 @@ import {
   native,
   secret,
   sync,
+  exportWhenAsked,
+  stopExports,
   endpoint,
   preview,
 } from "./diary";
@@ -492,6 +494,7 @@ function Dashboard() {
         "Could not schedule meal reminders. Check notification settings.",
       );
     }
+    native?.exportWhileClosed(exp);
     if (exp) {
       try {
         const pending = await sync(k);
@@ -550,6 +553,7 @@ function Dashboard() {
       }
       await refresh(k, "today", undefined, r === "1", w === "1");
     }).finally(() => setReady(true));
+  useEffect(exportWhenAsked, []);
   // iOS also starts the app for a widget push or an hourly update, which need none
   // of this and could be cut short halfway.
   useEffect(() => {
@@ -761,6 +765,7 @@ function Dashboard() {
         noteHealth("");
         if (v) await authorize(exporting);
         await Storage.setItem(exporting ? "export" : "activity", v ? "1" : "0");
+        if (exporting && !v) stopExports();
         if (exporting) setWrite(v);
         else setActivity(v);
         try {

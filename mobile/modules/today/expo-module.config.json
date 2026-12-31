@@ -2,6 +2,10 @@
   "platforms": ["apple"],
   "apple": {
     "modules": ["TodayModule", "ConnectionsModule"],
-    "appDelegateSubscribers": ["TodayPushDelegate", "HourlyActivity"]
+    "appDelegateSubscribers": [
+      "TodayPushDelegate",
+      "HourlyActivity",
+      "BackgroundExport"
+    ]
   }
 }

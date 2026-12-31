@@ -30,6 +30,8 @@
         ]
       },
       "infoPlist": {
+        "UIBackgroundModes": ["fetch"],
+        "BGTaskSchedulerPermittedIdentifiers": ["today.export"],
         "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
         "NSHealthShareUsageDescription": "Show today's active energy and, if you choose, use it and your workouts to add to your calories for the day.",
         "NSHealthUpdateUsageDescription": "Save calories and known nutrients from your Today diary to Apple Health."

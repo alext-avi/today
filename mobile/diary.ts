@@ -19,7 +19,7 @@ import {
   type Activity,
   type Reading,
 } from "./activity";
-import { exportChanges } from "./health";
+import { exportChanges, exportsInTurn } from "./health";
 import { Platform } from "react-native";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import * as Crypto from "expo-crypto";
@@ -180,6 +180,13 @@ export const native = requireOptionalNativeModule<{
     rev: number,
     del: boolean,
   ) => Promise<void>;
+  // Has "export" sent while the app is closed. Answer it with exported().
+  exportWhileClosed: (on: boolean) => void;
+  exported: (run: number, ended: boolean) => Promise<void>;
+  addListener: (
+    event: "export",
+    ask: (asked: { run: number }) => void,
+  ) => { remove: () => void };
 }>("TodayNative");
 export const preview = Platform.OS === "web";
 export const endpoint = preview
@@ -610,6 +617,7 @@ export async function cache(d: Today) {
 // still here. Returns whether the widget, Watch and Siri were cleared too.
 export async function forgetDevice() {
   pending.clear();
+  turns.stop();
   registered = undefined;
   const [session, diary, widget] = await Promise.allSettled([
     secret.clear(),
@@ -624,6 +632,7 @@ export async function forgetDevice() {
     ]),
     native?.snapshot("", "", "", "", "", "", ""),
     native?.enableSlotAlerts(false),
+    native?.exportWhileClosed(false),
     native?.countHourly(null, "", share.standard, null, null),
     // The server can't be told when signing out offline, so refuse alerts here.
     native?.unregisterPush(),
@@ -662,25 +671,50 @@ export async function followZone(token: string, stored: string) {
   await Storage.setItem("zone", zone);
   return zone !== stored;
 }
-export async function sync(key: string) {
+const turns = exportsInTurn();
+// Once the choice is saved, so that no other run can start.
+export const stopExports = turns.stop;
+export async function sync(key: string, still = turns.guard(), brief = false) {
   const bridge = native;
   if (!bridge) return 0;
-  return exportChanges(
-    await Storage.getItem("cursor"),
-    (after) =>
-      api<(Entry & { seq: number; deleted: number; sync: string })[]>(
-        key,
-        "changes?after=" + after,
-      ),
-    (m) =>
-      bridge.exportMeal(
-        m.sync,
-        m.eaten,
-        m.calories,
-        m.nutrients ?? { protein: m.protein },
-        m.revision,
-        !!m.deleted,
-      ),
-    (json) => Storage.setItem("cursor", json),
+  return turns.run(async () =>
+    exportChanges(
+      await Storage.getItem("cursor"),
+      (after) =>
+        api<(Entry & { seq: number; deleted: number; sync: string })[]>(
+          key,
+          "changes?after=" + after,
+        ),
+      (m) =>
+        bridge.exportMeal(
+          m.sync,
+          m.eaten,
+          m.calories,
+          m.nutrients ?? { protein: m.protein },
+          m.revision,
+          !!m.deleted,
+        ),
+      (json) => Storage.setItem("cursor", json),
+      still,
+      brief,
+    ),
   );
+}
+// The first export can be long, so it waits for the open app. Reading the session throws
+// while the phone is locked, and the next update tries again.
+async function exportClosed() {
+  const still = turns.guard();
+  if ((await Storage.getItem("export")) !== "1") return;
+  if (!(await Storage.getItem("cursor"))) return;
+  const session = await secret.read();
+  if (session) await sync(session.token, still, true);
+}
+export function exportWhenAsked() {
+  const asked = native?.addListener("export", ({ run }) => {
+    void exportClosed().then(
+      () => native?.exported(run, true),
+      () => native?.exported(run, false),
+    );
+  });
+  return () => asked?.remove();
 }
