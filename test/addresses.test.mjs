@@ -142,8 +142,8 @@ async function connect({ apple, call }, base) {
     headers: { cookie: cookies(toApple) },
   });
   assert.equal(done.status, 302);
-  const exchange = (body) =>
-    call(base + "/oauth/token", {
+  const exchange = (body, at = base) =>
+    call(at + "/oauth/token", {
       method: "POST",
       body: new URLSearchParams({ client_id, ...body }),
     });
@@ -203,11 +203,18 @@ test("a chat app signs in on either address, and its token works only there", as
       today.call(at + "/mcp", bearer(value, { method: "POST", body: "{}" }));
     assert.equal(await (await reach(base)).text(), "tools");
     assert.equal((await reach(other)).status, 401);
+    const elsewhere = await token.exchange(
+      { grant_type: "refresh_token", refresh_token: token.refresh_token },
+      other,
+    );
+    assert.equal(elsewhere.status, 400);
     const renewed = await token.exchange({
       grant_type: "refresh_token",
       refresh_token: token.refresh_token,
     });
+    assert.equal(renewed.status, 200);
     const { access_token } = await renewed.json();
+    assert.ok(access_token && access_token !== token.access_token);
     assert.equal(await (await reach(base, access_token)).text(), "tools");
     assert.equal((await reach(other, access_token)).status, 401);
   }

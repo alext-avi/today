@@ -145,11 +145,14 @@ jobs:
           unset WRANGLER_CONFIG_JSON
           origin=$(jq -er '.vars.ORIGIN | select(startswith("https://"))' wrangler.ci.local.json)
           other=$(jq -r '.vars.OTHER_ORIGIN // empty' wrangler.ci.local.json)
-          if [[ -n "$other" && ! "$other" =~ ^https://[a-z0-9.-]+$ ]]; then
+          if ! jq -e '.vars.OTHER_ORIGIN // "" | . == "" or test("^https://([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}\\z")' wrangler.ci.local.json > /dev/null; then
             echo "::error::OTHER_ORIGIN must be an https address with nothing after the host."; exit 1
           fi
-          # Wrangler prints the addresses, and this log is public.
-          for address in "$origin" ${other:+"$other"}; do echo "::add-mask::${address#https://}"; done
+          # Wrangler prints the addresses, and this log is public. It cuts long values to 37 characters.
+          for address in "$origin" ${other:+"$other"}; do
+            host=${address#https://}
+            printf '::add-mask::%s\n' "$host" "${host:0:29}"
+          done
           # With a route, Wrangler turns the workers.dev address off unless told otherwise.
           if [[ "$origin $other" == *.workers.dev* ]] && jq -e '(.routes or .route) and .workers_dev != true' wrangler.ci.local.json > /dev/null; then
             echo "::error::Set workers_dev to true, or the workers.dev address stops working."; exit 1
