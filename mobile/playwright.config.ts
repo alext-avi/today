@@ -17,6 +17,7 @@ export default defineConfig({
   timeout: 30000,
   use: {
     baseURL: "http://127.0.0.1:4187",
+    timezoneId: "America/New_York",
     viewport: { width: 393, height: 852 },
     screenshot: "only-on-failure",
     trace: "retain-on-failure",

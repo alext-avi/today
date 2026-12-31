@@ -85,7 +85,6 @@ type Props = {
   slots: MealSlot[];
   draft: Partial<MealSlot> | null;
   setDraft: (draft: Partial<MealSlot> | null) => void;
-  zone: string;
   pushAvailable: boolean;
   busy: boolean;
   save: (action: string, body: object) => Promise<void>;
@@ -95,7 +94,6 @@ export function MealSlots({
   slots,
   draft,
   setDraft,
-  zone,
   busy,
   save,
   toggle,
@@ -122,7 +120,6 @@ export function MealSlots({
       <>
         <Text style={s.body}>
           Each slot can hold several entries. Leave a meal unassigned any time.
-          Times follow {zone.replaceAll("_", " ")}.
         </Text>
         {slots.map((slot) => (
           <Pressable

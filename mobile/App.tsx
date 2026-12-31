@@ -63,6 +63,7 @@ import {
   scheduleSlots,
   setAlerts,
   day,
+  followZone,
   forgetDevice,
   restore,
   Profile,
@@ -380,6 +381,13 @@ function Dashboard() {
   ) {
     if (action !== "today") setSaving(true);
     let d = await api(k, action, input);
+    if (action === "today")
+      try {
+        if (await followZone(k, d.zone)) d = await api(k, action);
+      } catch (e) {
+        if (e instanceof SignedOut) throw e;
+        // The next refresh tries again.
+      }
     setData(d);
     noteHealth("");
     // Just chosen on this phone.
@@ -1147,7 +1155,6 @@ function Dashboard() {
                 slots={current.slots}
                 draft={slot}
                 setDraft={setSlot}
-                zone={current.zone}
                 busy={busy}
                 save={(action, body) => run(() => refresh(key, action, body))}
                 pushAvailable={!!current.pushAvailable}
@@ -1173,7 +1180,6 @@ function Dashboard() {
                 busy={busy}
                 run={run}
                 error={error}
-                changed={() => refresh(key)}
                 leave={leave}
               />
             )}

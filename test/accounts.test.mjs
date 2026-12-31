@@ -781,6 +781,37 @@ test("cleanup retains recently used children and diagnostics count unmigrated cr
   await authenticate(next, ann.widget, now + IDLE + 1000);
   assert.equal(await oldHashes(next, now + IDLE + 1000), 0);
 });
+test("traveling east moves only the meals that fall on the new day", async () => {
+  // Both sides of the change to summer time in New York, on March 14, 2027.
+  for (const [day, next, lunch, late, now] of [
+    ["2027-03-13", "2027-03-14", "T17:00:00Z", "T00:30:00Z", "T01:00:00Z"],
+    ["2027-03-14", "2027-03-15", "T16:00:00Z", "T00:30:00Z", "T01:00:00Z"],
+  ]) {
+    const env = setup(),
+      ann = await join(env, "east", { zone: "America/New_York" }),
+      at = new Date(next + now);
+    const here = diary(env.DB, ann.who.userId, "America/New_York", at);
+    for (const [id, eaten] of [
+      ["lunch-east", day + lunch],
+      ["late-east", next + late],
+    ])
+      await here.apply("log_meal", { ...meal, id, eaten });
+    assert.equal((await here.today()).day, day);
+    assert.equal((await here.today()).entries.length, 2);
+    await account(env, ann.who).update({ zone: "Europe/London" }, at);
+    const there = await diary(
+      env.DB,
+      ann.who.userId,
+      "Europe/London",
+      at,
+    ).today();
+    assert.equal(there.day, next);
+    assert.deepEqual(
+      there.entries.map((e) => e.id),
+      ["late-east"],
+    );
+  }
+});
 test("a concurrent insert makes zone reassignment retry and an old zone cannot log", async () => {
   const env = setup(),
     ann = await join(env, "travel", { zone: "UTC" });

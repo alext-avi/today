@@ -55,7 +55,8 @@ export function Connections({
   const { s } = useTheme();
   const [name, setName] = useState(""),
     [write, setWrite] = useState(false),
-    [days, setDays] = useState<number | null>(30);
+    [days, setDays] = useState<number | null>(30),
+    [making, setMaking] = useState(false);
   const [saved, setSaved] = useState<Record<string, string>>({});
   const { profile, setProfile, load } = useProfile(props, async () =>
     setSaved(await savedKeys.read()),
@@ -66,10 +67,16 @@ export function Connections({
     );
   return (
     <>
-      <Text style={s.small} selectable>
-        Add {endpoint}/mcp to Claude or ChatGPT and choose Continue with Apple.
-        For a client that can’t do that, make a secret key.
-      </Text>
+      <View style={[s.box, { gap: 6 }]}>
+        <Text style={s.bold}>Claude and ChatGPT</Text>
+        <Text style={s.small}>
+          Add this address there, then choose Continue with Apple. You don’t
+          need a key.
+        </Text>
+        <Text style={s.body} selectable>
+          {endpoint}/mcp
+        </Text>
+      </View>
       {profile.access.map((a) => (
         <View
           key={a.id}
@@ -139,7 +146,8 @@ export function Connections({
             {saved[shown.id]
               ? "Saved in this iPhone’s Keychain."
               : "Copy it now. It can’t be shown again unless you save it."}{" "}
-            Anyone with this key can use it as you.
+            Paste it into the tool as its bearer token. Anyone with this key can
+            use it as you.
           </Text>
           {!preview && !saved[shown.id] && (
             <Button
@@ -163,48 +171,62 @@ export function Connections({
           <Button muted text="Done" press={() => setShown(null)} />
         </View>
       )}
-      <Text style={s.section}>New secret key</Text>
-      <Field label="Key name" value={name} set={setName} />
-      <Toggle text="Can change my diary" value={write} change={setWrite} />
-      <View style={s.group}>
-        {lifetimes.map(([text, value]) => (
-          <View key={text} style={s.fill}>
-            <Button
-              text={text}
-              muted={days !== value}
-              checked={days === value}
-              press={() => setDays(value)}
-            />
+      {!making && (
+        <Button
+          muted
+          text="Connect another tool"
+          press={() => setMaking(true)}
+        />
+      )}
+      {making && (
+        <>
+          <Text style={s.section}>New secret key</Text>
+          <Text style={s.small}>
+            Only for a tool that can’t use Continue with Apple. Give it the
+            address above and this key.
+          </Text>
+          <Field label="Key name" value={name} set={setName} />
+          <Toggle text="Can change my diary" value={write} change={setWrite} />
+          <View style={s.group}>
+            {lifetimes.map(([text, value]) => (
+              <View key={text} style={s.fill}>
+                <Button
+                  text={text}
+                  muted={days !== value}
+                  checked={days === value}
+                  press={() => setDays(value)}
+                />
+              </View>
+            ))}
           </View>
-        ))}
-      </View>
-      <Button
-        text="Create key"
-        disabled={busy || !name.trim()}
-        press={() =>
-          run(async () => {
-            setShown(
-              await api<any>(token, "create_key", {
-                name: name.trim(),
-                write,
-                days,
-              }),
-            );
-            setName("");
-            setProfile(await api<Profile>(token, "account"));
-          })
-        }
-      />
+          <Button
+            text="Create key"
+            disabled={busy || !name.trim()}
+            press={() =>
+              run(async () => {
+                setShown(
+                  await api<any>(token, "create_key", {
+                    name: name.trim(),
+                    write,
+                    days,
+                  }),
+                );
+                setName("");
+                setMaking(false);
+                setProfile(await api<Profile>(token, "account"));
+              })
+            }
+          />
+        </>
+      )}
       {!!error && <Text style={s.warn}>{error}</Text>}
     </>
   );
 }
 export function Account({
-  changed,
   leave,
   ...props
 }: Props & {
-  changed: () => Promise<void>;
   leave: () => Promise<void>;
 }) {
   const { token, busy, run, error } = props;
@@ -220,7 +242,6 @@ export function Account({
     setProfile(next);
     fill(next);
   }
-  const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const signOut = (
     <>
       <Text style={s.small}>
@@ -284,22 +305,6 @@ export function Account({
           )
         }
       />
-      <Text style={s.body}>
-        Your diary day follows {profile.zone.replaceAll("_", " ")} time.
-      </Text>
-      {!!deviceZone && deviceZone !== profile.zone && (
-        <Button
-          muted
-          text={"Switch to " + deviceZone.replaceAll("_", " ")}
-          disabled={busy}
-          press={() =>
-            run(async () => {
-              show(await api<Profile>(token, "profile", { zone: deviceZone }));
-              await changed();
-            })
-          }
-        />
-      )}
       {!!error && <Text style={s.warn}>{error}</Text>}
       {signOut}
       <Button
