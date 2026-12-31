@@ -87,7 +87,7 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
         guard error == nil else { return done() }
         Task {
           await send()
-          await BackgroundExport.run()
+          await BackgroundExport.start()
           done()
         }
       }

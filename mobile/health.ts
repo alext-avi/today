@@ -19,13 +19,27 @@ function restore(raw: string | null): Progress {
   return { through: 0, pending: [] };
 }
 
-// Starts each run when the one before has ended, so they never share a place in the feed.
-export function inTurn() {
+// Starts each export when the one before has ended, so they never share a place in the feed.
+// Signing out ends the ones that began before it.
+export function exportsInTurn() {
   let last: Promise<unknown> = Promise.resolve();
-  return <T>(run: () => Promise<T>) => {
-    const next = last.then(run, run);
-    last = next;
-    return next;
+  let person = 0;
+  return {
+    signedOut: () => {
+      person++;
+    },
+    // Taken when an export begins. Throws once that person has signed out.
+    guard: () => {
+      const mine = person;
+      return () => {
+        if (person !== mine) throw Error("Signed out");
+      };
+    },
+    run: <T>(job: () => Promise<T>) => {
+      const next = last.then(job, job);
+      last = next;
+      return next;
+    },
   };
 }
 
@@ -36,21 +50,28 @@ export async function exportChanges<T extends { seq: number }>(
   read: (after: number) => Promise<T[]>,
   write: (change: T) => Promise<void>,
   persist: (json: string) => Promise<void>,
+  still: () => void,
   brief = false,
 ) {
   let { through, pending } = restore(raw);
   const failed: number[] = [];
   const attempt = async (item: T) => {
+    still();
     try {
       await write(item);
     } catch {
       failed.push(item.seq);
     }
   };
-  const save = () =>
-    persist(JSON.stringify({ through, pending: [...pending, ...failed] }));
+  const save = () => {
+    still();
+    return persist(
+      JSON.stringify({ through, pending: [...pending, ...failed] }),
+    );
+  };
   // Changes come in order, after the one the phone asked for.
   const next = async (after: number) => {
+    still();
     const page = await read(after);
     let last = after;
     for (const { seq } of page) {

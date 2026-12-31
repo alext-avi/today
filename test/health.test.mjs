@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { exportChanges, inTurn } from "../mobile/health.ts";
+import { exportChanges, exportsInTurn } from "../mobile/health.ts";
 
 // A server with `count` changes, and a phone whose Health refuses some of them.
 function phone(count, refuses, saved = "0") {
@@ -16,7 +16,7 @@ function phone(count, refuses, saved = "0") {
     offline: false,
   };
   // One refresh.
-  state.next = async (brief = false) => {
+  state.next = async (brief = false, still = () => {}) => {
     state.requests = 0;
     state.written = [];
     state.tried = [];
@@ -35,6 +35,7 @@ function phone(count, refuses, saved = "0") {
       async (raw) => {
         state.saved = raw;
       },
+      still,
       brief,
     );
   };
@@ -137,6 +138,7 @@ test("a page that isn't what the phone asked for loses nothing", async () => {
         async (json) => {
           kept = json;
         },
+        () => {},
       ),
       /Invalid change order/,
     );
@@ -225,7 +227,7 @@ test("a run in the background takes one page, and the next one goes on from ther
 test("two runs at once take turns, so none skips or repeats a meal", async () => {
   const p = phone(3, () => false);
   const written = [];
-  const turn = inTurn();
+  const { run: turn } = exportsInTurn();
   const run = () =>
     turn(async () => {
       await p.next();
@@ -240,4 +242,31 @@ test("two runs at once take turns, so none skips or repeats a meal", async () =>
   p.data.push({ seq: 5 });
   await run();
   assert.deepEqual(written, [1, 2, 3, 4, 5]);
+});
+
+test("a run in the background retries one page of refused meals", async () => {
+  const p = phone(180, () => true);
+  await p.next();
+  p.refuses = () => false;
+  assert.equal(await p.next(true), 80);
+  assert.equal(p.requests, 2);
+});
+
+test("a run that is still going at sign-out writes and saves nothing more", async () => {
+  const p = phone(3, () => false);
+  const exports = exportsInTurn();
+  const still = exports.guard();
+  p.refuses = (row) => {
+    if (row.seq === 2) exports.signedOut();
+    return false;
+  };
+  await assert.rejects(p.next(false, still), /Signed out/);
+  assert.deepEqual(p.written, [1, 2]);
+  assert.equal(p.saved, "0");
+  // One that began before and is still waiting asks for nothing.
+  await assert.rejects(p.next(false, still), /Signed out/);
+  assert.equal(p.requests, 0);
+  p.refuses = () => false;
+  await p.next(false, exports.guard());
+  assert.deepEqual(p.written, [1, 2, 3]);
 });

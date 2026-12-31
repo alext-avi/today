@@ -128,12 +128,12 @@ public final class TodayModule: Module {
     Events("export")
     OnStartObserving("export") {
       Task { @MainActor [weak self] in
-        BackgroundExport.listen { self?.sendEvent("export") }
+        BackgroundExport.listen { self?.sendEvent("export", ["run": $0]) }
       }
     }
     OnStopObserving("export") { Task { @MainActor in BackgroundExport.listen(nil) } }
     Function("exportWhileClosed") { (on: Bool) in BackgroundExport.on = on }
-    AsyncFunction("exported") { () async in await BackgroundExport.finish() }
+    AsyncFunction("exported") { (run: Int) async in await BackgroundExport.finish(run) }
 
     AsyncFunction("exportMeal") {
       (
@@ -300,6 +300,7 @@ public enum VoiceSync {
   public static func publish(slot: String?, day: String) async {
     WatchLink.shared.publish()
     if let slot { await MealReminders.logged(slot: slot, day: day) }
-    Task { await BackgroundExport.run() }
+    // Changes to goals come without a day.
+    if !day.isEmpty { await BackgroundExport.start() }
   }
 }
