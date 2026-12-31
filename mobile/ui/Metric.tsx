@@ -53,15 +53,55 @@ export function Metric({
     unit = nutrient ? catalog[nutrient][1] : "kcal",
     pace = nutrient ? round(goal * marker) : Math.round(goal * marker),
     state = status(direction, value, goal, pace, unknown);
+  const name = nutrient ? catalog[nutrient][0] : "Calories";
   const [base, added] = activity ? activityText(activity).split(" + ") : [];
+  const check = state === "met" ? " ✓" : "";
   return (
     <View style={{ gap: 9 }}>
-      <View style={s.group}>
+      {nutrient && (
         <Text style={[s.bold, { color: "white" }]}>
-          {nutrient ? catalog[nutrient][0] : "Calories"} · {direction}
+          {name}
+          {check}
         </Text>
+      )}
+      <View
+        style={[
+          s.group,
+          !stack && { alignItems: "baseline", flexWrap: "wrap" },
+        ]}
+      >
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "baseline",
+            gap: 6,
+          }}
+        >
+          <Text
+            style={[s.h, { fontSize: nutrient ? 27 : stack ? 30 : 43, color }]}
+          >
+            {unknown || state === "met"
+              ? shownTotal(value, unit, unknown)
+              : shownGap(goal, value, unit)}
+          </Text>
+          <Text style={[s.bold, { color }]}>
+            {nutrient && unit + " "}
+            {unknown
+              ? state === "over"
+                ? "known, over"
+                : "known"
+              : state === "met"
+                ? "logged"
+                : value > goal
+                  ? "over"
+                  : "left"}
+            {!nutrient && check}
+          </Text>
+        </View>
         <Text style={[s.small, { color: "#ffffffde" }]}>
-          {shownTotal(value, unit, unknown)} / {shown(goal, unit)} {unit}
+          {shownTotal(value, unit, unknown)} / {shown(goal, unit)}
+          {nutrient && " " + unit}
         </Text>
       </View>
       {activity && (
@@ -70,14 +110,19 @@ export function Metric({
           {!!added && <Text style={{ color: mint }}> + {added}</Text>}
         </Text>
       )}
-      <View style={s.track}>
+      <View
+        style={s.track}
+        accessible
+        role="img"
+        aria-label={`${name}, ${direction}, ${nutrient ? "at this intake" : "by now"} ${shown(nutrient ? goal * marker : pace, unit)} ${unit}, ${state}${unknown ? `, ${unknown} ${unknown === 1 ? "meal" : "meals"} unknown` : ""}`}
+      >
         {!!activity?.calories && (
           <View
             testID="day-activity"
             style={{
               position: "absolute",
               right: 0,
-              height: 9,
+              height: 12,
               borderRadius: 6,
               backgroundColor: mint,
               opacity: 0.55,
@@ -88,7 +133,7 @@ export function Metric({
         <View
           style={{
             backgroundColor: color,
-            height: 9,
+            height: 12,
             borderRadius: 6,
             width: (Math.min(100, (value / goal) * 100) + "%") as `${number}%`,
           }}
@@ -96,7 +141,7 @@ export function Metric({
         <View
           style={{
             position: "absolute",
-            height: 17,
+            height: 20,
             width: 3,
             top: -4,
             borderRadius: 2,
@@ -105,41 +150,6 @@ export function Metric({
             marginLeft: -1.5,
           }}
         />
-      </View>
-      <Text style={[s.small, { color: "#ffffffde" }]}>
-        {nutrient ? "At this intake" : "By now"} ·{" "}
-        {shown(nutrient ? goal * marker : pace, unit)} {unit} ·{" "}
-        {state === "met" ? "✓ Met" : state}
-        {!!unknown &&
-          " · " +
-            unknown +
-            (unknown === 1 ? " meal unknown" : " meals unknown")}
-      </Text>
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "baseline",
-          gap: 6,
-        }}
-      >
-        <Text
-          style={[s.h, { fontSize: nutrient ? 27 : stack ? 30 : 43, color }]}
-        >
-          {unknown || state === "met"
-            ? shownTotal(value, unit, unknown)
-            : shownGap(goal, value, unit)}
-        </Text>
-        <Text style={[s.bold, { color }]}>
-          {unit}{" "}
-          {unknown
-            ? "known"
-            : state === "met"
-              ? "logged"
-              : value > goal
-                ? "over"
-                : "left"}
-        </Text>
       </View>
     </View>
   );
