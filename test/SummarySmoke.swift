@@ -324,6 +324,26 @@ struct SummarySmoke {
     precondition(day(1000, [], asOf: "").staleSince(mid) == nil)
     precondition(HeaderPace.label("calories") == "Calorie pace")
     precondition(HeaderPace.label("retired") == nil)
+    // Two widgets refresh together, and a meal is logged between their requests.
+    func answer(_ calories: Int, _ second: Double) -> Summary {
+      day(calories, [], asOf: mid.addingTimeInterval(second).ISO8601Format(.init(includingFractionalSeconds: true)))
+    }
+    func saved() -> Summary? { SummaryStore(defaults: defaults).cached() }
+    func save(_ s: Summary) -> Bool { SummaryStore(defaults: defaults).save(s).reload }
+    defaults.removeObject(forKey: "today")
+    precondition(!save(answer(500, 0)), "the first answer")
+    precondition(save(answer(700, 0.2)), "the widget that drew the older totals asks again")
+    precondition(saved()?.calories == 700, "a newer answer isn't dropped")
+    precondition(save(answer(500, 0.1)), "the same when the newer one arrives first")
+    precondition(saved()?.calories == 700, "an older answer never replaces a newer one")
+    precondition(!save(answer(700, 3)), "equal totals end it")
+    precondition(!save(answer(900, 60)), "a push a minute later refreshes each widget once")
+    precondition(saved()?.calories == 900)
+    DispatchQueue.concurrentPerform(iterations: 50) { n in
+      _ = SummaryStore(defaults: defaults).save(answer(n, 100 + Double(n)))
+    }
+    precondition(saved()?.calories == 49, "answers saved at the same moment leave the newest")
+    print("Widgets that refresh together end up with the newest totals")
     print("The widget header speaks the pace of one metric")
     print("Widgets show the chosen goals and count the hidden ones")
     print("New accounts are asked to set goals, not refresh")

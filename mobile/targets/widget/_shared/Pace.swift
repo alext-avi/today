@@ -119,7 +119,7 @@ func quantityGap(_ goal: Double, _ value: Double, _ unit: String) -> String {
   if exact < 1 { return quantity(exact > 0 ? 0.1 : 0, unit) }
   return quantity(abs(whole(goal) - whole(value)), unit)
 }
-struct DailyTarget: Codable {
+struct DailyTarget: Codable, Equatable {
   let key: String
   let direction: String
   let amount, total: Double
@@ -232,7 +232,7 @@ struct HeaderPace {
       spoken: limit + said + " " + unit + " " + place)
   }
 }
-struct Goals: Codable {
+struct Goals: Codable, Equatable {
   let calories: Int
   let protein: Double
   var calorieDirection: String? = nil
@@ -259,8 +259,9 @@ struct WidgetChoices {
   }
 }
 
-struct Summary: Codable {
-  let day, zone, asOf: String
+struct Summary: Codable, Equatable {
+  let day, zone: String
+  var asOf: String
   let calories: Int
   let protein: Double
   let goals: Goals?
@@ -312,12 +313,20 @@ struct Summary: Codable {
   // normally refresh about every 20 minutes. A timeline has an entry an hour on,
   // so a little under that still shows it when the phone and server clocks differ.
   func staleSince(_ date: Date) -> Date? {
-    guard
-      let time = try? Date(
-        asOf, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)),
-      date.timeIntervalSince(time) >= 55 * 60
-    else { return nil }
+    guard let time = fetched, date.timeIntervalSince(time) >= 55 * 60 else { return nil }
     return time
+  }
+  private var fetched: Date? {
+    try? Date(asOf, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+  }
+  // Whether the diary changed between two fetches so close together that one widget may
+  // have drawn the older totals. The server counts both as told and sends no push.
+  // Its pushes are a minute apart, so they never look like this.
+  func disagrees(with other: Summary) -> Bool {
+    guard let a = fetched, let b = other.fetched, abs(a.timeIntervalSince(b)) < 30 else { return false }
+    var same = other
+    same.asOf = asOf
+    return self != same
   }
   var calendar: Calendar {
     var c = Calendar(identifier: .gregorian)
@@ -347,9 +356,35 @@ struct Summary: Codable {
   }
 }
 struct SummaryStore {
+  // Both widget providers run in the same extension. Compare and replace in one step.
+  private static let lock = NSLock()
+  var defaults = UserDefaults(suiteName: group)
   func cached() -> Summary? {
-    guard let json = UserDefaults(suiteName: group)?.string(forKey: "today") else { return nil }
+    guard let json = defaults?.string(forKey: "today") else { return nil }
     return try? JSONDecoder().decode(Summary.self, from: Data(json.utf8))
+  }
+  // Keeps the newest totals by the server's time, whichever answer arrives first.
+  // `reload` says that a widget may already show the older ones.
+  func save(_ summary: Summary) -> (kept: Bool, reload: Bool) {
+    Self.lock.withLock {
+      let last = cached()
+      let reload = last?.disagrees(with: summary) ?? false
+      guard last.map({ $0.asOf <= summary.asOf }) ?? true,
+        let json = try? JSONEncoder().encode(summary)
+      else { return (false, reload) }
+      defaults?.set(String(decoding: json, as: UTF8.self), forKey: "today")
+      return (true, reload)
+    }
+  }
+  private func credential() -> Data? {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword, kSecAttrAccessGroup as String: group,
+      kSecAttrService as String: "TodayWidget", kSecAttrAccount as String: "summary",
+      kSecReturnData as String: true,
+    ]
+    var result: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
+    return result as? Data
   }
   private func allowsEndpoint(_ url: URL) -> Bool {
     #if targetEnvironment(simulator)
@@ -365,18 +400,8 @@ struct SummaryStore {
   func fetch(source: String = "widget", register: Data? = nil,
     receipt: ((UUID, URLRequest, Bool) -> Void)? = nil
   ) async throws -> Summary? {
-    let defaults = UserDefaults(suiteName: group)
     guard let base = defaults?.string(forKey: "endpoint"),
-      let url = URL(string: base + "/v1/widget"), allowsEndpoint(url)
-    else { return nil }
-    let query: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword, kSecAttrAccessGroup as String: group,
-      kSecAttrService as String: "TodayWidget", kSecAttrAccount as String: "summary",
-      kSecReturnData as String: true,
-    ]
-    var result: CFTypeRef?
-    guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-      let data = result as? Data
+      let url = URL(string: base + "/v1/widget"), allowsEndpoint(url), let data = credential()
     else { return nil }
     let previous = defaults?.string(forKey: "today")
     var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 7)
@@ -403,13 +428,14 @@ struct SummaryStore {
       ack.setValue("report", forHTTPHeaderField: "X-Today-Receipt")
       receipt(id, ack, replaced)
     }
-    guard defaults?.string(forKey: "endpoint") == base, !replaced
-    else { return nil }
+    // Someone else may have signed in meanwhile.
+    guard defaults?.string(forKey: "endpoint") == base, credential() == data else { return nil }
     let summary = try JSONDecoder().decode(Summary.self, from: body)
     guard summary.valid(Date()) else { return nil }
     // Only forward decoded totals, even if the server adds other fields.
-    defaults?.set(
-      String(decoding: try JSONEncoder().encode(summary), as: UTF8.self), forKey: "today")
+    let (kept, reload) = save(summary)
+    if reload { WidgetCenter.shared.reloadAllTimelines() }
+    guard kept else { return nil }
     // After an app update, the goal picker works before the app has been opened. Otherwise
     // leave the ids alone, because the app may be clearing them for a sign-out.
     let ids = WidgetChoices.current.ids
