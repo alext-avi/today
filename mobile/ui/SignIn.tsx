@@ -12,6 +12,7 @@ import {
   SignedOut,
   type Session,
 } from "../diary";
+import { inviteCode } from "../invite";
 import { useTheme } from "./Theme";
 import { Button, Field } from "./Controls";
 // Written out in full because the bundler replaces the variable. In a build for any
@@ -116,7 +117,8 @@ export function SignIn({
           <Field
             label="Invite code · new accounts only"
             value={invite}
-            set={setInvite}
+            set={(text) => setInvite((old) => inviteCode(text, old))}
+            done={() => setInvite((old) => inviteCode(old))}
             capitals="characters"
           />
           {!preview && (
