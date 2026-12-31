@@ -411,7 +411,7 @@ const sealedNow = (env: AccountEnv) => version(env.ENCRYPTION_KEY) + ".%";
 // Active credentials and invitations still requiring a previous hash key.
 export async function oldHashes(env: AccountEnv, now = Date.now()) {
   return env.DB.prepare(
-    "SELECT (SELECT count(*) FROM credentials WHERE key_version!=?1 AND (expires_at IS NULL OR expires_at>?2) AND (kind='mcp' OR used_at>?3)) + (SELECT count(*) FROM invites WHERE key_version!=?1 AND expires_at>?2 AND uses_left>0) AS n",
+    "SELECT (SELECT count(*) FROM credentials c LEFT JOIN credentials p ON p.id=c.parent AND p.user_id=c.user_id WHERE c.key_version!=?1 AND (c.expires_at IS NULL OR c.expires_at>?2) AND (c.kind='mcp' OR c.used_at>?3 OR p.used_at>?3)) + (SELECT count(*) FROM invites WHERE key_version!=?1 AND expires_at>?2 AND uses_left>0) AS n",
   )
     .bind(version(env.HASH_KEY), now, now - 180 * DAY)
     .first<number>("n");
