@@ -306,13 +306,11 @@ export const storedSlot =
   "CASE WHEN json_valid(food) THEN json_object('slotId',json_extract(food,'$.slotId')) ELSE '{}' END";
 // Every statement below is scoped by user_id. Keep it first in each WHERE clause.
 // The goals that apply on the current day, for later. The same goals write nothing.
-// For an earlier day, `missing` leaves goals that were kept then alone.
 export const keepGoals = (
   db: D1Database,
   user: string,
   day: string,
   zone: string,
-  missing = false,
 ) =>
   db
     .prepare(
@@ -324,11 +322,7 @@ export const keepGoals = (
         direction,
         (SELECT json_group_array(json_object('key',key,'amount',amount,'direction',direction))
           FROM (SELECT key,amount,direction FROM nutrient_targets WHERE user_id=?1 ORDER BY key))
-      FROM users LEFT JOIN settings ON user_id=users.id WHERE users.id=?1 AND zone=?3${
-        missing
-          ? " AND NOT EXISTS(SELECT 1 FROM day_goals WHERE user_id=?1 AND day=?2)"
-          : ""
-      }
+      FROM users LEFT JOIN settings ON user_id=users.id WHERE users.id=?1 AND zone=?3
       ON CONFLICT(user_id,day) DO UPDATE SET calories=excluded.calories,
         direction=excluded.direction,targets=excluded.targets
       WHERE (day_goals.calories,day_goals.direction,day_goals.targets)
@@ -361,10 +355,8 @@ export function diary(
     statement: D1PreparedStatement,
     favorite: string | undefined,
     item: z.infer<typeof food> | null,
-    on = day,
   ) {
-    const late = on === day ? [] : [keepGoals(db, user, on, zone, true)];
-    if (!favorite) return change(statement, ...late);
+    if (!favorite) return change(statement);
     if (!item) throw new Conflict("Missing food");
     const regular = food.parse({
       description: item.description,
@@ -381,7 +373,6 @@ export function diary(
         favorite,
         JSON.stringify(regular),
       ),
-      ...late,
     );
   }
   const goalsQuery = () =>
@@ -945,9 +936,11 @@ export function diary(
           if (prior.length) return reply(prior);
           throw await refuse("Use a shorter request ID for this regular.");
         }
-        const eaten = args.eaten ? new Date(args.eaten) : now;
+        let eaten = args.eaten ? new Date(args.eaten) : now;
+        // A phone's clock may be ahead.
+        if (anyDay && eaten > now) eaten = now;
         const on = localDay(eaten, zone);
-        if (on !== day && !(anyDay && on < day)) {
+        if (on !== day && !anyDay) {
           // After a trip, today's own meal can fall on another day here.
           const prior = await committed();
           if (prior.length) return reply(prior);
@@ -1007,7 +1000,6 @@ export function diary(
           ),
           favorite,
           portions[0],
-          on,
         );
         if (result.meta.changes) return reply(ids);
         const prior = await committed();

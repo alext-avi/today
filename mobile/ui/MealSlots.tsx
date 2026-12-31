@@ -85,6 +85,8 @@ type Props = {
   slots: MealSlot[];
   draft: Partial<MealSlot> | null;
   setDraft: (draft: Partial<MealSlot> | null) => void;
+  // False when the counts are from a day that is over.
+  counted: boolean;
   pushAvailable: boolean;
   busy: boolean;
   save: (action: string, body: object) => Promise<void>;
@@ -98,6 +100,7 @@ export function MealSlots({
   save,
   toggle,
   pushAvailable,
+  counted,
 }: Props) {
   const { s } = useTheme();
   const [confirm, setConfirm] = useState(false);
@@ -136,7 +139,7 @@ export function MealSlots({
               {slot.name} · {slot.time}
             </Text>
             <Text style={s.small}>
-              {slot.count} logged today ·{" "}
+              {counted && slot.count + " logged today · "}
               {slot.remind ? "Remind at " + slot.remindAt : "Reminders off"}
             </Text>
           </Pressable>

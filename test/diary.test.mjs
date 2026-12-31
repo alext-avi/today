@@ -323,14 +323,17 @@ test("a form left open past midnight saves its meal on the day it was started", 
   );
   assert.equal((await after.today()).calories, 0);
   assert.equal((await after.changes(0)).length, 3);
-  // Chat apps and Siri log today's meals only, and nobody logs a later day's.
-  const other = { ...late, id: "example-003" };
-  await assert.rejects(
-    after.apply("log_meal", other, undefined, true),
-    /Only meals from today/,
-  );
-  await assert.rejects(
-    fromApp(after, "log_meal", { ...other, eaten: "2026-03-10T04:00:00Z" }),
-    /Only meals from today/,
-  );
+  // Chat apps and Siri log today's meals only.
+  for (const chat of [true, false])
+    await assert.rejects(
+      after.apply("log_meal", { ...late, id: "example-003" }, undefined, chat),
+      /Only meals from today/,
+    );
+  // A phone whose clock is ahead logs now, and can retry.
+  const ahead = { ...late, id: "example-004", eaten: "2026-03-10T04:00:00Z" };
+  for (let i = 0; i < 2; i++)
+    assert.deepEqual(
+      (await fromApp(after, "log_meal", ahead)).entries.map((e) => e.eaten),
+      ["2026-03-09T00:01:00-04:00"],
+    );
 });

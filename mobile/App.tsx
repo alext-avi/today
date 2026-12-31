@@ -25,6 +25,7 @@ import { Welcome } from "./ui/Welcome";
 import { SignIn } from "./ui/SignIn";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
+  AccessibilityInfo,
   View,
   Text,
   Pressable,
@@ -187,11 +188,37 @@ function Dashboard() {
   }
   const [regular, setRegular] = useState<Regular>();
   // When the meal in the form was started. It is saved on that day, even after midnight.
-  const [started, setStarted] = useState(() => new Date());
+  // An empty form may have been open for hours, so its meal starts with the typing.
+  const [started, setStarted] = useState<Date>();
+  // The day a meal being edited is on.
+  const [editDay, setEditDay] = useState("");
   const blank =
     !edit && !desc.trim() && !cal && !Object.values(amounts).some(Boolean);
-  // An empty form may have been open for hours. The meal starts with the typing.
-  useEffect(() => setStarted(new Date()), [blank]);
+  useEffect(() => {
+    if (!blank) setStarted((at) => at ?? new Date());
+  }, [blank]);
+  // Names the day of the meal in the form once that day is over.
+  function pastDay() {
+    if (!data || !started) return "";
+    const on = edit ? editDay : day(data.zone, started);
+    if (on === day(data.zone)) return "";
+    return new Date(on).toLocaleDateString("en-US", {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+      timeZone: "UTC",
+    });
+  }
+  async function log(action: "log_meal" | "log_items", meal: object) {
+    await refresh(key, action, {
+      id: requestId.current,
+      // Also before midnight, so that a retry after it is the same request.
+      eaten: started?.toISOString(),
+      ...meal,
+    });
+    // Today's diary doesn't show it.
+    if (pastDay()) setNotice(`Saved on ${pastDay()}.`);
+  }
   const isPantry = tab === "Pantry";
   const library = isPantry ? data?.pantry : data?.saved;
   function template(f?: Food & { name: string; available?: boolean }) {
@@ -221,10 +248,8 @@ function Dashboard() {
   const [unsure, setUnsure] = useState(false);
   function logRegular() {
     void run(() =>
-      refresh(key, "log_items", {
-        id: requestId.current,
+      log("log_items", {
         slotId,
-        eaten: started.toISOString(),
         // Send what is on screen, in case the regular has changed since.
         items: regular!.items!.map(
           ({ description, serving, calories, estimated, ...f }) => ({
@@ -591,8 +616,10 @@ function Dashboard() {
     const interval = setInterval(() => {
       if (data && data.day !== day(data.zone)) {
         setActive(null);
-        // An open page stays, with everything typed in it.
-        if (!openPanel.current) {
+        // An open page stays, with everything typed in it. The library has only the
+        // day's figures.
+        setPanel((now) => (now === "library" ? null : now));
+        if (openPanel.current !== "chat") {
           setMessages([]);
           setMessage("");
           setPhoto(undefined);
@@ -611,7 +638,8 @@ function Dashboard() {
     setSlotId(entry?.slotId ?? selected ?? null);
     setPicked(selected);
     setEdit(entry);
-    setStarted(new Date());
+    setEditDay(data?.day ?? "");
+    setStarted(food && new Date());
     requestId.current = Crypto.randomUUID();
     setDesc(food?.description || "");
     setPortion(food?.serving || "1 serving");
@@ -707,18 +735,13 @@ function Dashboard() {
         ...(data?.slots && (slotId || edit?.slotId) ? { slotId } : {}),
         favorite: favorite.trim() || undefined,
       };
-      await refresh(
-        key,
-        edit ? "update_meal" : "log_meal",
-        edit
-          ? { id: edit.id, revision: edit.revision, ...entry }
-          : {
-              id: requestId.current,
-              // Also before midnight, so that a retry after it is the same request.
-              eaten: started.toISOString(),
-              ...entry,
-            },
-      );
+      if (edit)
+        await refresh(key, "update_meal", {
+          id: edit.id,
+          revision: edit.revision,
+          ...entry,
+        });
+      else await log("log_meal", entry);
       setProposal(undefined);
     });
   }
@@ -825,21 +848,13 @@ function Dashboard() {
         {error || notice}
       </Text>
     ) : null;
-  // The day of the meal in the form is over.
-  const late = !!data && !blank && day(data.zone, started) !== day(data.zone);
-  const lateDay = started.toLocaleDateString("en-US", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    timeZone: data?.zone,
-  });
-  const lateNote = late && (
-    <Text accessibilityRole="alert" style={s.warn}>
-      {edit
-        ? `This meal is from ${lateDay}. That day is over, so changes can’t be saved.`
-        : `You started this meal on ${lateDay}. It will be saved on that day.`}
-    </Text>
-  );
+  const late = (panel === "add" || panel === "regular") && pastDay();
+  const lateText =
+    late &&
+    (edit
+      ? `This meal is from ${late}. That day is over, so changes can’t be saved.`
+      : `You started this meal on ${late}. It will be saved on that day.`);
+  const lateNote = lateText && <Text style={s.warn}>{lateText}</Text>;
   const calField = (
     <Field
       key="calories"
@@ -875,6 +890,11 @@ function Dashboard() {
       )}
     </>
   );
+  // iOS has no live regions.
+  useEffect(() => {
+    if (lateText && !preview)
+      AccessibilityInfo.announceForAccessibility(lateText);
+  }, [lateText]);
   if (!ready || (!loaded && !fontError))
     return <ActivityIndicator style={s.screen} color={green} />;
   if (!key)
@@ -1190,6 +1210,7 @@ function Dashboard() {
             {panel === "slots" && data?.slots && (
               <MealSlots
                 slots={data.slots}
+                counted={!!current}
                 draft={slot}
                 setDraft={setSlot}
                 busy={busy}
@@ -1463,7 +1484,7 @@ function Dashboard() {
                     !valid ||
                     !desc.trim() ||
                     !portion.trim() ||
-                    (!!edit && late)
+                    (!!edit && !!late)
                   }
                   press={save}
                 />
@@ -1471,7 +1492,7 @@ function Dashboard() {
                   <Button
                     muted
                     text="Remove meal"
-                    disabled={busy || late}
+                    disabled={busy || !!late}
                     press={() =>
                       preview
                         ? window.confirm("Remove this meal?") &&
@@ -1599,7 +1620,15 @@ function Dashboard() {
                 <Text style={s.section}>Count activity</Text>
                 <ActivityChoice
                   goal={data?.goals?.calories ?? null}
-                  activity={data?.activity ?? null}
+                  activity={
+                    data?.activity
+                      ? {
+                          ...data.activity,
+                          // Yesterday's amount says nothing about today.
+                          ...(!current && { calories: null }),
+                        }
+                      : null
+                  }
                   reading={reads}
                   busy={busy}
                   save={(level, calories) =>

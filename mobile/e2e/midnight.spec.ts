@@ -36,9 +36,15 @@ async function evening(page: Page) {
   return {
     pass: async () => {
       over = true;
-      const refreshed = page.waitForResponse("**/v1/today");
-      await page.clock.runFor(185000);
-      await refreshed;
+      let refreshed = false;
+      page.on("response", (r) => {
+        if (r.url().endsWith("/v1/today")) refreshed = true;
+      });
+      // A refresh is skipped while the one before is still running.
+      await expect(async () => {
+        await page.clock.runFor(185000);
+        expect(refreshed).toBe(true);
+      }).toPass();
     },
     // How long before midnight a meal was eaten, in minutes. Below zero is after it.
     early: async (description: string) => {
@@ -63,13 +69,7 @@ test("a meal typed before midnight stays and is saved on its day", async ({
   await field(page, "Calories · kcal").fill("120");
   await page.getByRole("radio", { name: "Dinner", exact: true }).click();
   await expect(page.getByText(/You started this meal/)).toHaveCount(0);
-  await pass();
-  await expect(field(page, "Food")).toHaveValue("Late toast");
-  await expect(
-    page.getByText(/You started this meal on .* saved on that day/),
-  ).toBeVisible();
-  await page.screenshot({ path: info.outputPath("late-meal.png") });
-  // The answer is lost, and the retry adds nothing.
+  // The answer is lost before midnight, and the retry after it adds nothing.
   const sent: unknown[] = [];
   await page.route("**/v1/log_meal", async (r) => {
     sent.push(r.request().postDataJSON());
@@ -79,8 +79,21 @@ test("a meal typed before midnight stays and is saved on its day", async ({
   });
   await button(page, "Log meal").click();
   await expect(page.getByText(/Connection lost/).first()).toBeVisible();
+  await pass();
+  await expect(field(page, "Food")).toHaveValue("Late toast");
+  await expect(
+    page.getByText(/You started this meal on .* saved on that day/),
+  ).toBeVisible();
+  await page.screenshot({ path: info.outputPath("late-meal.png") });
+  // Typing the name again doesn't make it today's meal.
+  for (const name of ["Food", "Calories · kcal"])
+    await field(page, name).fill("");
+  await field(page, "Food").fill("Late toast");
+  await field(page, "Calories · kcal").fill("120");
+  await expect(page.getByText(/You started this meal/)).toBeVisible();
   await button(page, "Log meal").click();
   await expect(field(page, "Food")).toHaveCount(0);
+  await expect(page.getByText(/^Saved on \w+day, /)).toBeVisible();
   expect(sent[1]).toEqual(sent[0]);
   expect(sent[0]).toMatchObject({ slotId: "dinner" });
   await expect(page.getByText("Late toast", { exact: true })).toHaveCount(0);
@@ -98,6 +111,16 @@ test("an empty form left open overnight logs a meal today", async ({
   await button(page, "Log meal").click();
   await expect(page.getByText("Early oats", { exact: true })).toBeVisible();
   expect(await early("Early oats")).toBeLessThan(0);
+  const { entries } = await (
+    await page.request.get("/v1/today", { headers })
+  ).json();
+  const { id, revision } = entries.find(
+    (m: { description: string }) => m.description === "Early oats",
+  );
+  await page.request.post("/v1/remove_meal", {
+    headers,
+    data: { id, revision },
+  });
 });
 test("an edit from the day before keeps its text and says it can't be saved", async ({
   page,
@@ -111,6 +134,33 @@ test("an edit from the day before keeps its text and says it can't be saved", as
   await expect(button(page, "Save changes")).toBeDisabled();
   await expect(button(page, "Remove meal")).toBeDisabled();
   await page.screenshot({ path: info.outputPath("late-edit.png") });
+});
+test("yesterday's meal opened from a screen that hasn't refreshed can't be saved", async ({
+  page,
+}) => {
+  await evening(page);
+  // The clock moves on, but no timer has run yet.
+  await page.clock.setSystemTime(Date.now());
+  await page.getByTestId("meal-Soup").click();
+  await expect(page.getByText(/changes can’t be saved/)).toBeVisible();
+  await expect(button(page, "Save changes")).toBeDisabled();
+});
+test("without a connection, no page shows yesterday's figures as today's", async ({
+  page,
+}) => {
+  await evening(page);
+  await page.route("**/v1/today", (r) => r.abort());
+  await field(page, "Settings").click();
+  await button(page, "Goals").click();
+  await button(page, "Meal slots").click();
+  await expect(page.getByText(/logged today/).first()).toBeVisible();
+  await page.clock.runFor(185000);
+  await expect(page.getByText(/Reminders off/).first()).toBeVisible();
+  await expect(page.getByText(/logged today/)).toHaveCount(0);
+  // A meal can still be put in a slot.
+  await field(page, "Close").click();
+  await button(page, /Quick add/).click();
+  await expect(page.getByRole("radio", { name: "Dinner" })).toBeVisible();
 });
 test("a regular opened before midnight is logged on its day", async ({
   page,
