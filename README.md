@@ -51,15 +51,15 @@ After confirming sign-in and MCP access on production and closing the rollback w
 
 ### Move to another address
 
-A Worker can answer on two addresses, so everything that is connected keeps working until you move it. Prove the new address first. Do these in order:
+A Worker can answer on two addresses, so everything that is connected keeps working until you move it. Prove the new address first. Do these in order, and undo them in reverse:
 
 1. In Cloudflare, check that NEW-HOST has no DNS record. Then add it to the Worker under Settings → Domains & Routes as a custom domain. The domain must be in the same Cloudflare account. To undo, remove it there.
 2. Open `https://NEW-HOST/health`. A valid certificate and a 421 "Invalid host" mean the address reaches this Worker, which doesn't accept it yet. Don't go on before this works.
 3. At Apple, add NEW-HOST and `https://NEW-HOST/apple/callback` to the Services ID. Keep the old ones. To undo, remove those two.
-4. With this version deployed, set `"OTHER_ORIGIN": "https://NEW-HOST"` in `vars` of your production config and deploy again. The deploy job checks both addresses. To undo, remove the line and deploy. Don't add `routes`: a deploy leaves a domain added in the dashboard alone, and without `routes` the `workers.dev` address stays on.
-5. Test health and an app sign-in on the new address, and connect one chat app there. Check that another app still works on the old one.
+4. With this version deployed, set `"OTHER_ORIGIN": "https://NEW-HOST"` in `vars` of your production config and deploy again. The deploy job checks both addresses. To undo, remove the line and deploy. If your config has no `routes`, don't add any: the deploy then leaves the dashboard's domain alone and keeps the `workers.dev` address on. If it already lists a custom domain, add NEW-HOST there too.
+5. Check health on the new address, sign in from a test build made with `EXPO_PUBLIC_SERVER=https://NEW-HOST`, and connect one chat app there. Check that another app still works on the old one. To undo, connect that app on the old address again.
 6. Build the iPhone app with the new address, and change `TODAY_URL` in `.env.operator`. To undo, install the earlier build and change it back.
-7. Add the new address to each chat app and approve it there. A sign-in works only on the address it was made for, and approving an app on the new address can end its connection on the old one. Secret keys work on both.
+7. Add the new address to each chat app, approve it there and remove the old one, so the app doesn't see every tool twice. A sign-in works only on the address it was made for, and approving an app on the new address can end its connection on the old one. Secret keys work on both.
 
 Keep the old address for as long as an older app build or chat connection uses it.
 
