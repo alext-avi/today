@@ -80,8 +80,16 @@ A read-only connection omits all write tools. Reconnect with write access if you
 
 After a server update, a client can keep using the tool list it saved earlier. If it lacks `set_target`, `log_items`, `save_items` or a `slotId` field, refresh it:
 
-- **ChatGPT:** open the Today connection under Plugins, choose Refresh and check that the tools changed. Then start a new conversation. Signing in again does not refresh the list. If your workspace manages the plugin, an admin may need to refresh it. OpenAI describes this under [Refresh metadata](https://developers.openai.com/apps-sdk/deploy/testing/).
+- **ChatGPT:** open [Plugins](https://chatgpt.com/plugins), select Today → Settings → Manage app → Refresh tools. Wait for “Tools refreshed”, then start a new conversation. Signing in again does not refresh the list. If your workspace manages the plugin, an admin may need to refresh it. OpenAI describes this under [Refresh metadata](https://developers.openai.com/apps-sdk/deploy/testing/).
 - **Claude Code:** reconnect through /mcp or start a new session.
+
+To check a connection, ask the chat to call `get_today` and compare `mcpCatalog.tools` with the tools it can actually call. A write connection should include `log_items` and `set_target`. A read-only connection should show only `get_today` and `suggest_pantry`. The list describes what the server offers. It grants no access.
+
+Matching names can still hide outdated inputs. For example, a cached `log_meal` might lack `slotId`. The version in `get_today` describes the server, so it cannot tell you which inputs the chat cached. If an input is missing, refresh the tools and start a new chat.
+
+Each connection gets a catalog version for its access level. The deployment summary records both versions after publishing. Check that the publish step ran, since a superseded job can pass without publishing. A failure after publishing can leave no summary, and a manual rollback can make an earlier version live. In either case check `get_today` for the live version and refresh manually. After changing tool names, schemas, descriptions, annotations or server instructions, run `npm run mcp:catalog` and commit `worker/mcp-catalog.json`. CI checks both versions against MCP discovery. The version helps detect changes to a tool even when its name stays the same.
+
+Personal ChatGPT plugins may require a manual refresh. A local automation can compare the versions from successful production deployments and use Refresh tools when either changes. It requires a signed-in browser. Existing conversations may retain the previous list.
 
 Older tool lists keep working. A meal they log without `slotId` gets a slot by the same rules as any other, described under Meal slots. A list that still requires `slotId` can send null instead, which leaves the meal unassigned, so refresh it.
 

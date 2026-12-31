@@ -93,7 +93,8 @@ Break one of these and the change is wrong even if tests pass.
 2. Add its description in `worker/mcp.mjs`; a missing entry registers the tool with no description. Add it to the `destructiveHint` list if it overwrites or removes data, or to the read-only set if it never writes.
 3. If the shape of `today()` changes, update the `Today` type and the `cachedToday` validator in `mobile/diary.ts`, or a stale cache will be rejected or, worse, trusted.
 4. Cover it in `test/*.test.mjs` and, for MCP-visible behavior, in `test/integration.mjs`.
-5. Document user-visible behavior in README.md.
+5. Run `npm run mcp:catalog` and commit `worker/mcp-catalog.json` when advertised tools or server instructions change. Dependency updates can change generated schemas too, so check the diff if CI reports a mismatch.
+6. Document user-visible behavior in README.md.
 
 ## How work moves
 

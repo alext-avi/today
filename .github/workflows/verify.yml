@@ -159,6 +159,10 @@ jobs:
           for path in v1/today mcp; do
             test "$(curl -sS -o /dev/null -w '%{http_code}' "$origin/$path")" = 401
           done
+      - name: Record deployed MCP catalog
+        if: steps.head.outputs.current == 'true'
+        run: |
+          jq -r '"### Deployed MCP tools\nRead-only \(.read) · Read and write \(.write)"' worker/mcp-catalog.json >> "$GITHUB_STEP_SUMMARY"
   testflight-build:
     # Off until the owner adds this variable. Pull requests never get here.
     needs: [build-date, ios, deploy]
