@@ -328,11 +328,12 @@ export function account(env: AccountEnv, who: Principal) {
               +(input.lastName !== undefined),
               input.lastName ?? null,
             ),
+          // The day keeps this from reading every meal the person ever logged.
           db
             .prepare(
-              "UPDATE entries SET day=json_extract(m.value,'$.day') FROM json_each(?) m WHERE entries.user_id=? AND entries.id=json_extract(m.value,'$.id') AND changes()=1",
+              "UPDATE entries SET day=json_extract(m.value,'$.day') FROM json_each(?1) m WHERE entries.user_id=?2 AND entries.day>=?3 AND entries.id=json_extract(m.value,'$.id') AND changes()=1",
             )
-            .bind(JSON.stringify(moves), userId),
+            .bind(JSON.stringify(moves), userId, localDay(now, who.zone)),
         );
         queries.push(
           // Going west repeats a day, and its meal reminders are due again.

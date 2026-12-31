@@ -654,7 +654,11 @@ export const deviceZone = () =>
 export async function followZone(token: string, stored: string) {
   const zone = deviceZone();
   if (!zone || zone === (await Storage.getItem("zone"))) return false;
-  if (zone !== stored) await api<Profile>(token, "profile", { zone });
+  if (zone !== stored) {
+    // If the answer is lost, the next refresh compares the zones again.
+    await Storage.removeItem("zone");
+    await api<Profile>(token, "profile", { zone });
+  }
   await Storage.setItem("zone", zone);
   return zone !== stored;
 }

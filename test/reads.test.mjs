@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getPlatformProxy } from "wrangler";
 import { refreshWidgets, widgetsChanged } from "../worker/widgets.ts";
+import { account } from "../worker/accounts.ts";
 import { diary } from "../worker/diary.ts";
 import { diagnostics } from "../worker/diagnostics.ts";
 
@@ -251,4 +252,30 @@ test("matching a client receipt uses the request index even with a full event hi
     412,
   );
   assert.ok(rows < 10, "read " + rows);
+});
+test("changing the time zone does not reread old meals", async () => {
+  // 19:00 in New York is the next day in London, so the evening meal moves.
+  const evening = new Date("2026-12-26T00:00:00Z");
+  await db
+    .prepare("UPDATE users SET zone='America/New_York' WHERE id='two'")
+    .run();
+  await diary(db, "two", zone, evening).apply("log_meal", {
+    id: "evening-two",
+    description: "Soup",
+    calories: 200,
+    protein: 5,
+    serving: "1 bowl",
+    estimated: false,
+  });
+  const { rows } = await reads((d) =>
+    account({ DB: d }, { userId: "two", zone }).update(
+      { zone: "Europe/London" },
+      evening,
+    ),
+  );
+  const moved = await db
+    .prepare("SELECT day FROM entries WHERE user_id='two' AND id='evening-two'")
+    .first("day");
+  assert.equal(moved, "2026-12-26");
+  assert.ok(rows < 200, `read ${rows} rows`);
 });

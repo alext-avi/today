@@ -85,3 +85,36 @@ test("a lost zone change is sent again, but not under an open form", async ({
   await expect.poll(() => noted(page)).toBe(away);
   await context.close();
 });
+test("a phone that comes home after a lost answer brings the diary home", async ({
+  browser,
+  request,
+}) => {
+  const trip = await browser.newContext({ timezoneId: away });
+  const abroad = await trip.newPage();
+  // Its zone was noted at home, before the trip.
+  await abroad.route("**/v1/profile", (r) => r.abort());
+  await abroad.goto("/");
+  await expect(abroad.getByText("Food diary")).toBeVisible();
+  await abroad.evaluate((z) => localStorage.setItem("zone", z), home);
+  await abroad.unroute("**/v1/profile");
+  // The server stores the new zone, but the phone never hears back.
+  await abroad.route("**/v1/profile", async (r) => {
+    await r.fetch();
+    await r.abort();
+  });
+  const lost = abroad.waitForEvent("requestfailed");
+  await abroad.reload();
+  await lost;
+  expect(await stored(request)).toBe(away);
+  // The same phone, next opened at home.
+  const context = await browser.newContext({
+    timezoneId: home,
+    storageState: await trip.storageState(),
+  });
+  await trip.close();
+  const page = await context.newPage();
+  await page.goto("/");
+  await expect.poll(() => stored(request)).toBe(home);
+  await expect.poll(() => noted(page)).toBe(home);
+  await context.close();
+});
