@@ -29,8 +29,10 @@ for (const colorScheme of ["light", "dark"] as const)
 
     const sent: unknown[] = [];
     let answer = { status: 403, code: "invite_required" };
-    await page.route("**/v1/session", (route) => {
+    let held = Promise.resolve();
+    await page.route("**/v1/session", async (route) => {
       sent.push(route.request().postDataJSON().invite);
+      await held;
       return route.fulfill({
         status: answer.status,
         json: { error: "From the server.", code: answer.code },
@@ -53,7 +55,14 @@ for (const colorScheme of ["light", "dark"] as const)
 
     // A refused code stays in the box.
     answer = { status: 403, code: "invite_invalid" };
+    let reply = () => {};
+    held = new Promise((resolve) => (reply = resolve));
     await go();
+    // Until the answer comes, the code it is about stays on screen.
+    await expect(box).not.toBeEditable();
+    const back = page.getByRole("button", { name: "I already have a diary" });
+    await expect(back).toBeDisabled();
+    reply();
     await expect(page.getByRole("alert")).toHaveText(
       "That code didn’t work. Check it, or ask for a new one.",
     );
@@ -64,7 +73,7 @@ for (const colorScheme of ["light", "dark"] as const)
     await expect(page.getByRole("alert")).toHaveText(/From the server/);
 
     // It also survives a look at the other screen, which never sends it.
-    await page.getByText("I already have a diary").click();
+    await back.click();
     await go();
     await expect(page.getByRole("alert")).toHaveText(/From the server/);
     await page.getByText("New to Today? Use an invite").click();

@@ -171,6 +171,7 @@ export function SignIn({
   }
   function show(join: boolean) {
     setJoining(join);
+    setScrolled(false);
     setError(undefined);
   }
   function edit(text: string) {
@@ -208,6 +209,8 @@ export function SignIn({
   return (
     <>
       <ScrollView
+        // Each screen opens at its top.
+        key={String(joining)}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
         scrollEventThrottle={16}
@@ -243,11 +246,14 @@ export function SignIn({
               wrong={error?.code}
             />
           ) : (
-            <Text style={s.body}>
-              {deleted
-                ? "You can start a new one any time, with a new invite."
-                : "Your diary is right where you left it."}
-            </Text>
+            // Not beside a warning: the account may have been deleted elsewhere.
+            (deleted || !warning) && (
+              <Text style={s.body}>
+                {deleted
+                  ? "You can start a new one any time, with a new invite."
+                  : "Your diary is right where you left it."}
+              </Text>
+            )
           )}
           {retry ? (
             <Button text="Try again" disabled={busy} press={retry} />

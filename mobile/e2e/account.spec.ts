@@ -60,6 +60,7 @@ test("a revoked session clears the diary from the screen", async ({ page }) => {
   await page.getByLabel("Settings", { exact: true }).click();
   await page.getByRole("button", { name: "Account", exact: true }).click();
   await expect(page.getByText(/signed out/)).toBeVisible();
+  await expect(page.getByText(/right where you left it/)).toHaveCount(0);
   await expect(page.getByText("Food diary")).toHaveCount(0);
 });
 test("signing out works without a connection", async ({ page }) => {
