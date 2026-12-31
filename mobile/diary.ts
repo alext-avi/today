@@ -182,7 +182,7 @@ export const native = requireOptionalNativeModule<{
   ) => Promise<void>;
   // Has "export" sent while the app is closed. Answer it with exported().
   exportWhileClosed: (on: boolean) => void;
-  exported: (run: number) => Promise<void>;
+  exported: (run: number, ended: boolean) => Promise<void>;
   addListener: (
     event: "export",
     ask: (asked: { run: number }) => void,
@@ -617,7 +617,7 @@ export async function cache(d: Today) {
 // still here. Returns whether the widget, Watch and Siri were cleared too.
 export async function forgetDevice() {
   pending.clear();
-  turns.signedOut();
+  turns.stop();
   registered = undefined;
   const [session, diary, widget] = await Promise.allSettled([
     secret.clear(),
@@ -672,6 +672,8 @@ export async function followZone(token: string, stored: string) {
   return zone !== stored;
 }
 const turns = exportsInTurn();
+// Once the choice is saved, so that no other run can start.
+export const stopExports = turns.stop;
 export async function sync(key: string, still = turns.guard(), brief = false) {
   const bridge = native;
   if (!bridge) return 0;
@@ -709,9 +711,10 @@ async function exportClosed() {
 }
 export function exportWhenAsked() {
   const asked = native?.addListener("export", ({ run }) => {
-    void exportClosed()
-      .catch(() => {})
-      .finally(() => native?.exported(run));
+    void exportClosed().then(
+      () => native?.exported(run, true),
+      () => native?.exported(run, false),
+    );
   });
   return () => asked?.remove();
 }

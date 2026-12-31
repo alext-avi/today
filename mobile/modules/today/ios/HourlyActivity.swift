@@ -87,7 +87,6 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
         guard error == nil else { return done() }
         Task {
           await send()
-          await BackgroundExport.start()
           done()
         }
       }
@@ -116,6 +115,7 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
       if await sendOnce(), again, UIApplication.shared.applicationState == .background {
         await sendOnce()
       }
+      BackgroundExport.start()
       sending = nil
     }
     sending = task

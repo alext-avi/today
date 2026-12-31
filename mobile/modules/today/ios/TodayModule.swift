@@ -133,7 +133,9 @@ public final class TodayModule: Module {
     }
     OnStopObserving("export") { Task { @MainActor in BackgroundExport.listen(nil) } }
     Function("exportWhileClosed") { (on: Bool) in BackgroundExport.on = on }
-    AsyncFunction("exported") { (run: Int) async in await BackgroundExport.finish(run) }
+    AsyncFunction("exported") { (run: Int, ended: Bool) async in
+      await BackgroundExport.finish(run, ended)
+    }
 
     AsyncFunction("exportMeal") {
       (

@@ -20,19 +20,19 @@ function restore(raw: string | null): Progress {
 }
 
 // Starts each export when the one before has ended, so they never share a place in the feed.
-// Signing out ends the ones that began before it.
+// Signing out, or turning the export off, ends the ones that began before it.
 export function exportsInTurn() {
   let last: Promise<unknown> = Promise.resolve();
-  let person = 0;
+  let stops = 0;
   return {
-    signedOut: () => {
-      person++;
+    stop: () => {
+      stops++;
     },
-    // Taken when an export begins. Throws once that person has signed out.
+    // Taken when an export begins. Throws once it has been stopped.
     guard: () => {
-      const mine = person;
+      const before = stops;
       return () => {
-        if (person !== mine) throw Error("Signed out");
+        if (stops !== before) throw Error("Export stopped");
       };
     },
     run: <T>(job: () => Promise<T>) => {

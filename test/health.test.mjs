@@ -252,21 +252,21 @@ test("a run in the background retries one page of refused meals", async () => {
   assert.equal(p.requests, 2);
 });
 
-test("a run that is still going at sign-out writes and saves nothing more", async () => {
+test("a run that is stopped, by signing out or turning export off, writes and saves nothing more", async () => {
   // The last meal of a page is the one that only the save itself can catch.
   for (const last of [2, 3]) {
     const p = phone(3, () => false);
     const exports = exportsInTurn();
     const still = exports.guard();
     p.refuses = (row) => {
-      if (row.seq === last) exports.signedOut();
+      if (row.seq === last) exports.stop();
       return false;
     };
-    await assert.rejects(p.next(false, still), /Signed out/);
+    await assert.rejects(p.next(false, still), /Export stopped/);
     assert.equal(p.written.at(-1), last);
     assert.equal(p.saved, "0");
     // One that began before and is still waiting asks for nothing.
-    await assert.rejects(p.next(false, still), /Signed out/);
+    await assert.rejects(p.next(false, still), /Export stopped/);
     assert.equal(p.requests, 0);
     p.refuses = () => false;
     await p.next(false, exports.guard());

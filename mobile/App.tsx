@@ -73,6 +73,7 @@ import {
   secret,
   sync,
   exportWhenAsked,
+  stopExports,
   endpoint,
   preview,
 } from "./diary";
@@ -764,6 +765,7 @@ function Dashboard() {
         noteHealth("");
         if (v) await authorize(exporting);
         await Storage.setItem(exporting ? "export" : "activity", v ? "1" : "0");
+        if (exporting && !v) stopExports();
         if (exporting) setWrite(v);
         else setActivity(v);
         try {

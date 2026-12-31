@@ -12,7 +12,7 @@ public final class BackgroundExport: ExpoAppDelegateSubscriber {
   @MainActor private static var ask: ((Int) -> Void)?
   // What to do when each run ends. The number keeps a run that iOS had cut short from
   // ending a later one when it answers at last.
-  @MainActor private static var waiting = [Int: () -> Void]()
+  @MainActor private static var waiting = [Int: (Bool) -> Void]()
   @MainActor private static var count = 0
 
   static var on: Bool {
@@ -31,8 +31,8 @@ public final class BackgroundExport: ExpoAppDelegateSubscriber {
     BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.task, using: .main) { task in
       Self.schedule()
       MainActor.assumeIsolated {
-        let run = Self.start { task.setTaskCompleted(success: true) }
-        task.expirationHandler = { Task { @MainActor in Self.finish(run) } }
+        let run = Self.start { task.setTaskCompleted(success: $0) }
+        task.expirationHandler = { Task { @MainActor in Self.finish(run, false) } }
       }
     }
     return true
@@ -52,26 +52,28 @@ public final class BackgroundExport: ExpoAppDelegateSubscriber {
     // iOS may have started the app for this, before its JavaScript was ready.
     if let ask { waiting.keys.sorted().forEach(ask) }
   }
-  @MainActor static func finish(_ run: Int) { waiting.removeValue(forKey: run)?() }
+  @MainActor static func finish(_ run: Int, _ ended: Bool) {
+    waiting.removeValue(forKey: run)?(ended)
+  }
   // Keeps the app awake until the export has ended or iOS wants the time back.
   @discardableResult
-  @MainActor static func start(_ done: @escaping () -> Void = {}) -> Int {
+  @MainActor static func start(_ done: @escaping (Bool) -> Void = { _ in }) -> Int {
     count += 1
     let run = count
     // While Today is open, it exports by itself.
     guard on, UIApplication.shared.applicationState == .background else {
-      done()
+      done(false)
       return run
     }
     let time = UIApplication.shared.beginBackgroundTask {
-      MainActor.assumeIsolated { finish(run) }
+      MainActor.assumeIsolated { finish(run, false) }
     }
     guard time != .invalid else {
-      done()
+      done(false)
       return run
     }
-    waiting[run] = {
-      done()
+    waiting[run] = { ended in
+      done(ended)
       UIApplication.shared.endBackgroundTask(time)
     }
     ask?(run)
