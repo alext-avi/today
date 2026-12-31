@@ -22,7 +22,8 @@ export const share = {
   standard: { moving: 0.9, other: 0.5 },
   higher: { moving: 1, other: 0.6 },
 };
-// Steps of 10, because a Watch's calories are often far off.
+// Steps of 10, because a Watch's calories are often far off. `keepGoals` in
+// worker/diary.ts does the same in SQL.
 export const credit = (r: Reading, level: Level) =>
   Math.round(
     (r.moving * share[level].moving + r.other * share[level].other) / 10,
