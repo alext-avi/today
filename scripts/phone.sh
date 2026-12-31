@@ -4,9 +4,10 @@
 # TODAY_PHONE and APPLE_TEAM_ID are the ones for npm run build:phone. AGENTS.md says how to get them.
 set -euo pipefail
 : "${1:?Name this run}" "${TODAY_PHONE:?Set the iPhone identifier}" "${APPLE_TEAM_ID:?Set the Apple developer team ID}"
+[[ "$1" != */* ]] || { echo "Use a name without slashes"; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd)
 steps=$(cat)
-[[ -n "$steps" ]] || { echo "No steps to run"; exit 1; }
+[[ "$steps" == *[![:space:]]* ]] || { echo "No steps to run"; exit 1; }
 mkdir -p "$here/../mobile/artifacts/phone"
 out=$(cd "$here/../mobile/artifacts/phone" && pwd)/$1
 mkdir "$out"

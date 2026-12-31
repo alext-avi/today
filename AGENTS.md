@@ -63,9 +63,9 @@ To run the integration test without touching the developer's local D1 state, pas
 
 An old iPhone on the owner's Mac mini has Today signed in to a test account. Use it freely for what a simulator can't show, such as Apple Health, Siri, widgets and background updates. Never use the owner's own phone.
 
-- **Run everything through** `/usr/bin/python3 ~/ticket-runner/phone.py <command>`. It waits for the phone's turn, checks that it is unlocked, and sets its identifier and team. Never print or commit those. `npm run build:phone` in `mobile` installs a build that uses the live server.
+- **Run everything through** `/usr/bin/python3 ~/ticket-runner/phone.py <command>`. It waits for the phone's turn, checks that it is unlocked, and sets its identifier and team. Never print or commit those. A Mac without that script has no test phone. `npm run build:phone` in `mobile` installs a build that uses the live server.
 - **Drive an app:** `printf 'open com.alexanderjthomas.today\nshot home\n' | /usr/bin/python3 ~/ticket-runner/phone.py scripts/phone.sh <name>`. The steps are in `scripts/phone/Steps.swift`. Everything it saves is private.
-- **Stay in** Today, Health, Settings, Shortcuts, Siri and the Home Screen. The other apps are the owner's.
+- **Stay in** Today, Health, Settings, Shortcuts and the Home Screen, and use Siri only for Today. The other apps are the owner's.
 - **Siri:** answer by voice (`siri Yes`) within about five seconds.
 - **Background work:** leave Today with `home`, not `quit`, and allow a few hours.
 - **Needs a person:** unlocking the phone, also after `lock` or a restart, and allowing UI automation the first time.
