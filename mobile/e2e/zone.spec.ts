@@ -126,7 +126,18 @@ test("a meal shows the time where it was logged", async ({ browser }) => {
   await page.route("**/v1/today", async (r) => {
     const response = await r.fetch();
     const day = await response.json();
-    day.entries[0].eaten = "2026-12-28T12:34:00-07:00";
+    day.entries = [
+      {
+        id: "logged-away",
+        eaten: "2026-12-28T12:34:00-07:00",
+        description: "Soup",
+        serving: "1 bowl",
+        calories: 200,
+        protein: 5,
+        estimated: false,
+        revision: 1,
+      },
+    ];
     await r.fulfill({ response, json: day });
   });
   await page.goto("/");
