@@ -27,7 +27,7 @@ export type Principal = {
   write: boolean;
 };
 const HOUR = 3600000;
-// A phone or widget that has not called in this long must sign in again.
+// A phone that has not called in this long must sign in again.
 export const IDLE = 180 * 24 * HOUR;
 export const strong = (key: unknown): key is string =>
   typeof key === "string" && key.length >= 32;

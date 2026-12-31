@@ -788,8 +788,8 @@ test("a phone's unused key works while its session is in use, and only then", as
   const now = Date.now(),
     later = now + IDLE + 86400000;
   const phone = ["widget", "targets", "log", "favorite"];
-  // Bob's session is in use. Ann's is as idle as her keys.
-  await authenticate(env, bob.token, now + IDLE - 3600000);
+  // Bob last opened Today 179 days before. Ann's session is as idle as her keys.
+  await authenticate(env, bob.token, later - IDLE + 86400000);
   for (const kind of phone)
     assert.equal(await authenticate(env, ann[kind], later), null, kind);
   await env.DB.prepare(
