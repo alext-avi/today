@@ -195,7 +195,7 @@ jobs:
       - name: Build without Apple's key
         if: steps.head.outputs.current == 'true'
         env:
-          # Empty means the address in scripts/phone-server.txt.
+          # Empty means the script's default address.
           EXPO_PUBLIC_SERVER: ${{ vars.TODAY_SERVER }}
         run: bash ../scripts/testflight.sh build "$GITHUB_WORKSPACE/today.tar.gz"
       # Anyone can download this. It must never hold a secret.

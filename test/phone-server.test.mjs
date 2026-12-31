@@ -20,10 +20,6 @@ test("only phone builds use the live server by default", () => {
   );
   assert.deepEqual(
     files.filter((f) => read(f).includes("phone-server.txt")).sort(),
-    [
-      ".github/workflows/verify.yml",
-      "scripts/build-phone.sh",
-      "scripts/testflight.sh",
-    ],
+    ["scripts/build-phone.sh", "scripts/testflight.sh"],
   );
 });
