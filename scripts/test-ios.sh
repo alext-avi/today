@@ -78,15 +78,15 @@ kill -0 "$server"
 xcrun simctl install "$device" "$app"
 # A new simulator stays busy long after it has started. On a slower Mac it then
 # loses taps and typed letters. Wait until its processes, which all belong to its
-# own launchd_sim, use under a tenth of this Mac for 20 seconds.
-launchd=$(pgrep -f "launchd_sim.*$device")
-limit=$(($(sysctl -n hw.ncpu) * 10))
+# own launchd_sim, use less than 40% of one core for 20 seconds. Settled is near 0.
+launchd=$(pgrep -f "^launchd_sim .*$device") || { echo "The new simulator isn't running."; exit 1; }
 quiet=0
 for ((begun = SECONDS; quiet < 4; )); do
   if ((SECONDS - begun > 900)); then echo "The new simulator is still busy after 15 minutes. Close other programs and try again."; exit 1; fi
   sleep 5
+  kill -0 "$launchd" || { echo "The new simulator stopped."; exit 1; }
   used=$(ps -axo ppid=,%cpu= | awk -v p="$launchd" '$1 == p { n += $2 } END { print int(n) }')
-  if ((used < limit)); then quiet=$((quiet + 1)); else quiet=0; fi
+  if ((used < 40)); then quiet=$((quiet + 1)); else quiet=0; fi
 done
 echo "The simulator settled in $((SECONDS - begun)) seconds."
 cd "$out"
