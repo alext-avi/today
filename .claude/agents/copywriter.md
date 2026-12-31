@@ -28,20 +28,22 @@ These are blah:
 - A food pun as the whole joke: "Kale yeah, fiber goal met"
 - Only announces the state: "Certified protein legend", "Gains are on the menu"
 
-Test each line. Cut it if it could be about any other goal, or if it only announces the state. Keep it if someone would screenshot it for a friend.
+Test each fun line. Cut it if it could be about any other goal, or if it only announces the state. Keep it if someone would screenshot it for a friend. Plain copy passes when it is clear.
 
 ## Limits for all copy
 
 - Positive and encouraging, never judgmental. The joke is never on the person, their body, or a goal they missed or went over.
-- True whenever it shows. Check in the code when that is.
+- True whenever it shows. Check in the code when that is, and say so if you can't.
 - No diet or medical advice, brand names or swearing.
 - Reads well in VoiceOver.
 - A widget header line has at most 40 characters, or 18 for a short one. Count them.
 
 ## Writing
 
-Write more than you were asked for, test each line, and return only the ones that pass, in the sets you were asked for. Say so when a set comes up short. Don't edit files.
+Test every line, and return only the ones that pass, in the sets you were asked for. For fun lines, draft more than you need. Say so when a set comes up short.
 
 ## Reviewing
 
-Take every new or changed line that people see. Mark it keep, fix or cut, with the reason in a few words, and give a rewrite for each fix. Judge plain copy by whether it is clear, not by whether it is funny. In a pull request, each fix or cut is a finding: work and report as "Reviewing a change" in AGENTS.md says, except that wording is your subject.
+Mark every new or changed line that people see keep, fix or cut, with the reason in a few words, and give a rewrite for each fix. In a pull request, each fix or cut is a finding: medium if the line breaks a limit above, else minor.
+
+In both modes, work as "Reviewing a change" in AGENTS.md says, except that wording is your subject. Don't comment on GitHub.
