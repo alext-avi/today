@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { server } from "../worker/mcp.mjs";
-import versions from "../worker/mcp-catalog.json" with { type: "json" };
 
 export function version(tools, instructions) {
   // Key and tool order do not affect discovery. Keep array order inside schemas.
@@ -28,13 +27,7 @@ export async function discover(write) {
   await server({}, write).connect(remote);
   try {
     await client.connect(local);
-    const tools = [];
-    let cursor;
-    do {
-      const page = await client.listTools({ cursor });
-      tools.push(...page.tools);
-      cursor = page.nextCursor;
-    } while (cursor);
+    const { tools } = await client.listTools();
     return version(tools, client.getInstructions());
   } finally {
     await client.close();
@@ -43,16 +36,9 @@ export async function discover(write) {
 
 if (import.meta.main ?? process.argv[1] === import.meta.filename) {
   const actual = { read: await discover(false), write: await discover(true) };
-  if (process.argv[2] === "--write") {
-    writeFileSync(
-      new URL("../worker/mcp-catalog.json", import.meta.url),
-      JSON.stringify(actual, null, 2) + "\n",
-    );
-  } else if (actual.read !== versions.read || actual.write !== versions.write) {
-    console.error(
-      "MCP tools changed. Run npm run mcp:catalog and commit worker/mcp-catalog.json.",
-    );
-    process.exitCode = 1;
-  }
+  writeFileSync(
+    new URL("../worker/mcp-catalog.json", import.meta.url),
+    JSON.stringify(actual, null, 2) + "\n",
+  );
   console.log("MCP catalog", actual);
 }

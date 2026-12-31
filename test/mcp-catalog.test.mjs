@@ -7,7 +7,7 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { server } from "../worker/mcp.mjs";
 
 test("get_today reports only the tools offered to this connection", async () => {
-  const versions = new Set();
+  assert.notEqual(versions.read, versions.write);
   for (const write of [true, false]) {
     const [local, remote] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "catalog-test", version: "1" });
@@ -26,12 +26,11 @@ test("get_today reports only the tools offered to this connection", async () => 
       assert.deepEqual(mcpCatalog.tools, tools.map((t) => t.name).sort());
       assert.equal(mcpCatalog.tools.includes("set_target"), write);
       assert.match(mcpCatalog.version, /^[a-f0-9]{16}$/);
-      versions.add(mcpCatalog.version);
+      assert.equal(mcpCatalog.version, write ? versions.write : versions.read);
     } finally {
       await client.close();
     }
   }
-  assert.equal(versions.size, 2);
 });
 
 test("catalog versions match both live MCP listings", async () => {

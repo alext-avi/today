@@ -1,3 +1,4 @@
+import versions from "../worker/mcp-catalog.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { randomUUID, createHash } from "node:crypto";
 import { serveApple } from "./apple.mjs";
@@ -345,6 +346,7 @@ const summary = await call("get_today");
 assert.equal(summary.calories, initial.calories);
 assert.deepEqual(summary.mcpCatalog.tools, [...tools].sort());
 assert.match(summary.mcpCatalog.version, /^[0-9a-f]{16}$/);
+assert.equal(summary.mcpCatalog.version, versions.write);
 assert.ok(!("mcpCatalog" in initial));
 console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
 {
@@ -968,6 +970,7 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     const { mcpCatalog } = (await rpc("tools/call", today, bearer))
       .structuredContent;
     assert.deepEqual(mcpCatalog.tools, allowed);
+    assert.equal(mcpCatalog.version, versions.read);
     assert.notEqual(mcpCatalog.version, summary.mcpCatalog.version);
     const attempt = await fetch(base + "/mcp", {
       ...json(
