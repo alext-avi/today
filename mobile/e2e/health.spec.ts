@@ -148,16 +148,17 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   expect(JSON.parse(await page.evaluate("saved")).goals.calories).toBe(2340);
   // Settings edits the base, not the day's total.
   await page.getByLabel("Settings", { exact: true }).click();
+  await button(page, "Goals").click();
   await expect(page.getByLabel("Calories · kcal")).toHaveValue("1700");
+  await button(page, "Back").click();
+  await button(page, "Activity and Health").click();
   await expect(button(page, "Stop counting activity")).toBeVisible();
   await page.getByLabel("Show active energy").scrollIntoViewIfNeeded();
   await page.waitForTimeout(500); // The panel slides in.
   await page.screenshot({ path: info.outputPath("activity-settings.png") });
-  // Changing the level keeps Settings and its unsaved edits open.
-  await page.getByLabel("Protein · g").fill("99");
+  // Changing the level keeps the page open.
   await page.getByRole("radio", { name: "Lower" }).click();
   await expect(parts(page, /base \+ 500 activity/)).toBeVisible();
-  await expect(page.getByLabel("Protein · g")).toHaveValue("99");
   await button(page, "Stop counting activity").click();
   await expect(page.getByText("/ 1,700 kcal")).toBeVisible();
   await expect(added).toHaveCount(0);
@@ -244,6 +245,7 @@ test("a phone sends nothing until its owner chooses that here", async ({
   await expect(page.getByText("300 kcal", { exact: true })).toBeVisible();
   await expect(page.getByText("Activity isn’t included yet")).toBeVisible();
   await page.getByLabel("Settings", { exact: true }).click();
+  await button(page, "Activity and Health").click();
   const missing = page.getByText("This iPhone isn’t sending your activity.");
   await expect(missing).toBeVisible();
   // Changing what counts isn't a yes to sharing from here.
@@ -335,13 +337,27 @@ test("saving other goals in Settings keeps a base goal set there", async ({
   page,
 }) => {
   await phone(page, { moving: 600, other: 200 });
+  let answer = () => {};
+  await page.route("**/v1/set_activity", async (r) => {
+    await new Promise<void>((done) => (answer = done));
+    await r.continue();
+  });
   await page.goto("/");
   await page.getByLabel("Settings", { exact: true }).click();
+  await button(page, "Activity and Health").click();
   await page
     .getByLabel("Base if you barely move, not maintenance · kcal")
     .fill("1500");
+  const sent = page.waitForRequest("**/v1/set_activity");
   await button(page, "Count my activity").click();
-  await expect(parts(page, /1,500 base/)).toBeVisible();
+  await sent;
+  // Until the answer, Goals would still show the old goal.
+  await page.getByLabel("Close", { exact: true }).click();
+  await page.getByLabel("Settings", { exact: true }).click();
+  await expect(button(page, "Goals")).toBeDisabled();
+  answer();
+  await button(page, "Goals").click();
+  await expect(page.getByLabel("Calories · kcal")).toHaveValue("1500");
   await page.getByLabel("Protein · g").fill("99");
   await button(page, "Save goals").click();
   await expect(page.getByText(/ \/ 99 g$/)).toBeVisible();
@@ -425,6 +441,7 @@ test("off and on again while Today is closed takes a new choice here", async ({
   await expect(page.getByText("Activity isn’t included yet")).toBeVisible();
   expect((await today(page)).activity.calories).toBeNull();
   await page.getByLabel("Settings", { exact: true }).click();
+  await button(page, "Activity and Health").click();
   await button(page, "Read activity on this iPhone").click();
   await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
 });
@@ -542,7 +559,7 @@ test("signing out ends hourly updates", async ({ page }) => {
   await page.waitForFunction("hourly?.sent");
   await button(page, "Close setup").click();
   await page.getByLabel("Settings", { exact: true }).click();
-  await page.getByText("Account and connections").click();
+  await button(page, "Account").click();
   await page.getByText("Sign out", { exact: true }).click();
   await page.waitForFunction("hourly === null");
 });

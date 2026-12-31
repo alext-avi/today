@@ -27,6 +27,7 @@ test("calorie minimum with optional fiber and saturated fat, including unknown",
           exact: true,
         }),
       ).toBeVisible();
+    await click("Goals");
     await click("Remove protein");
     await field("Calories minimum").click();
     for (const [name, value] of [

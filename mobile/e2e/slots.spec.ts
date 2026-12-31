@@ -10,6 +10,7 @@ test("configure, share, detach and remove an optional slot", async ({
     page.getByRole("button", { name, exact: true }).click();
   const slots = async () => {
     await page.getByLabel("Settings", { exact: true }).click();
+    await page.getByRole("button", { name: "Goals", exact: true }).click();
     await click("Meal slots");
   };
   const select = (name: string) =>

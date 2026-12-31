@@ -83,6 +83,8 @@ export function SlotReminders({
 
 type Props = {
   slots: MealSlot[];
+  draft: Partial<MealSlot> | null;
+  setDraft: (draft: Partial<MealSlot> | null) => void;
   zone: string;
   pushAvailable: boolean;
   busy: boolean;
@@ -91,6 +93,8 @@ type Props = {
 };
 export function MealSlots({
   slots,
+  draft,
+  setDraft,
   zone,
   busy,
   save,
@@ -98,7 +102,6 @@ export function MealSlots({
   pushAvailable,
 }: Props) {
   const { s } = useTheme();
-  const [draft, setDraft] = useState<Partial<MealSlot> | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [alerts, setAlerts] = useState(false);
   React.useEffect(() => {
@@ -242,12 +245,6 @@ export function MealSlots({
           !validReminder
         }
         press={() => void commit()}
-      />
-      <Button
-        muted
-        text="Back to slots"
-        disabled={busy}
-        press={() => setDraft(null)}
       />
       {draft.id && (
         <>

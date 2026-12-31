@@ -80,8 +80,17 @@ test("200% text fits a 320px dashboard, settings and meal form", async ({
   };
   await check();
   await page.getByLabel("Settings", { exact: true }).click();
-  await expect(page.getByText("Color palette")).toBeVisible();
-  await check();
+  for (const name of ["Goals", "Siri and widgets", "Connections", "Account"]) {
+    await check();
+    await page.getByRole("button", { name, exact: true }).click();
+    await expect(page.getByLabel("Back", { exact: true })).toBeVisible();
+    const loaded = { Connections: "New secret key", Account: "Save name" }[
+      name
+    ];
+    if (loaded) await expect(page.getByText(loaded)).toBeVisible();
+    await check();
+    await page.getByLabel("Back", { exact: true }).click();
+  }
   await page.getByLabel("Close", { exact: true }).click();
   await page.getByRole("button", { name: /Quick add/ }).click();
   await expect(page.getByLabel("Food", { exact: true })).toBeVisible();

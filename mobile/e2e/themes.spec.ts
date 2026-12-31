@@ -20,6 +20,9 @@ test("bad cache recovers and appearance persists independently of the diary", as
   for (const name of ["Forest", "Coast", "Midnight"]) {
     await expect(page.getByText(/By now/)).toBeVisible();
     await settings.click();
+    await page
+      .getByRole("button", { name: "Siri and widgets", exact: true })
+      .click();
     const option = page.getByRole("radio", { name, exact: true });
     await option.click();
     await expect(option).toBeChecked();
@@ -28,6 +31,9 @@ test("bad cache recovers and appearance persists independently of the diary", as
     await page.reload();
     await expect(page.getByText(/By now/)).toBeVisible();
     await settings.click();
+    await page
+      .getByRole("button", { name: "Siri and widgets", exact: true })
+      .click();
     await expect(option).toBeChecked();
     await page.getByLabel("Close", { exact: true }).click();
   }
@@ -47,6 +53,9 @@ test("all palettes follow live OS appearance changes", async ({ page }) => {
   await expect(screen).toHaveCSS("background-color", "rgb(238, 246, 251)");
   for (const name of ["Forest", "Midnight", "Coast"]) {
     await page.getByLabel("Settings", { exact: true }).click();
+    await page
+      .getByRole("button", { name: "Siri and widgets", exact: true })
+      .click();
     await expect(
       page.getByRole("radio", { name: /^(System|Light|Night)$/ }),
     ).toHaveCount(0);
