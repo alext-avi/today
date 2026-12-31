@@ -1,26 +1,15 @@
-// Checks the build Apple is about to get. An export can succeed with a
+// Checks the signed build before Apple gets it. An export can succeed with a
 // permission missing, and the app would then fail quietly on the phone.
 import { execFileSync } from "node:child_process";
+import { readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const group = "com.apple.security.application-groups";
-const parts = {
-  ".": [
-    group,
-    "aps-environment",
-    "com.apple.developer.applesignin",
-    "com.apple.developer.healthkit",
-    "com.apple.developer.healthkit.background-delivery",
-  ],
-  "PlugIns/TodayWidget.appex": [group, "aps-environment"],
-  "Watch/TodayWatch.app": [group],
-  "Watch/TodayWatch.app/PlugIns/TodayComplications.appex": [group],
-};
-export function problems(read) {
-  return Object.entries(parts).flatMap(([part, wanted]) => {
-    const has = read(part);
-    const found = wanted
+// `before` and `after` map each part of the app to its permissions.
+export function problems(before, after) {
+  return Object.entries(before).flatMap(([part, wanted]) => {
+    const has = after[part] ?? {};
+    const found = Object.keys(wanted)
       .filter((key) => !has[key] || has[key].length === 0)
       .map((key) => part + " has no " + key);
     if (has["aps-environment"] && has["aps-environment"] !== "production")
@@ -29,22 +18,36 @@ export function problems(read) {
     return found;
   });
 }
+function permissions(app) {
+  const parts = readdirSync(app, { recursive: true }).filter((path) =>
+    /\.(app|appex)$/.test(path),
+  );
+  return Object.fromEntries(
+    ["", ...parts].map((part) => {
+      const plist = execFileSync(
+        "codesign",
+        ["-d", "--entitlements", "-", "--xml", join(app, part)],
+        { stdio: ["ignore", "pipe", "ignore"] },
+      );
+      const json = execFileSync(
+        "plutil",
+        ["-convert", "json", "-o", "-", "-"],
+        {
+          input: plist,
+        },
+      );
+      return ["Today.app/" + part, JSON.parse(json)];
+    }),
+  );
+}
 if (
   process.argv[1] &&
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-  const found = problems((part) => {
-    const plist = execFileSync(
-      "codesign",
-      ["-d", "--entitlements", "-", "--xml", join(process.argv[2], part)],
-      { stdio: ["ignore", "pipe", "ignore"] },
-    );
-    return JSON.parse(
-      execFileSync("plutil", ["-convert", "json", "-o", "-", "-"], {
-        input: plist,
-      }),
-    );
-  });
+  const [before, after] = process.argv.slice(2).map(permissions);
+  const found = problems(before, after);
+  if (Object.keys(before).length < 4)
+    found.push("A part of the app is missing");
   if (found.length) throw Error(found.join("\n"));
-  console.log("All four parts are signed for distribution");
+  console.log("Signed for distribution: " + Object.keys(before).join(", "));
 }

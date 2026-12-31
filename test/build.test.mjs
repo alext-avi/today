@@ -11,7 +11,6 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
   allocate,
-  appleVersion,
   buildDate,
   label,
   collect,
@@ -34,9 +33,6 @@ test("New York date, concurrent reservations, PR labeling and numeric Apple vers
   assert.equal(allocate(root, "2026-12-28").id, "261228.01");
   assert.equal(allocate(root, day, "20", 132).id, "261227.132-PR20");
   assert.throws(() => label(day, 1, "../1"));
-  assert.equal(appleVersion("261227.132", "1"), "261227.132");
-  assert.equal(appleVersion("261227.132", "2"), "261227.132.2");
-  assert.equal(appleVersion("261227.02", undefined), "261227.02");
 });
 test("catalog keeps same-named shots separate and leaves logs out", (t) => {
   const root = scratch(t),

@@ -59,7 +59,7 @@ To run the integration test without touching the developer's local D1 state, pas
 
 `npm run test:ios` creates its own `Today UI <pid>` simulator and deletes only that one. It needs Xcode, an iOS simulator runtime, CocoaPods, Maestro and Homebrew `openjdk@21` (the script sets `JAVA_HOME` itself; the system `java` stub does not work). Debug output, screenshots and the UI hierarchy land in `mobile/artifacts/<date>/<build>/native/<timestamp>/`. The Maestro flow taps fields by accessibility id, so a field pushed under the keyboard fails the run: check the failure screenshot before assuming flakiness.
 
-CI (`.github/workflows/verify.yml`) runs the Worker job (unit, integration, deploy dry run), the browser job and an iOS compile-only job. Only Worker and browser gate the production deploy from `main`. The `testflight` job uploads a signed build from `main` when the owner has set `TESTFLIGHT_ENABLED`. Never let it run for a pull request, and keep Apple's key out of every step but the last.
+CI (`.github/workflows/verify.yml`) runs the Worker job (unit, integration, deploy dry run), the browser job and an iOS compile-only job. Only Worker and browser gate the production deploy from `main`. When the owner has set `TESTFLIGHT_ENABLED`, two more jobs build `main` and upload it to TestFlight. Never let them run for a pull request. Only the second holds Apple's key, so it must never install or run a package.
 
 ## Invariants
 

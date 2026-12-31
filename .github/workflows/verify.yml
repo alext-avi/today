@@ -159,19 +159,20 @@ jobs:
           for path in v1/today mcp; do
             test "$(curl -sS -o /dev/null -w '%{http_code}' "$origin/$path")" = 401
           done
-  testflight:
+  testflight-build:
     # Off until the owner adds this variable. Pull requests never get here.
     needs: [build-date, ios, deploy]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.TESTFLIGHT_ENABLED == 'true'
     runs-on: macos-15-intel
     timeout-minutes: 60
-    environment: testflight
-    concurrency:
-      group: today-testflight
-      cancel-in-progress: false
+    outputs:
+      current: ${{ steps.head.outputs.current }}
+      # A rerun of the second job alone still finds the first one's build.
+      artifact: testflight-attempt-${{ github.run_attempt }}
     env:
       TODAY_BUILD_DATE: ${{ needs.build-date.outputs.date }}
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      SEALED: ${{ github.workspace }}/today.enc
     defaults:
       run:
         working-directory: mobile
@@ -192,17 +193,45 @@ jobs:
           if [[ "$latest" == "$GITHUB_SHA" ]]; then echo "current=true" >> "$GITHUB_OUTPUT"; else echo "::notice::Superseded by $latest"; fi
       - if: steps.head.outputs.current == 'true'
         run: npm ci --ignore-scripts && node ../scripts/build.mjs ci
-      - name: Build the app without Apple's key
+      - name: Build without Apple's key
         if: steps.head.outputs.current == 'true'
         env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           EXPO_PUBLIC_SERVER: ${{ secrets.TODAY_SERVER }}
-        run: bash ../scripts/testflight.sh archive
+          ARCHIVE_PASSWORD: ${{ secrets.ARCHIVE_PASSWORD }}
+        run: bash ../scripts/testflight.sh build
+      # Anyone can download this, so it is encrypted. It holds the server's address.
+      - if: steps.head.outputs.current == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: testflight-attempt-${{ github.run_attempt }}
+          path: today.enc
+          retention-days: 1
+  testflight:
+    needs: testflight-build
+    if: needs.testflight-build.outputs.current == 'true'
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    environment: testflight
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      SEALED: ${{ github.workspace }}/today.enc
+    steps:
+      # Install nothing here. This machine holds Apple's key.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.testflight-build.outputs.artifact }}
       - name: Sign, check and upload
-        if: steps.head.outputs.current == 'true'
         env:
+          ARCHIVE_PASSWORD: ${{ secrets.ARCHIVE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APP_STORE_KEY: ${{ secrets.APP_STORE_KEY }}
           APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
           APP_STORE_ISSUER_ID: ${{ secrets.APP_STORE_ISSUER_ID }}
-        run: bash ../scripts/testflight.sh upload
+        run: bash scripts/testflight.sh upload

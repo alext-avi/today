@@ -251,21 +251,22 @@ gh variable set DEPLOY_ENABLED --body true
 gh workflow run verify.yml --ref main
 ```
 
+Install the CodeRabbit GitHub App for your repository to activate automatic reviews. Dependabot checks both npm projects and GitHub Actions weekly.
+
 ### TestFlight
 
-A push to main can also build the iPhone app, sign it and upload it to TestFlight for internal testers. The job waits for the deploy and the simulator build, and skips a commit that main has passed. It is off until you turn it on:
+A push to main can also build the iPhone app, sign it and upload it to TestFlight for internal testers. It waits for the deploy, so deployments must be on, and for the simulator build. It skips a commit that main has passed. Its build number is the usual one with the attempt added, such as 261230.305.1. It is off until you turn it on:
 
 1. In App Store Connect, add the app under its bundle ID. Under Users and Access → Integrations, make a team key with the Admin role. Lower roles can upload but not sign.
-2. In GitHub, make a `testflight` environment that allows only the main branch. An Admin key reaches your whole developer account.
-3. Add these secrets to that environment: `APP_STORE_KEY_ID`, `APP_STORE_ISSUER_ID`, `APP_STORE_KEY` (the text of the .p8 file), `APPLE_TEAM_ID` and `TODAY_SERVER` (the Worker's https address).
-4. Add the repository variable `TESTFLIGHT_ENABLED` with the value `true`. Delete it to stop the builds.
-5. After the first upload, make an internal group in TestFlight with automatic distribution, and add yourself.
+2. In GitHub, make a `testflight` environment that allows only the main branch. Do this before adding any secret or the variable. An Admin key reaches your whole developer account.
+3. Add these secrets to that environment: `APP_STORE_KEY_ID`, `APP_STORE_ISSUER_ID`, `APP_STORE_KEY` (the text of the .p8 file) and `APPLE_TEAM_ID`.
+4. Add two secrets to the repository itself: `TODAY_SERVER` (the Worker's https address) and `ARCHIVE_PASSWORD` (any long random text). The app is built on a machine without Apple's key, then passed on encrypted.
+5. Add the repository variable `TESTFLIGHT_ENABLED` with the value `true`. Delete it to stop the builds.
+6. After the first upload, make an internal group in TestFlight with automatic distribution, and add yourself.
 
 Apple checks a build after the upload and reports problems by email, so a passed job doesn't prove the build arrived. A build works for 90 days.
 
-TestFlight builds use Apple's production push service. The Worker sends to one service at a time. With `APNS_ENVIRONMENT` set to `production`, a phone with a build installed from a Mac gets no pushes, and its meal reminders stop too. Set the `APNS_*` secrets once your main phone runs the TestFlight build.
-
-Install the CodeRabbit GitHub App for your repository to activate automatic reviews. Dependabot checks both npm projects and GitHub Actions weekly.
+TestFlight builds use Apple's production push service, and the Worker sends to one service at a time. Set the `APNS_*` secrets, with `APNS_ENVIRONMENT` as `production`, once your main phone runs a TestFlight build. A phone with a build installed from a Mac then gets no pushes. Reminders already on there keep working, but don't turn them off and on again.
 
 ## Diagnostics
 
