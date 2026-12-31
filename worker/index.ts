@@ -603,7 +603,7 @@ const routes = {
             const started = Date.now();
             let status = 200;
             try {
-              return await store.apply(action, args);
+              return await store.apply(action, args, undefined, true);
             } catch (e) {
               status =
                 e instanceof Conflict
