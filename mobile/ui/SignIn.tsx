@@ -2,7 +2,6 @@ import React, { useState } from "react";
 import {
   AccessibilityInfo,
   Image,
-  Pressable,
   ScrollView,
   Text,
   useWindowDimensions,
@@ -23,7 +22,7 @@ import {
 import { inviteCode } from "../invite";
 import { ResponseError } from "../outcomes";
 import { useTheme } from "./Theme";
-import { Button, Field, icon } from "./Controls";
+import { Button, Field } from "./Controls";
 // Written out in full because the bundler replaces the variable. In a build for any
 // other server this is false, and the module is left out: scripts/check-release.mjs.
 const TestSignIn =
@@ -79,16 +78,14 @@ async function withApple(invite: string): Promise<Session | null> {
   await Secure.deleteItemAsync(nameItem);
   return { ...session, apple: credential.user };
 }
-// The morning sky reaches behind the status bar. A lower one leaves room for a form.
-function Morning({ low }: { low: boolean }) {
+const sky = (width: number) => (width * 92) / 220;
+function Morning({ height }: { height: number }) {
   const { dark } = useTheme();
   const { width } = useWindowDimensions();
-  const { top } = useSafeAreaInsets();
-  const full = (width * 92) / 220;
   return (
     <View
       style={{
-        height: top + full * (low ? 0.55 : 1),
+        height,
         overflow: "hidden",
         backgroundColor: dark ? "#0c3157" : "#bfe3f7",
       }}
@@ -100,43 +97,9 @@ function Morning({ low }: { low: boolean }) {
             ? require("../assets/morning-dark.png")
             : require("../assets/morning-light.png")
         }
-        style={{ position: "absolute", bottom: 0, width, height: full }}
+        style={{ position: "absolute", bottom: 0, width, height: sky(width) }}
       />
     </View>
-  );
-}
-function Link({
-  text,
-  press,
-  expanded,
-}: {
-  text: string;
-  press: () => void;
-  // Set for one that opens and closes what is below it.
-  expanded?: boolean;
-}) {
-  const { s, dark, mint, green, dim } = useTheme();
-  const color = expanded !== undefined ? dim : dark ? mint : green;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ expanded }}
-      aria-expanded={expanded}
-      onPress={press}
-      style={{
-        minHeight: 44,
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 6,
-      }}
-    >
-      <Text style={[s.bold, { color, textAlign: "center", flexShrink: 1 }]}>
-        {text}
-      </Text>
-      {expanded !== undefined &&
-        icon(expanded ? "chevron.up" : "chevron.down", dim, 13)}
-    </Pressable>
   );
 }
 export function SignIn({
@@ -144,21 +107,30 @@ export function SignIn({
   enter,
   retry,
   warning,
+  deleted,
 }: {
   busy: boolean;
   enter: (session: Session) => Promise<void>;
   // Set while this phone can't read its saved sign-in, which must not be replaced.
   retry?: () => void;
   warning: React.ReactNode;
+  // Set right after someone deleted their account.
+  deleted: boolean;
 }) {
-  const { s, dark } = useTheme();
+  const { s, dark, paper } = useTheme();
+  const { width } = useWindowDimensions();
+  const { top } = useSafeAreaInsets();
+  const [scrolled, setScrolled] = useState(false);
   const [joining, setJoining] = useState(false),
     [invite, setInvite] = useState(""),
     [details, setDetails] = useState(false),
     [working, setWorking] = useState(false),
     // `code` when the invite code is what's wrong.
     [error, setError] = useState<{ text: string; code?: boolean }>();
+  const waiting = working || busy;
   const code = joining ? invite : "";
+  // The sky reaches behind the clock. A lower one leaves room for the form.
+  const height = top + sky(width) * (joining ? 0.55 : 1);
   function fail(e: unknown) {
     const reason = e instanceof ResponseError ? e.code : undefined;
     const next =
@@ -185,7 +157,7 @@ export function SignIn({
     AccessibilityInfo.announceForAccessibility(next.text);
   }
   async function go(get: () => Promise<Session | null>) {
-    if (working || busy) return;
+    if (waiting) return;
     setWorking(true);
     setError(undefined);
     try {
@@ -208,7 +180,7 @@ export function SignIn({
   const action = demo ? (
     <Button
       text="Open demo diary"
-      disabled={working || busy}
+      disabled={waiting}
       press={() =>
         void go(() =>
           api<Session>("", "session", {
@@ -219,7 +191,7 @@ export function SignIn({
       }
     />
   ) : TestSignIn && endpoint === "http://localhost:8787" ? (
-    <TestSignIn disabled={working || busy} go={(get) => void go(get)} />
+    <TestSignIn disabled={waiting} go={(get) => void go(get)} />
   ) : (
     <Apple.AppleAuthenticationButton
       buttonType={Apple.AppleAuthenticationButtonType.CONTINUE}
@@ -229,69 +201,105 @@ export function SignIn({
           : Apple.AppleAuthenticationButtonStyle.BLACK
       }
       cornerRadius={16}
-      style={{ height: 52, opacity: working || busy ? 0.5 : 1 }}
+      style={{ height: 52, opacity: waiting ? 0.5 : 1 }}
       onPress={() => void go(() => withApple(code))}
     />
   );
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
-      automaticallyAdjustKeyboardInsets
-    >
-      <Morning low={joining} />
-      <View style={s.page}>
-        <Text accessibilityRole="header" style={s.h}>
-          {joining ? "Start your diary" : "Welcome back"}
-        </Text>
-        {joining ? (
-          <Field
-            label="Invite code"
-            value={invite}
-            set={edit}
-            done={() => setInvite((old) => inviteCode(old))}
-            capitals="characters"
-            note={
-              error?.code ? error.text : "Paste it or type it. It works once."
-            }
-            wrong={error?.code}
-          />
-        ) : (
-          <Text style={s.body}>Your diary is right where you left it.</Text>
-        )}
-        {retry ? (
-          <Button text="Try again" disabled={busy} press={retry} />
-        ) : (
-          action
-        )}
-        {error && !error.code && (
-          <Text accessibilityRole="alert" style={s.warn}>
-            {error.text}
+    <>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+        scrollEventThrottle={16}
+        onScroll={(e) =>
+          setScrolled(e.nativeEvent.contentOffset.y > height - top)
+        }
+      >
+        <Morning height={height} />
+        <View style={s.page}>
+          <Text
+            accessibilityRole="header"
+            // Any larger, and "Welcome" breaks in the middle.
+            maxFontSizeMultiplier={2}
+            style={s.h}
+          >
+            {joining
+              ? "Start your diary"
+              : deleted
+                ? "Your diary is deleted"
+                : "Welcome back"}
           </Text>
-        )}
-        {warning}
-        {!retry && (
-          <Link
-            text={
-              joining ? "I already have a diary" : "New to Today? Use an invite"
-            }
-            press={() => show(!joining)}
-          />
-        )}
-        {!joining && (
-          <View>
-            <Link
-              text="Connection details"
-              expanded={details}
-              press={() => setDetails(!details)}
+          {joining ? (
+            <Field
+              label="Invite code"
+              value={invite}
+              set={edit}
+              done={() => setInvite((old) => inviteCode(old))}
+              capitals="characters"
+              locked={waiting}
+              note={
+                error?.code ? error.text : "Paste it or type it. It works once."
+              }
+              wrong={error?.code}
             />
-            {details && (
-              <Text style={[s.small, { textAlign: "center" }]}>
-                {endpoint || "No server configured"}
-              </Text>
-            )}
-          </View>
-        )}
-      </View>
-    </ScrollView>
+          ) : (
+            <Text style={s.body}>
+              {deleted
+                ? "You can start a new one any time, with a new invite."
+                : "Your diary is right where you left it."}
+            </Text>
+          )}
+          {retry ? (
+            <Button text="Try again" disabled={busy} press={retry} />
+          ) : (
+            action
+          )}
+          {error && !error.code && (
+            <Text accessibilityRole="alert" style={s.warn}>
+              {error.text}
+            </Text>
+          )}
+          {warning}
+          {!retry && (
+            <Button
+              plain
+              disabled={waiting}
+              text={
+                joining
+                  ? "I already have a diary"
+                  : "New to Today? Use an invite"
+              }
+              press={() => show(!joining)}
+            />
+          )}
+          {!joining && (
+            <View>
+              <Button
+                plain
+                text="Connection details"
+                expanded={details}
+                press={() => setDetails(!details)}
+              />
+              {details && (
+                <Text style={[s.small, { textAlign: "center" }]}>
+                  {endpoint || "No server configured"}
+                </Text>
+              )}
+            </View>
+          )}
+        </View>
+      </ScrollView>
+      {scrolled && (
+        // Keeps the text that scrolls by from running into the clock.
+        <View
+          style={{
+            position: "absolute",
+            width: "100%",
+            height: top,
+            backgroundColor: paper,
+          }}
+        />
+      )}
+    </>
   );
 }

@@ -116,6 +116,8 @@ function Dashboard() {
     [key, setKey] = useState(""),
     [data, setData] = useState<Today | null>(null);
   const [welcome, setWelcome] = useState(false);
+  // The person just deleted their account, so nobody's diary is waiting.
+  const [deleted, setDeleted] = useState(false);
   const session = useRef(key);
   session.current = key;
   const readAccount = useCallback(async () => {
@@ -333,7 +335,8 @@ function Dashboard() {
   }
   // Also runs when the server says the session was revoked, so nothing of this
   // person's diary stays on screen, in the widget or on the Watch.
-  async function leave() {
+  async function leave(gone = false) {
+    setDeleted(gone);
     setShownKey(null);
     setWelcome(false);
     setKey("");
@@ -856,6 +859,7 @@ function Dashboard() {
           enter={enter}
           retry={blocked ? start : undefined}
           warning={warning}
+          deleted={deleted}
         />
       </SafeAreaView>
     );

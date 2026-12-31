@@ -135,12 +135,13 @@ const stops = {
     (app: string) =>
       `This sign-in began in another window or browser. Go back there, or start again from ${app}.`,
   ],
+  // Also a finished sign-in that is opened again, so it can't say what was connected.
   expired: [
     400,
     "Slots",
     "This link has expired",
     (app: string) =>
-      `Sign-ins last 10 minutes. Nothing was connected. Start again from ${app}.`,
+      `Sign-ins last 10 minutes and work once. If ${app} isn’t connected yet, start again from there.`,
   ],
   account: [
     403,
@@ -185,17 +186,19 @@ export function stopPage(
     status,
     headers = new Headers(),
     next,
+    reload,
   }: {
     client?: string;
     detail?: string;
     status?: number;
     headers?: Headers;
-    // Where a button leads, and after how many seconds the page goes there by itself.
-    next?: { href: string; text: string; after?: number };
+    next?: { href: string; text: string };
+    // Where the page goes by itself, and after how many seconds.
+    reload?: { href: string; after: number };
   } = {},
 ) {
   const [usual, mark, title, text] = stops[why];
-  if (next?.after) headers.set("Refresh", `${next.after};url=${next.href}`);
+  if (reload) headers.set("Refresh", `${reload.after};url=${reload.href}`);
   return page(
     title,
     `<div class="mark">${icon(mark)}</div><h1>${title}</h1><p>${detail && escape(detail) + " "}${text(client ? `<bdi>${clip(client)}</bdi>` : "your chat app")}</p>${next ? `<a class="go" href="${escape(next.href)}">${escape(next.text)}</a>` : ""}`,

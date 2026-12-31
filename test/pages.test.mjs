@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { light, night } from "../mobile/ui/palettes.ts";
 import { consentPage, stopPage } from "../worker/pages.ts";
 const ask = {
   client: "Claude Code",
@@ -19,7 +20,12 @@ test("the connect page names exactly the access it gives", async () => {
   const write = read(await consent()),
     readOnly = read(await consent({ write: false }));
   for (const text of [write, readOnly])
-    assert.match(text, /Diary.*Meals.*Goals.*Slots.*Favorites.*Pantry/s);
+    for (const part of [
+      /Diary.*Meals.*Goals.*Slots.*Favorites.*Pantry/s,
+      /10 minutes, in this browser\. Disconnect in Settings\./,
+      /same Apple Account as in Today.*Start in the Today app first/,
+    ])
+      assert.match(text, part);
   assert.match(write, /see and change all of these.*adding, editing and rem/);
   assert.doesNotMatch(write, /can’t change/);
   assert.match(readOnly, /can’t change anything/);
@@ -73,7 +79,7 @@ test("a stopped sign-in says why, what to do next and where it leads", async () 
     ["early", 400, /One moment.*your chat app\. This page tries again/],
     ["unknown", 400, /doesn’t know this app.*remove Today there/],
     ["browser", 400, /Finish where you started.*Go back there/],
-    ["expired", 400, /link has expired.*10 minutes/],
+    ["expired", 400, /link has expired.*work once.*isn’t connected yet/],
     ["account", 403, /Start on your iPhone first.*Create one/],
     ["hour", 429, /short break.*Wait an hour/],
     ["minute", 429, /short break.*Wait a minute/],
@@ -82,20 +88,40 @@ test("a stopped sign-in says why, what to do next and where it leads", async () 
   ]) {
     const response = stopPage(why);
     assert.equal(response.status, status);
-    assert.match(
+    assert.equal(
       response.headers.get("content-security-policy"),
-      /^default-src 'none';/,
+      "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
     );
     assert.equal(response.headers.get("refresh"), null);
     assert.match(read(await response.text()), words);
   }
   const href = '/authorize?a=1&b="';
   const next = stopPage("early", {
-    next: { href, text: "Try now", after: 25 },
+    next: { href, text: "Try now" },
+    reload: { href, after: 25 },
   });
   assert.equal(next.headers.get("refresh"), "25;url=" + href);
   assert.match(
     await next.text(),
     /href="\/authorize\?a=1&#38;b=&#34;">Try now/,
   );
+});
+test("the pages use the app's Coast colors, whose contrast is tested there", async () => {
+  const [day, dark] = (await consent()).split("prefers-color-scheme:dark");
+  const rules = [
+    [day, light.Coast, light.Coast.green],
+    [dark, night.Coast, night.Coast.mint],
+  ];
+  for (const [css, { paper, ink, dim, soft }, accent] of rules)
+    for (const [name, color] of Object.entries({
+      bg: paper,
+      ink,
+      dim,
+      soft,
+      accent,
+    }))
+      assert.ok(
+        css.includes(`--${name}:${color.replace("#000000", "#000")};`),
+        name,
+      );
 });

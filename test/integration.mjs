@@ -313,11 +313,14 @@ const token = await connect(sub);
   const forged = second.form({ origin: "https://evil.example" });
   await request("/authorize", forged, 403);
   // A registration that hasn't arrived: three tries by itself, then it stops.
-  let path = "/authorize?client_id=not-here-yet&state=a%20b";
+  let path = "/authorize?client_id=not-here-yet&state=a+b";
   for (const n of [1, 2, 3]) {
     const early = await request(path, {}, 400);
     assert.deepEqual(early.headers.getSetCookie(), []);
-    await says(early, /One moment/);
+    // The button repeats this try instead of using up the next.
+    const html = await early.text();
+    assert.match(html, /One moment/);
+    assert.ok(html.includes(`href="${path.replaceAll("&", "&#38;")}"`));
     path = early.headers.get("refresh").split(";url=")[1];
     const asked = new URL(path, base).searchParams;
     assert.equal(asked.get("today_try"), String(n));

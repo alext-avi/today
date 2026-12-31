@@ -45,6 +45,8 @@ test("names, secret keys, sign-out and account deletion", async ({ page }) => {
   await open("Account");
   await page.getByText("Delete account").click();
   await expect(page.getByText("Open demo diary")).toBeVisible();
+  await expect(page.getByText("Your diary is deleted")).toBeVisible();
+  await expect(page.getByText(/right where you left it/)).toHaveCount(0);
 });
 test("a revoked session clears the diary from the screen", async ({ page }) => {
   await page.goto("/");

@@ -228,7 +228,7 @@ export function Account({
   ...props
 }: Props & {
   changed: () => Promise<void>;
-  leave: () => Promise<void>;
+  leave: (deleted?: boolean) => Promise<void>;
 }) {
   const { token, busy, run, error } = props;
   const { s } = useTheme();
@@ -339,7 +339,7 @@ export function Account({
                 await api(token, "delete_account", {
                   confirm: "delete my account",
                 });
-                await leave();
+                await leave(true);
               }, true),
           )
         }
