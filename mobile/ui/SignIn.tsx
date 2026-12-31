@@ -6,6 +6,7 @@ import * as Secure from "expo-secure-store";
 import {
   api,
   demo,
+  deviceZone,
   endpoint,
   preview,
   SignedOut,
@@ -36,7 +37,6 @@ async function rememberName(credential: Apple.AppleAuthenticationCredential) {
     return null;
   }
 }
-const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 async function withApple(invite: string): Promise<Session | null> {
   const nonce = [...Crypto.getRandomBytes(32)]
     .map((b) => b.toString(16).padStart(2, "0"))
@@ -64,7 +64,7 @@ async function withApple(invite: string): Promise<Session | null> {
     invite: invite.trim() || undefined,
     firstName: name?.givenName?.slice(0, 80),
     lastName: name?.familyName?.slice(0, 80),
-    zone: zone(),
+    zone: deviceZone(),
   });
   await Secure.deleteItemAsync(nameItem);
   return { ...session, apple: credential.user };

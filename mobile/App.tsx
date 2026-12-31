@@ -387,12 +387,11 @@ function Dashboard() {
     // Another zone can mean another day, where an open form can't be saved. Wait for it.
     if (action === "today" && !openPanel.current)
       try {
-        if (await followZone(k, d.zone)) d = await api(k, action);
+        if (await followZone(k, d.zone)) setData((d = await api(k, action)));
       } catch (e) {
         if (e instanceof SignedOut) throw e;
         // The next refresh tries again.
       }
-    setData(d);
     noteHealth("");
     // Just chosen on this phone.
     if (counting.current?.id === "" && action === "set_activity" && d.activity)

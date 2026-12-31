@@ -29,7 +29,7 @@ test("the diary follows the iPhone's time zone with nothing to tap", async ({
   request,
 }) => {
   expect(await stored(request)).toBe(home);
-  const page = await phone(browser, away);
+  const page = await phone(browser, away, home);
   await expect.poll(() => stored(request)).toBe(away);
   await expect(page.getByText(/Asia\/Tokyo/)).toBeVisible();
   await page.context().close();
@@ -53,45 +53,35 @@ test("two phones in different zones don't switch the diary back and forth", asyn
   await traveler.context().close();
   await other.context().close();
 });
-test("a zone change without a connection is sent again at the next refresh", async ({
-  browser,
-  request,
-}) => {
-  const context = await browser.newContext({ timezoneId: away });
-  const page = await context.newPage();
-  await page.route("**/v1/profile", (r) => r.abort());
-  const lost = page.waitForEvent("requestfailed");
-  await page.goto("/");
-  await lost;
-  // The diary still works, in the old zone and without an error.
-  await expect(page.getByText(/America\/New York/)).toBeVisible();
-  await expect(page.getByText(/Connection lost/)).toHaveCount(0);
-  expect(await noted(page)).toBeNull();
-  await page.unroute("**/v1/profile");
-  await page.reload();
-  await expect.poll(() => stored(request)).toBe(away);
-  await expect.poll(() => noted(page)).toBe(away);
-  await context.close();
-});
-test("an open form is finished in the zone it was started in", async ({
+test("a lost zone change is sent again, but not under an open form", async ({
   browser,
   request,
 }) => {
   const context = await browser.newContext({ timezoneId: away });
   const page = await context.newPage();
   await page.clock.install();
-  await page.route("**/v1/profile", (r) => r.abort());
+  let tries = 0;
+  await page.route("**/v1/profile", (r) => (tries++, r.abort()));
   await page.goto("/");
+  await expect.poll(() => tries).toBe(1);
+  // The diary still works, in the old zone and without an error.
+  await expect(page.getByText(/America\/New York/)).toBeVisible();
+  await expect(page.getByText(/Connection lost/)).toHaveCount(0);
+  expect(await noted(page)).toBeNull();
   await page.getByRole("button", { name: /Quick add/ }).click();
   await page.getByLabel("Food", { exact: true }).fill("Soup");
-  await page.unroute("**/v1/profile");
-  const refreshed = page.waitForResponse("**/v1/today");
-  await page.clock.runFor(61000);
-  await refreshed;
-  expect(await stored(request)).toBe(home);
+  // A refresh waits for the one before, so the second shows that the first sent nothing.
+  for (let i = 0; i < 2; i++) {
+    const refreshed = page.waitForResponse("**/v1/today");
+    await page.clock.runFor(61000);
+    await refreshed;
+  }
+  expect(tries).toBe(1);
   await expect(page.getByLabel("Food", { exact: true })).toHaveValue("Soup");
+  await page.unroute("**/v1/profile");
   await page.getByLabel("Close", { exact: true }).click();
   await page.clock.runFor(61000);
   await expect.poll(() => stored(request)).toBe(away);
+  await expect.poll(() => noted(page)).toBe(away);
   await context.close();
 });

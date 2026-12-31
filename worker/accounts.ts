@@ -334,16 +334,16 @@ export function account(env: AccountEnv, who: Principal) {
             )
             .bind(JSON.stringify(moves), userId),
         );
-        // Going west repeats a day, and its meal reminders are due again.
         queries.push(
+          // Going west repeats a day, and its meal reminders are due again.
           db
             .prepare(
               "DELETE FROM deliveries WHERE user_id=?1 AND day>?2 AND EXISTS(SELECT 1 FROM users WHERE id=?1 AND zone=?3)",
             )
             .bind(userId, localDay(now, zone), zone),
+          // Does nothing unless the new zone was stored.
+          keepGoals(db, userId, localDay(now, zone), zone),
         );
-        // Does nothing unless the new zone was stored.
-        queries.push(keepGoals(db, userId, localDay(now, zone), zone));
       }
       if (queries.length) {
         const done = await db.batch(queries);

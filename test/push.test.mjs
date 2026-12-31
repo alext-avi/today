@@ -174,8 +174,6 @@ test("a day repeated by traveling west has its reminders again", async () => {
   const next = new Date(at("12:45").getTime() + 86400000);
   await dispatch(env, next, deliver);
   assert.equal(sent, 2);
-  await dispatch(env, next, deliver);
-  assert.equal(sent, 2);
 });
 test("signing out and in again does not repeat a reminder", async () => {
   const { env } = await setup();

@@ -306,7 +306,7 @@ export function Account({
           )
         }
       />
-      {/* Only when another phone has taken the diary to its own zone. */}
+      {/* The diary is in another zone, usually because another phone changed it. */}
       {profile.zone !== deviceZone() && (
         <Button
           muted
@@ -314,7 +314,8 @@ export function Account({
           disabled={busy}
           press={() =>
             run(async () => {
-              show(
+              // Keeps a name that isn't saved yet.
+              setProfile(
                 await api<Profile>(token, "profile", { zone: deviceZone() }),
               );
               await changed();
