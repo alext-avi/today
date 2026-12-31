@@ -585,7 +585,15 @@ const routes = {
             return json(await chat(env, input, await store.today()));
           if (Object.hasOwn(schemas, action))
             return json({
-              ...nativeSummary(await store.apply(action as Action, input)),
+              ...nativeSummary(
+                await store.apply(
+                  action as Action,
+                  input,
+                  undefined,
+                  false,
+                  true,
+                ),
+              ),
               chatEnabled: chatOn(env),
               pushAvailable: configured(env),
             });

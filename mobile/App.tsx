@@ -25,6 +25,7 @@ import { Welcome } from "./ui/Welcome";
 import { SignIn } from "./ui/SignIn";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
+  AccessibilityInfo,
   View,
   Text,
   Pressable,
@@ -90,6 +91,7 @@ const time = (iso: string, zone: string) => {
     { hour: "numeric", minute: "2-digit", timeZone: utc ? zone : "UTC" },
   );
 };
+const onePortion = "1 serving";
 const errorText = (e: unknown) =>
   e instanceof TypeError && /fetch|network/i.test(e.message)
     ? "Connection lost. Check your diary or retry this entry when you’re back online."
@@ -186,6 +188,37 @@ function Dashboard() {
     setPicked(id);
   }
   const [regular, setRegular] = useState<Regular>();
+  // When the meal in the form was started. It is saved on that day, even after midnight.
+  // An empty form may have been open for hours, so its meal starts with the typing.
+  const [started, setStarted] = useState<Date>();
+  // The day a meal being edited is on.
+  const [editDay, setEditDay] = useState("");
+  const blank =
+    !edit &&
+    portion === onePortion &&
+    ![desc, cal, favorite, ...Object.values(amounts)].some((v) => v.trim());
+  useEffect(() => {
+    if (!blank) setStarted((at) => at ?? new Date());
+  }, [blank]);
+  // Names the day of the meal in the form once that day is over.
+  function pastDay() {
+    if (!data || !started) return "";
+    const on = edit ? editDay : day(data.zone, started);
+    if (on === day(data.zone)) return "";
+    return new Date(on).toLocaleDateString("en-US", {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+      timeZone: "UTC",
+    });
+  }
+  const log = (action: "log_meal" | "log_items", meal: object) =>
+    refresh(key, action, {
+      id: requestId.current,
+      // Also before midnight, so that a retry after it is the same request.
+      eaten: started?.toISOString(),
+      ...meal,
+    });
   const isPantry = tab === "Pantry";
   const library = isPantry ? data?.pantry : data?.saved;
   function template(f?: Food & { name: string; available?: boolean }) {
@@ -215,8 +248,7 @@ function Dashboard() {
   const [unsure, setUnsure] = useState(false);
   function logRegular() {
     void run(() =>
-      refresh(key, "log_items", {
-        id: requestId.current,
+      log("log_items", {
         slotId,
         // Send what is on screen, in case the regular has changed since.
         items: regular!.items!.map(
@@ -388,6 +420,8 @@ function Dashboard() {
     if (action !== "today") setSaving(true);
     let d = await api(k, action, input);
     setData(d);
+    // The meal is on an earlier day, so today's diary doesn't show it.
+    const savedEarlier = d.logged?.length === 0;
     // Another zone can mean another day, where an open form can't be saved. Wait for it.
     if (action === "today" && !openPanel.current)
       try {
@@ -509,6 +543,8 @@ function Dashboard() {
         noteHealth("Diary saved. Apple Health sync will retry on refresh.");
       }
     }
+    if (savedEarlier)
+      setNotice((now) => `Saved on the day you started it. ${now}`.trimEnd());
     void flush(k);
   }
   const [blocked, setBlocked] = useState(false);
@@ -583,13 +619,17 @@ function Dashboard() {
     });
     const interval = setInterval(() => {
       if (data && data.day !== day(data.zone)) {
-        setData(null);
-        setActive(null);
-        setMessages([]);
-        setMessage("");
-        setPhoto(undefined);
-        setProposal(undefined);
-        setPanel(null);
+        // Not read yet for the new day.
+        setActive(undefined);
+        // An open page stays, with everything typed in it. The library has only the
+        // day's figures.
+        setPanel((now) => (now === "library" ? null : now));
+        if (openPanel.current !== "chat") {
+          setMessages([]);
+          setMessage("");
+          setPhoto(undefined);
+          setProposal(undefined);
+        }
       }
       reload();
     }, 60000);
@@ -603,9 +643,11 @@ function Dashboard() {
     setSlotId(entry?.slotId ?? selected ?? null);
     setPicked(selected);
     setEdit(entry);
+    setEditDay(data?.day ?? "");
+    setStarted(food && new Date());
     requestId.current = Crypto.randomUUID();
     setDesc(food?.description || "");
-    setPortion(food?.serving || "1 serving");
+    setPortion(food?.serving || onePortion);
     setCal(food ? String(food.calories) : "");
     const map =
       food?.nutrients ??
@@ -673,9 +715,7 @@ function Dashboard() {
   const valid =
     validCal &&
     Object.values(amounts).every((v) => !v.trim() || validAmount(v));
-  const tracked: Nutrient[] = current?.targets?.map((t) => t.key) ?? [
-    "protein",
-  ];
+  const tracked: Nutrient[] = data?.targets?.map((t) => t.key) ?? ["protein"];
   const fieldsFor = keys.filter(
     (k) => tracked.includes(k) || amounts[k] !== undefined,
   );
@@ -700,13 +740,13 @@ function Dashboard() {
         ...(data?.slots && (slotId || edit?.slotId) ? { slotId } : {}),
         favorite: favorite.trim() || undefined,
       };
-      await refresh(
-        key,
-        edit ? "update_meal" : "log_meal",
-        edit
-          ? { id: edit.id, revision: edit.revision, ...entry }
-          : { id: requestId.current, ...entry },
-      );
+      if (edit)
+        await refresh(key, "update_meal", {
+          id: edit.id,
+          revision: edit.revision,
+          ...entry,
+        });
+      else await log("log_meal", entry);
       setProposal(undefined);
     });
   }
@@ -813,6 +853,13 @@ function Dashboard() {
         {error || notice}
       </Text>
     ) : null;
+  const late = (panel === "add" || panel === "regular") && pastDay();
+  const lateText =
+    late &&
+    (edit
+      ? `This meal is from ${late}. That day is over, so you can’t save changes or remove it.`
+      : `You started this meal on ${late}. It will be saved on that day.`);
+  const lateNote = lateText && <Text style={s.warn}>{lateText}</Text>;
   const calField = (
     <Field
       key="calories"
@@ -848,6 +895,11 @@ function Dashboard() {
       )}
     </>
   );
+  // iOS has no live regions.
+  useEffect(() => {
+    if (lateText && !preview)
+      AccessibilityInfo.announceForAccessibility(lateText);
+  }, [lateText]);
   if (!ready || (!loaded && !fontError))
     return <ActivityIndicator style={s.screen} color={green} />;
   if (!key)
@@ -1160,15 +1212,16 @@ function Dashboard() {
               </Pressable>
             </View>
             {warning}
-            {panel === "slots" && current?.slots && (
+            {panel === "slots" && data?.slots && (
               <MealSlots
-                slots={current.slots}
+                slots={data.slots}
+                counted={!!current}
                 draft={slot}
                 setDraft={setSlot}
                 busy={busy}
                 save={(action, body) => run(() => refresh(key, action, body))}
-                pushAvailable={!!current.pushAvailable}
-                toggle={(value) => run(() => setAlerts(key, current, value))}
+                pushAvailable={!!data.pushAvailable}
+                toggle={(value) => run(() => setAlerts(key, data, value))}
               />
             )}
             {panel === "diagnostics" && (
@@ -1299,6 +1352,7 @@ function Dashboard() {
               ))}
             {panel === "regular" && regular?.items && (
               <>
+                {lateNote}
                 <Text style={s.bold}>{regular.name}</Text>
                 <Text style={s.body}>
                   Each food is logged as its own entry, so you can correct one
@@ -1315,7 +1369,7 @@ function Dashboard() {
                   </View>
                 ))}
                 <SlotPicker
-                  slots={current?.slots ?? []}
+                  slots={data?.slots ?? []}
                   value={slotId}
                   change={pickSlot}
                   locked={busy || unsure}
@@ -1390,6 +1444,7 @@ function Dashboard() {
             )}
             {panel === "add" && (
               <>
+                {lateNote}
                 {!edit && !!(data?.saved.length || data?.frequent.length) && (
                   <ScrollView
                     horizontal
@@ -1409,7 +1464,7 @@ function Dashboard() {
                   </ScrollView>
                 )}
                 <SlotPicker
-                  slots={current?.slots ?? []}
+                  slots={data?.slots ?? []}
                   value={slotId}
                   change={pickSlot}
                 />
@@ -1429,14 +1484,20 @@ function Dashboard() {
                 )}
                 <Button
                   text={edit ? "Save changes" : "Log meal"}
-                  disabled={busy || !valid || !desc.trim() || !portion.trim()}
+                  disabled={
+                    busy ||
+                    !valid ||
+                    !desc.trim() ||
+                    !portion.trim() ||
+                    (!!edit && !!late)
+                  }
                   press={save}
                 />
                 {edit && (
                   <Button
                     muted
                     text="Remove meal"
-                    disabled={busy}
+                    disabled={busy || !!late}
                     press={() =>
                       preview
                         ? window.confirm("Remove this meal?") &&
@@ -1563,8 +1624,16 @@ function Dashboard() {
               <>
                 <Text style={s.section}>Count activity</Text>
                 <ActivityChoice
-                  goal={current?.goals?.calories ?? null}
-                  activity={current?.activity ?? null}
+                  goal={data?.goals?.calories ?? null}
+                  activity={
+                    data?.activity
+                      ? {
+                          ...data.activity,
+                          // Yesterday's amount says nothing about today.
+                          ...(!current && { calories: null }),
+                        }
+                      : null
+                  }
                   reading={reads}
                   busy={busy}
                   save={(level, calories) =>

@@ -80,6 +80,7 @@ export function Field({
   label,
   value,
   set,
+  done,
   numeric,
   secure,
   capitals,
@@ -87,6 +88,7 @@ export function Field({
   label: string;
   value: string;
   set: (x: string) => void;
+  done?: () => void;
   numeric?: boolean;
   secure?: boolean;
   // For names and codes: fixed capitals and no autocorrect.
@@ -102,6 +104,7 @@ export function Field({
         accessibilityLabel={label}
         value={value}
         onChangeText={set}
+        onBlur={done}
         keyboardType={numeric ? "decimal-pad" : "default"}
         secureTextEntry={secure}
         autoCapitalize={capitals ?? (secure ? "none" : "sentences")}

@@ -641,6 +641,9 @@ export function diary(
     // Chat apps leave the slot out when nobody named one. The iPhone app leaves
     // it out to mean No slot.
     slotByTime = false,
+    // The iPhone app sends when a meal was started, so a form left open past midnight
+    // is saved on its own day.
+    pastDays = false,
   ) {
     switch (action) {
       case "get_today":
@@ -871,6 +874,7 @@ export function diary(
       case "log_items":
       case "log_meal": {
         const args = schemas[action].parse(input);
+        const anyDay = pastDays && !!args.eaten;
         const original =
           reviewedVersion === undefined
             ? await originalRequest(args)
@@ -886,11 +890,12 @@ export function diary(
         const committed = async () =>
           (
             await sql(
-              "SELECT id FROM entries WHERE user_id=? AND id IN (SELECT value FROM json_each(?)) AND original=? AND day=? AND deleted=0",
+              "SELECT id FROM entries WHERE user_id=? AND id IN (SELECT value FROM json_each(?)) AND original=? AND (day=? OR ?) AND deleted=0",
               user,
               requestIds(),
               original,
               day,
+              +anyDay,
             ).all<{ id: string }>()
           ).results.map((r) => r.id);
         // Midnight or a trip can put a retry on another day than its meal. Say so,
@@ -955,9 +960,11 @@ export function diary(
           if (prior.length) return reply(prior);
           throw await refuse("Use a shorter request ID for this regular.");
         }
-        const eaten =
-          "eaten" in args && args.eaten ? new Date(args.eaten) : now;
-        if (localDay(eaten, zone) !== day) {
+        let eaten = args.eaten ? new Date(args.eaten) : now;
+        // A phone's clock may be ahead.
+        if (anyDay && eaten > now) eaten = now;
+        const on = localDay(eaten, zone);
+        if (on !== day && !anyDay) {
           // After a trip, today's own meal can fall on another day here.
           const prior = await committed();
           if (prior.length) return reply(prior);
@@ -989,7 +996,7 @@ export function diary(
                 ? " AND EXISTS(SELECT 1 FROM regulars WHERE user_id=?1 AND name=?10 COLLATE BINARY AND version=?11)"
                 : ""),
             user,
-            day,
+            on,
             eaten.toISOString(),
             original,
             slot,

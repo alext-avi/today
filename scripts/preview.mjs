@@ -213,7 +213,13 @@ createServer(async (req, res) => {
         return send(200, await service().welcomeGoals(JSON.parse(body)));
       if (action === "activity")
         return send(200, await service().saveActivity(JSON.parse(body)));
-      const result = await service().apply(action, JSON.parse(body));
+      const result = await service().apply(
+        action,
+        JSON.parse(body),
+        undefined,
+        false,
+        true,
+      );
       return send(
         200,
         siri
