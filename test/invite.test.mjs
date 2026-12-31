@@ -20,11 +20,15 @@ test("a pasted invite code looks the same with or without dashes", () => {
     "abcdefghjkmnpq29",
     " abcd efgh\njkmn pq29 ",
     "abcdefghjkmnpq29x",
+    "abcdefghjkmnpq299",
     full + "XYZ",
   ])
     for (const old of [
       "",
+      "9",
+      "A9",
       "ABCD-E",
+      "ABCD-E9",
       full,
       "ABXD-EFGH-JKMN-PQ2",
       "ZZZZ-ZZZZ-ZZZZ-ZZZ",

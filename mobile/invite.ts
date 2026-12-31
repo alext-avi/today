@@ -16,7 +16,7 @@ export function inviteCode(text: string, old = "") {
   while (start < shorter && kept[start] === old[start]) start++;
   while (end < shorter - start && kept.at(-1 - end) === old.at(-1 - end)) end++;
   // Typed or deleted at the end, or something else was pasted over it.
-  if (!end || (start + end) * 2 <= shorter) return grouped;
+  if (!end || (start + end) * 2 <= kept.length) return grouped;
   // An edit in the middle. iOS keeps the cursor's distance from the end, so regrouping
   // would put it at the wrong letter. The dashes wait until the person leaves the box.
   return letters.length > 16 ||
