@@ -7,7 +7,8 @@ final class Steps: XCTestCase {
     var app = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     let device = XCUIDevice.shared
     let steps = ProcessInfo.processInfo.environment["STEPS"] ?? ""
-    for line in steps.split(separator: "\n") {
+    var shots = Set<String>()
+    for line in steps.split(separator: "\n") where !line.allSatisfy(\.isWhitespace) {
       let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
       let rest = parts.count > 1 ? parts[1] : ""
       // Label or identifier first, then any label that contains the text.
@@ -40,28 +41,29 @@ final class Steps: XCTestCase {
       case "tap": press(find()) { $0.tap() }
       // A switch shares its label with the text beside it.
       case "switch": press(app.switches[rest]) { $0.tap() }
-      // With VoiceOver on, two taps press what one would.
-      case "double": press(find()) { $0.doubleTap() }
       case "hold": press(find()) { $0.press(forDuration: 1.5) }
       case "see": XCTAssert(find().exists, "Not on the screen: \(rest)")
       case "gone":
-        XCTAssertFalse(
-          app.descendants(matching: .any).matching(
-            NSPredicate(format: "label CONTAINS[c] %@", rest)
-          )
-          .firstMatch.exists, "Still on the screen: \(rest)")
+        let left = app.descendants(matching: .any).matching(
+          NSPredicate(format: "identifier == %@ OR label CONTAINS[c] %@", rest, rest)
+        ).firstMatch
+        XCTAssert(left.waitForNonExistence(timeout: 10), "Still on the screen: \(rest)")
       case "type": app.typeText(rest)
       case "swipe":
         switch rest {
         case "up": app.swipeUp()
         case "down": app.swipeDown()
         case "left": app.swipeLeft()
-        default: app.swipeRight()
+        case "right": app.swipeRight()
+        default: XCTFail("Unknown step: \(line)")
         }
       case "siri": device.siriService.activate(voiceRecognitionText: rest)
-      case "wait": Thread.sleep(forTimeInterval: Double(rest) ?? 1)
+      case "wait":
+        Thread.sleep(forTimeInterval: try XCTUnwrap(Double(rest), "Unknown step: \(line)"))
+      // Labels and their order, as VoiceOver gets them. With VoiceOver on, taps and swipes open things.
       case "tree": print("TREE \(rest)\n\(app.debugDescription)\nEND TREE")
       case "shot":
+        XCTAssert(shots.insert(rest).inserted, "Two pictures named \(rest)")
         let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         picture.name = rest
         picture.lifetime = .keepAlways

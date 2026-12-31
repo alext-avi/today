@@ -1,18 +1,19 @@
 #!/bin/bash
-# Runs steps on a real iPhone, such as: printf 'open com.alexanderjthomas.today\nshot home\n' | scripts/phone.sh out
-# The steps are in scripts/phone/Steps.swift. Pictures and the log go to a new folder that you name.
-# TODAY_PHONE and APPLE_TEAM_ID are the ones for npm run build:phone. One job at a time uses the phone.
+# Runs steps on a real iPhone, one a line, such as: printf 'open com.alexanderjthomas.today\nshot home\n' | scripts/phone.sh <name>
+# scripts/phone/Steps.swift has every step. Pictures and the log go to mobile/artifacts/phone/<name>, which git ignores.
+# TODAY_PHONE and APPLE_TEAM_ID are the ones for npm run build:phone. AGENTS.md says how to get them.
 set -euo pipefail
-[[ -n "${TODAY_PHONE:-}" || ! -f ~/.config/today/phone.env ]] || . ~/.config/today/phone.env
-: "${1:?Name a folder for the pictures}" "${TODAY_PHONE:?Set the iPhone identifier}" "${APPLE_TEAM_ID:?Set the Apple developer team ID}"
+: "${1:?Name this run}" "${TODAY_PHONE:?Set the iPhone identifier}" "${APPLE_TEAM_ID:?Set the Apple developer team ID}"
 here=$(cd "$(dirname "$0")" && pwd)
-lock=$HOME/ticket-runner/phone.lock
-if [[ -z "${PHONE_LOCKED:-}" && -d "$(dirname "$lock")" ]]; then PHONE_LOCKED=1 exec lockf -k -t 900 "$lock" "$0" "$@"; fi
-mkdir "$1"
-out=$(cd "$1" && pwd)
+steps=$(cat)
+[[ -n "$steps" ]] || { echo "No steps to run"; exit 1; }
+mkdir -p "$here/../mobile/artifacts/phone"
+out=$(cd "$here/../mobile/artifacts/phone" && pwd)/$1
+mkdir "$out"
 work=${TMPDIR:-/tmp}/today-phone-steps
 run() { xcodebuild "$@" -destination "id=$TODAY_PHONE" > "$out/log.txt" 2>&1; }
-steps=$(cat)
+# Its name changes with Xcode.
+rm -f "$work"/Build/Products/*.xctestrun
 status=0
 run build-for-testing -project "$here/phone/Phone.xcodeproj" -scheme Phone -derivedDataPath "$work" \
   -allowProvisioningUpdates DEVELOPMENT_TEAM="$APPLE_TEAM_ID" || status=$?
@@ -22,10 +23,16 @@ if ((!status)); then
   plutil -remove TestConfigurations.0.TestTargets.0.DSTROOTPath "$plan"
   TEST_RUNNER_STEPS=$steps run test-without-building -xctestrun "$plan" -resultBundlePath "$out/run.xcresult" || status=$?
 fi
-grep -E 'error:|Steps.swift:[0-9]+' "$out/log.txt" | sort -u | head -5 || true
-xcrun xcresulttool export attachments --path "$out/run.xcresult" --output-path "$out" > /dev/null || true
+grep 'error:' "$out/log.txt" | sort -u | head -5 | sed "s/$TODAY_PHONE/<phone>/g; s/$APPLE_TEAM_ID/<team>/g" || true
+[[ -d "$out/run.xcresult" ]] || exit $status
+xcrun xcresulttool export attachments --path "$out/run.xcresult" --output-path "$out" > /dev/null
 # Give the pictures the names from the steps.
 node -e '
-const fs=require("fs"),p=require("path"),d=process.argv[1],m=p.join(d,"manifest.json");
-if(fs.existsSync(m))for(const t of JSON.parse(fs.readFileSync(m)))for(const a of t.attachments){const n=a.suggestedHumanReadableName.replace(/_\d+_[0-9A-F-]{36}(\.\w+)$/,"$1");fs.renameSync(p.join(d,a.exportedFileName),p.join(d,n));if(n.endsWith(".png"))console.log(p.join(d,n))}' "$out"
+const fs = require("fs"), path = require("path"), out = process.argv[1];
+for (const test of JSON.parse(fs.readFileSync(path.join(out, "manifest.json"))))
+  for (const { exportedFileName, suggestedHumanReadableName } of test.attachments) {
+    const name = suggestedHumanReadableName.replace(/_\d+_[0-9A-F-]{36}(\.\w+)$/, "$1");
+    fs.renameSync(path.join(out, exportedFileName), path.join(out, name));
+    if (name.endsWith(".png")) console.log(path.join(out, name));
+  }' "$out"
 exit $status

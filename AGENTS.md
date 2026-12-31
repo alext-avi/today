@@ -61,15 +61,14 @@ To run the integration test without touching the developer's local D1 state, pas
 
 ### The test iPhone
 
-An old iPhone is connected to the owner's Mac mini and signed in to a test account. Use it freely for what a simulator can't show: Apple Health, Siri, background updates, widgets and VoiceOver. Never use the owner's own phone for this.
+An old iPhone on the owner's Mac mini has Today signed in to a test account. Use it freely for what a simulator can't show, such as Apple Health, Siri, widgets and background updates. Never use the owner's own phone.
 
-- **Which phone:** `~/.config/today/phone.env` on that Mac sets `TODAY_PHONE` and `APPLE_TEAM_ID`. Never print or commit them. If the file is missing, that Mac has no test phone.
-- **Install a build:** load that file, then `lockf -k ~/ticket-runner/phone.lock npm run build:phone` in `mobile`. It uses the live server. The lock keeps other jobs off the phone, and `phone.sh` takes it itself.
-- **Drive any app:** `printf 'open com.alexanderjthomas.today\nshot today\n' | scripts/phone.sh <new folder>`. `scripts/phone/Steps.swift` has every step: open, tap, type, swipe, talk to Siri, list what is on the screen, take a picture. Pictures of the phone stay out of this public repository.
-- **Siri:** answer within about five seconds, and by voice (`siri Yes`). Its buttons close before the script can press them.
-- **VoiceOver:** `tree` lists the labels and their order. With VoiceOver on, taps and swipes open things instead of reading them.
+- **Run everything through** `/usr/bin/python3 ~/ticket-runner/phone.py <command>`. It waits for the phone's turn, checks that it is unlocked, and sets its identifier and team. Never print or commit those. `npm run build:phone` in `mobile` installs a build that uses the live server.
+- **Drive an app:** `printf 'open com.alexanderjthomas.today\nshot home\n' | /usr/bin/python3 ~/ticket-runner/phone.py scripts/phone.sh <name>`. The steps are in `scripts/phone/Steps.swift`. Everything it saves is private.
+- **Stay in** Today, Health, Settings, Shortcuts, Siri and the Home Screen. The other apps are the owner's.
+- **Siri:** answer by voice (`siri Yes`) within about five seconds.
 - **Background work:** leave Today with `home`, not `quit`, and allow a few hours.
-- **Needs a person:** the phone must be unlocked. Its passcode is needed after `lock` or a restart, and once when UI automation is first allowed. Watch checks need another phone.
+- **Needs a person:** unlocking the phone, also after `lock` or a restart, and allowing UI automation the first time.
 - **Data:** use made-up meals, remove them afterwards, and put back any setting you change.
 
 CI (`.github/workflows/verify.yml`) runs the Worker job (unit, integration, deploy dry run), the browser job and an iOS compile-only job. Only Worker and browser gate the production deploy from `main`. When the owner has set `TESTFLIGHT_ENABLED`, two more jobs build `main` and upload it to TestFlight. Never let them run for a pull request. Only the second holds Apple's key, so it must never install or run a package.
