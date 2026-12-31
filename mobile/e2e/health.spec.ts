@@ -206,11 +206,14 @@ test("only a real change is sent, and a locked phone keeps the last total", asyn
   await turnOn(page);
   await expect(parts(page, /base \+ 640 activity/)).toBeVisible();
   await button(page, "Close setup").click();
-  const again = async (reading: Reading | null | "locked") => {
-    const done = page.waitForResponse((r) => r.url().endsWith("/v1/today"));
-    await readAgain(page, reading);
-    await done;
-  };
+  // Today ignores a refresh while it finishes another, so ask until it answers.
+  const again = (reading: Reading | null | "locked") =>
+    expect(async () => {
+      const done = page.waitForResponse((r) => r.url().endsWith("/v1/today"), {
+        timeout: 1000,
+      });
+      await Promise.all([done, readAgain(page, reading)]);
+    }).toPass();
   await again({ moving: 600, other: 200 });
   for (const reading of [{ moving: 600, other: 230 }, "locked"] as const) {
     await again(reading);
