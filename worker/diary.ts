@@ -312,8 +312,8 @@ export function diary(
   // can create a regular. Replays and stale revisions change zero rows.
   const favoriteGuard =
     "NOT EXISTS (SELECT 1 FROM regulars WHERE user_id=? AND name=?) AND (SELECT count(*) FROM regulars WHERE user_id=?)<100";
-  // Every change to a goal, activity or meal goes through here, so the day's goals
-  // are saved with it.
+  // Every change to a goal, activity or meal, even of its slot, goes through here, so
+  // the day's goals are saved with it.
   const change = async (...queries: D1PreparedStatement[]) =>
     (await db.batch([...queries, keepGoals(db, user, day, zone)]))[0];
   async function writeMeal(
@@ -598,12 +598,14 @@ export function diary(
         const { id, revision } = removeSlot.parse(input);
         if (
           !(
-            await sql(
-              "DELETE FROM slots WHERE user_id=? AND id=? AND revision=?",
-              user,
-              id,
-              revision,
-            ).run()
+            await change(
+              sql(
+                "DELETE FROM slots WHERE user_id=? AND id=? AND revision=?",
+                user,
+                id,
+                revision,
+              ),
+            )
           ).meta.changes
         )
           throw new Conflict("Slot changed. Refresh before removing.");

@@ -89,18 +89,27 @@ test("a meal saved as a favorite keeps the day's goals, with or without a calori
   ]);
 });
 
-test("giving a meal from before this table a slot keeps the day's goals", async () => {
+test("changing or removing a meal's slot keeps the day's goals", async () => {
   const db = database();
   const store = person(db, zone, noon);
   await store.apply("set_goals", { calories: 2000 });
-  await store.apply("log_meal", meal("meal-one-1"));
-  db.prepare("DELETE FROM day_goals").bind().run();
+  const { slots } = await store.today();
+  const { id, revision } = slots[0];
+  await store.apply("log_meal", { ...meal("meal-one-1"), slotId: id });
+  // As for a meal from before this table.
+  const forget = () => db.prepare("DELETE FROM day_goals").bind().run();
+  const goals = [["2026-12-25", 2000, "max"]];
+  forget();
+  await store.apply("remove_slot", { id, revision });
+  assert.deepEqual(kept(db), goals);
+  const [entry] = (await store.today()).entries;
+  forget();
   await store.apply("attribute_meal", {
-    id: "meal-one-1",
-    revision: 1,
-    slotId: null,
+    id: entry.id,
+    revision: entry.revision,
+    slotId: slots[1].id,
   });
-  assert.deepEqual(kept(db), [["2026-12-25", 2000, "max"]]);
+  assert.deepEqual(kept(db), goals);
 });
 
 test("the day's goal includes that day's activity, as the app shows it", async () => {
