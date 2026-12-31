@@ -54,7 +54,7 @@ test("calorie minimum with optional fiber and saturated fat, including unknown",
     await field("Fiber · g").fill("25");
     await click("Remove vitamin d");
     await click("Save goals");
-    await expect(page.getByText("Calories · min")).toBeVisible();
+    await expect(page.getByLabel(/^Calories, min, by now/)).toBeVisible();
     await page.getByRole("button", { name: /Quick add/ }).click();
     await expect(field("Protein · g")).toHaveCount(0);
     await field("Food").fill("Bean bowl");
@@ -62,8 +62,8 @@ test("calorie minimum with optional fiber and saturated fat, including unknown",
     await field("Fiber · g").fill("25");
     await field("Saturated fat · g").fill("9");
     await click("Log meal");
-    await expect(page.getByText(/✓ Met/)).toBeVisible();
-    await expect(page.getByText(/nearing/)).toBeVisible();
+    await expect(page.getByText("Fiber ✓")).toBeVisible();
+    await expect(page.getByLabel(/^Saturated fat, max.*nearing/)).toBeVisible();
     await request.post("/v1/log_meal", {
       headers,
       data: {
@@ -71,11 +71,22 @@ test("calorie minimum with optional fiber and saturated fat, including unknown",
         description: "Fruit",
         serving: "1",
         estimated: true,
-        calories: 120,
+        calories: 1300,
+        nutrients: { saturatedFat: 3 },
       },
     });
+    // Just wide enough for one column. Long amounts move below the number in one piece.
+    await page.setViewportSize({ width: 340, height: 800 });
     await page.reload();
-    await expect(page.getByText(/meal.*unknown/).first()).toBeVisible();
+    await expect(page.getByLabel(/meals? unknown/).first()).toBeVisible();
+    await expect(page.getByText("known, over")).toBeVisible();
+    await expect(page.getByText("logged ✓")).toBeVisible();
+    const box = async (text: string | RegExp) =>
+      (await page.getByText(text).boundingBox())!;
+    const number = await box("logged ✓"),
+      amounts = await box(/ \/ 2,000$/);
+    expect(amounts.y).toBeGreaterThan(number.y + number.height);
+    expect(amounts.height).toBe((await box(/ \/ 10 g$/)).height);
     await page.screenshot({ path: info.outputPath("targets.png") });
     const summary = await (await request.get("/v1/today", { headers })).json();
     for (const m of summary.entries.filter(

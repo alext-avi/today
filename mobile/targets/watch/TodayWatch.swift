@@ -69,6 +69,11 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
     }
   }
 }
+struct TargetTitle: View {
+  @Environment(\.redactionReasons) private var redacted
+  let target: DailyTarget
+  var body: some View { target.title(redacted).font(.headline) }
+}
 @main struct TodayWatch: App {
   @AppStorage("appearance", store: UserDefaults(suiteName: group)) private var appearance = "Coast"
   @Environment(\.colorScheme) private var scheme
@@ -79,16 +84,15 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
     WindowGroup {
       TimelineView(.everyMinute) { ctx in
         ScrollView {
-          VStack(alignment: .leading, spacing: 10) {
+          VStack(alignment: .leading, spacing: 14) {
             Text("Today").font(.headline).foregroundStyle(palette.protein)
             if let s = link.summary, s.valid(ctx.date), s.goals != nil {
               ForEach(s.metrics, id: \.key) { t in
                 let pace = s.marker(t, ctx.date)
                 VStack(alignment: .leading, spacing: 5) {
-                  Text(t.label + " · " + t.direction).font(.headline)
-                  Text(t.intake).font(.body)
+                  TargetTitle(target: t)
+                  Text(t.amounts).font(.body)
                   PaceBar(s, t, marker: pace, palette: palette)
-                  Text(t.detail(pace)).font(.caption)
                 }.fixedSize(horizontal: false, vertical: true)
               }
               if let t = try? Date(
