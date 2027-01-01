@@ -171,6 +171,16 @@ import Foundation
     let resumed = HeaderPlan(dates: [restored], summary: minimum(800),
       widget: example, selected: [], capacity: 1, previous: progress)
     precondition(resumed.picks(at: restored)[1] == progress.picks(at: passing)[1])
+    // A goal that remains eligible must win even if a fresh draw would change.
+    let steady = (0..<100).map { String($0) }.first { widget in
+      let meal = minimum(640)
+      let redraw = Header(meal, date: passing, rows: meal.metrics, widget: widget)!
+      return header(meal, 1, widget).pick(keeping: nil)?.id == "fiber"
+        && redraw.pick(keeping: nil)?.id == "calories"
+    }!
+    let timeline = HeaderPlan(dates: [date, passing], summary: minimum(640),
+      widget: steady, selected: [], capacity: 1, previous: nil)
+    precondition(timeline.picks(at: date)[1] == timeline.picks(at: passing)[1])
     var limited = s
     limited.missingSlots = nil
     precondition(limited.keepingReminders(from: s).missingSlots == s.missingSlots)
@@ -181,6 +191,7 @@ import Foundation
     }
     let changed = Summary(day: s.day, zone: s.zone, asOf: now, calories: 200, protein: 12, goals: nil)
     precondition(changed.keepingReminders(from: s).missingSlots == nil)
+    precondition(changed.keepingReminders(from: s, addedProtein: 12).missingSlots == nil)
     precondition(changed.keepingReminders(from: s, addedCalories: 200).missingSlots == nil)
     precondition(changed.keepingReminders(from: s, filling: long, addedCalories: 200,
       addedProtein: 12).missingSlots == ["Breakfast"])
