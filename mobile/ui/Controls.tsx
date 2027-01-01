@@ -171,7 +171,14 @@ export function Select<T extends string | null>({
         style={[s.input, s.row]}
       >
         <Text style={s.small}>{label}</Text>
-        <View style={{ flexDirection: "row", flexShrink: 1, gap: 8 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            flexShrink: 1,
+            gap: 8,
+          }}
+        >
           <Text style={[s.bold, { flexShrink: 1, color: locked ? dim : ink }]}>
             {chosen}
           </Text>

@@ -42,6 +42,7 @@ import {
   KeyboardAvoidingView,
   RefreshControl,
   AppState,
+  Keyboard,
   Alert,
   ActivityIndicator,
   useWindowDimensions,
@@ -130,6 +131,14 @@ function Dashboard() {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const [sheet, setSheet] = useState(0);
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    const subs = [
+      Keyboard.addListener("keyboardDidShow", () => setTyping(true)),
+      Keyboard.addListener("keyboardDidHide", () => setTyping(false)),
+    ];
+    return () => subs.forEach((sub) => sub.remove());
+  }, []);
   const { s, ink, dim, green, card, soft, dark, amber, mint, stack } =
     useTheme();
   const [loaded, fontError] = useFonts({
@@ -930,11 +939,20 @@ function Dashboard() {
       style={{
         paddingHorizontal: 20,
         paddingTop: 10,
-        paddingBottom: Math.max(insets.bottom, 10),
+        paddingBottom: typing ? 10 : Math.max(insets.bottom, 10),
         gap: 10,
       }}
     >
       {warning}
+      {/* The keyboard leaves no room for the full summary. */}
+      {typing && typeof total !== "string" && (
+        <Text maxFontSizeMultiplier={1.5} style={s.bold}>
+          {est ? "≈ " : ""}
+          {shown(total.calories, "kcal")} kcal
+          {total.nutrients.protein !== undefined &&
+            ` · ${shown(total.nutrients.protein, "g")} g protein`}
+        </Text>
+      )}
       <View style={s.row}>
         <Button muted text="Cancel" largest={1.5} press={closePanel} />
         <View style={{ flex: 1 }}>

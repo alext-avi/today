@@ -75,9 +75,9 @@ appId: com.alexanderjthomas.today
 - tapOn:
     id: "meal-Eggs on toast"
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "Delete item"
-    direction: DOWN
+# To the end, past the buttons that cover the bottom of the form.
+- scroll
+- scroll
 - tapOn: "Delete item"
 - tapOn: "Delete"
 - assertVisible: "0 logged"
