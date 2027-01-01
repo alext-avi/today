@@ -244,10 +244,13 @@ test("the connect page works by keyboard, with Continue first", async ({
     const button = page.getByRole("button", { name });
     await expect(button).toBeFocused();
     await expect(button).toHaveCSS("outline-style", "solid");
-    await page.keyboard.press("Enter");
-    await expect.poll(() => posted.at(-1)).toContain("decision=" + decision);
+    // Wait for the next page, or the next Tab can still land on this one.
+    await Promise.all([
+      page.waitForEvent("load"),
+      page.keyboard.press("Enter"),
+    ]);
+    expect(posted.at(-1)).toContain("decision=" + decision);
     expect(posted.at(-1)).toContain("handle=made-up");
-    await page.waitForLoadState();
   }
 });
 test("the browser tries an early page again and goes back after a cancel, by itself", async ({
