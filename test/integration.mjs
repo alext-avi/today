@@ -179,7 +179,7 @@ const cookies = (r) =>
     .map((v) => v.split(";")[0])
     .join("; ");
 // What someone does on the web pages, up to the page that asks for permission.
-async function ask(client_id, scope, verifier = randomUUID()) {
+async function ask(client_id, scope, verifier = randomUUID(), tries = "") {
   const qs = new URLSearchParams({
     response_type: "code",
     redirect_uri,
@@ -190,8 +190,7 @@ async function ask(client_id, scope, verifier = randomUUID()) {
     code_challenge: hash(verifier).digest("base64url"),
     scope,
   });
-  // As after an early page's last try, whose count stays in the address.
-  const page = await request("/authorize?" + qs + "&today_try=2");
+  const page = await request("/authorize?" + qs + tries);
   const html = await page.text();
   const handle = html.match(/name="handle" value="([^"]+)"/)?.[1];
   const client = html.match(/name="client" value="([^"]+)"/)?.[1];
@@ -221,11 +220,17 @@ async function connect(
   scope = "diary:read diary:write offline_access",
   client,
   approved = async () => {},
+  tries,
 ) {
   move();
   const { client_id } = client ?? (await newClient());
   const verifier = hash(randomUUID()).digest("base64url");
-  const { state, cookie, html, form } = await ask(client_id, scope, verifier);
+  const { state, cookie, html, form } = await ask(
+    client_id,
+    scope,
+    verifier,
+    tries,
+  );
   assert.match(
     html,
     scope.includes("diary:write")
@@ -279,6 +284,8 @@ const refused = await connect(stranger);
 assert.equal(refused.response.status, 403);
 assert.match(await refused.response.text(), /Start on your iPhone first/);
 const token = await connect(sub);
+// A registration that arrives for an early page's last try, whose count stays in the address.
+await connect(sub, undefined, undefined, undefined, "&today_try=2");
 {
   move();
   const { client_id } = await newClient();

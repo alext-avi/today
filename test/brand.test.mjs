@@ -40,8 +40,11 @@ test("people see nack, and never the app's earlier name", () => {
       .map((line) => line.replaceAll("\\n", " "))
       .map((line) => kept.reduce((l, k) => l.replace(k, ""), line))
       .filter((line) => /\bToday\b/.test(line))
-      // The one place that helps people find what they added under the old name.
-      .filter((line) => !line.includes("(it’s called Today if you added it"))
+      // Two places help people find what they added under the old name.
+      .filter(
+        (line) =>
+          !/it’s called Today if you|may still be called Today/.test(line),
+      )
       .map((line) => file + ": " + line.trim()),
   );
   assert.deepEqual(missed, []);

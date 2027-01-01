@@ -126,7 +126,7 @@ const stops = {
     "alert",
     "nack doesn’t know this app",
     (app: string) =>
-      `Start again from ${app}. If that doesn’t help, remove nack there and add it again.`,
+      `Start again from ${app}. If that doesn’t help, remove nack there and add it again. It may still be called Today.`,
   ],
   browser: [
     400,

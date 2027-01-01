@@ -81,7 +81,11 @@ test("a client's name can't add markup or push the address away", async () => {
 test("a stopped sign-in says why, what to do next and where it leads", async () => {
   for (const [why, status, words] of [
     ["early", 400, /One moment.*your chat app\. This page tries again/],
-    ["unknown", 400, /doesn’t know this app.*remove nack there/],
+    [
+      "unknown",
+      400,
+      /doesn’t know this app.*remove nack there.*still be called Today/,
+    ],
     ["browser", 400, /Finish where you started.*Go back there/],
     ["expired", 400, /link has expired.*work once.*isn’t connected yet/],
     ["account", 403, /Start on your iPhone first.*Create one/],
