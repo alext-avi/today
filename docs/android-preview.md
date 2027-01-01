@@ -19,3 +19,17 @@ Run `npm run android:preview --prefix mobile`. The script starts the emulator on
 - Keep the demo configuration separate from release builds. Design an authenticated Android session exchange for existing users. The current Apple web page authorizes MCP access only. A browser sign-in would need an app-specific return flow, with session credentials kept out of URLs. New account creation currently requires an iPhone and an invite.
 - Verify Android secure storage, sign-out, account switching, backup exclusion, keyboard and photo access on a physical device. Review permissions and sign a standalone build.
 - Treat Health Connect, home screen widgets, notification scheduling and delivery, voice actions and Wear OS as separate work. The existing native modules and extensions only support Apple devices. The Worker, MCP schemas and diary tables do not need to change for a local UI preview.
+
+## Verified Mac setup
+
+The local Pixel 8 profile uses the Android 15 ARM64 standard image and Expo Go 55.0.7. Dismiss Expo Go’s developer tip if shown. For the automated test, start the seeded preview, open the demo diary and run the following from the worktree root with Maestro and JDK 21 installed:
+
+```sh
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+export JAVA_HOME="/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
+test "$(adb -s emulator-5580 emu avd name | head -1 | tr -d '\r')" = Today_Preview &&
+  maestro --device emulator-5580 test mobile/.maestro/android-preview.yaml
+```
+
+The test checks the seeded totals, logs Test oats, edits its calories, removes it and verifies the original count and calorie balance.
