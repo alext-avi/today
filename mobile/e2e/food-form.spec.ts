@@ -73,6 +73,16 @@ test("add by hand, change the amount with buttons and typing, cancel and delete"
   await use("slice", "g");
   await expect(field(page, "Amount in g")).toHaveValue("100");
   await expect(button(page, "Log meal")).toBeDisabled();
+  // Nor does a wrong choice turn 170 g into 170 cups.
+  await field(page, "Amount in g").fill("170");
+  await use("g", "mL");
+  await use("mL", "cup");
+  await expect(field(page, "Amount in cups")).toHaveValue("1");
+  await use("cup", "serving");
+  // An amount typed before the unit stays.
+  await field(page, "Amount in servings").fill("170");
+  await use("serving", "g");
+  await expect(field(page, "Amount in g")).toHaveValue("170");
   await field(page, "Calories · kcal").fill("165");
   await field(page, "Protein · g").fill("31");
   await field(page, "Amount in g").fill("170");
@@ -253,9 +263,9 @@ test("a slow save can't be canceled, and doesn't close a food opened since", asy
   await page.getByLabel("Close", { exact: true }).click();
   await button(page, /Quick add/).click();
   await field(page, "Food").fill("Test next");
+  await expect(button(page, "Cancel")).toBeEnabled();
   answer();
   await expect(page.getByTestId("meal-Test slow")).toBeAttached();
-  await expect(button(page, "Cancel")).toBeEnabled();
   await expect(field(page, "Food")).toHaveValue("Test next");
 });
 

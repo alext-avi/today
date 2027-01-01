@@ -224,7 +224,8 @@ export function FoodForm({
     );
     const next = String(usual(unit));
     // Nutrition for an egg says nothing about a cup, so ask for it again. From pieces to
-    // weight, start both amounts again too, but keep an amount that was typed first.
+    // weight, start both amounts again too, but keep an amount that was typed before any
+    // unit was chosen.
     if (known) {
       setEditing(true);
       AccessibilityInfo.announceForAccessibility(
@@ -239,7 +240,10 @@ export function FoodForm({
           ? { unit, amount, per }
           : {
               unit,
-              amount: known || amount === per ? next : amount,
+              amount:
+                before === oneServing.unit && !known && amount !== per
+                  ? amount
+                  : next,
               per: next,
             },
     });

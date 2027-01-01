@@ -360,6 +360,8 @@ function Dashboard() {
   // A change is on its way. Until it's done, Back waits and Goals can't be opened,
   // so the form never starts from old values or closes under someone typing.
   const [saving, setSaving] = useState(false);
+  // The food form that was saved last. Another one can open before the answer.
+  const [sent, setSent] = useState("");
   const [, tick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => tick((t) => t + 1), 60000);
@@ -767,6 +769,7 @@ function Dashboard() {
     if (typeof total === "string") return;
     const { portion, ...values } = total;
     portions.current ??= !!data?.portions;
+    setSent(requestId.current);
     void run(async () => {
       const food = {
         description: draft.description.trim(),
@@ -965,7 +968,7 @@ function Dashboard() {
           text="Cancel"
           largest={1.5}
           press={closePanel}
-          disabled={saving}
+          disabled={saving && sent === requestId.current}
         />
         <View style={{ flex: 1 }}>
           <Button
