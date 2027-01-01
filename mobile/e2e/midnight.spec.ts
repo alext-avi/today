@@ -71,6 +71,7 @@ test("a meal typed before midnight stays and is saved on its day", async ({
   await button(page, /Quick add/).click();
   await field(page, "Food").fill("Late toast");
   await field(page, "Calories · kcal").fill("120");
+  await button(page, /^Meal,/).click();
   await page.getByRole("radio", { name: "Dinner", exact: true }).click();
   await expect(page.getByText(/You started this meal/)).toHaveCount(0);
   // The answer is lost before midnight, and the retry after it adds nothing.
@@ -131,9 +132,19 @@ test("an empty form left open overnight logs a meal today", async ({
 test("a meal starts with whatever is typed first", async ({ page }) => {
   const { pass } = await evening(page);
   await button(page, /Quick add/).click();
-  await field(page, "Portion").fill("2 slices");
+  await field(page, "Amount in servings").fill("2");
   await pass();
   await field(page, "Food").fill("Late bread");
+  await expect(page.getByText(/You started this meal/)).toBeVisible();
+});
+test("a meal also starts with the amount its nutrition is for", async ({
+  page,
+}) => {
+  const { pass } = await evening(page);
+  await button(page, /Quick add/).click();
+  await field(page, "These values are for · servings").fill("2");
+  await pass();
+  await field(page, "Food").fill("Late soup");
   await expect(page.getByText(/You started this meal/)).toBeVisible();
 });
 test("the server decides whether a meal was saved on an earlier day", async ({
@@ -173,7 +184,7 @@ test("an edit from the day before keeps its text and says it can't be saved", as
     page.getByText(/you can’t save changes or remove it/),
   ).toBeVisible();
   await expect(button(page, "Save changes")).toBeDisabled();
-  await expect(button(page, "Remove meal")).toBeDisabled();
+  await expect(button(page, "Delete item")).toBeDisabled();
   await page.screenshot({ path: info.outputPath("late-edit.png") });
 });
 test("yesterday's meal opened from a screen that hasn't refreshed can't be saved", async ({
@@ -203,6 +214,7 @@ test("without a connection, no page shows yesterday's figures as today's", async
   // A meal can still be put in a slot.
   await field(page, "Close").click();
   await button(page, /Quick add/).click();
+  await button(page, /^Meal,/).click();
   await expect(page.getByRole("radio", { name: "Dinner" })).toBeVisible();
 });
 test("a regular opened before midnight is logged on its day", async ({

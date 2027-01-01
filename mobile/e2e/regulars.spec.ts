@@ -47,12 +47,15 @@ test("a regular with several foods logs each one and survives a lost reply", asy
   await click("Log 3 foods");
   await expect(page.getByText(/Connection lost/).first()).toBeVisible();
   // It may be saved already, so a retry has to be the same request.
-  const lunch = page.getByRole("radio", { name: "Lunch", exact: true });
-  await expect(lunch).toBeDisabled();
+  const meal = page.getByRole("button", {
+    name: "Meal, Breakfast",
+    exact: true,
+  });
+  await expect(meal).toBeDisabled();
   // A rejected retry says nothing about the first request.
   await click("Log 3 foods");
   await expect(page.getByText("Slow down.").first()).toBeVisible();
-  await expect(lunch).toBeDisabled();
+  await expect(meal).toBeDisabled();
   await click("Log 3 foods");
   await expect(page.getByRole("button", { name: "Log 3 foods" })).toHaveCount(
     0,
@@ -105,19 +108,23 @@ test("a usual slot applies to its own regular, not the next one tapped", async (
   await page.goto("/");
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true }).first();
-  const slot = (name: string) => page.getByRole("radio", { name, exact: true });
-  const chosen = (name: string) => expect(slot(name)).toBeChecked();
+  const chosen = (name: string) =>
+    expect(button("Meal, " + name)).toBeVisible();
+  const pick = async (name: string) => {
+    await page.getByRole("button", { name: /^Meal, / }).click();
+    await page.getByRole("radio", { name, exact: true }).click();
+  };
   await button("＋  Quick add").click();
   await button("Early").click();
   await chosen("Breakfast");
   await button("Late").click();
   await chosen("Dinner");
   // A slot someone picks stays put.
-  await slot("Lunch").click();
+  await pick("Lunch");
   await button("Early").click();
   await chosen("Lunch");
   // So does choosing no slot at all.
-  await slot("No slot").click();
+  await pick("No slot");
   await button("Late").click();
   await chosen("No slot");
   for (const name of Object.keys(usual)) await post("remove_saved", { name });

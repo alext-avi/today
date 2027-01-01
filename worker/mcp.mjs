@@ -1,6 +1,6 @@
 import versions from "./mcp-catalog.json" with { type: "json" };
 import { McpServer } from "@modelcontextprotocol/server";
-import { schemas, Conflict } from "./diary.ts";
+import { schemas, Conflict, withoutPortions } from "./diary.ts";
 import { BadGoal } from "./nutrients.ts";
 const slotRule =
   " If the user names a meal or custom slot, match it by name to a slot in get_today and send its id as slotId. If it is ambiguous, ask. Otherwise leave slotId out, and nackly picks the slot closest to the time eaten, so set eaten if they ate earlier. Send null only if they ask for no slot. Say which slot it went to.";
@@ -52,6 +52,12 @@ const descriptions = {
   log_saved:
     "Log a named regular from get_today.saved once, with a unique ID reused only for retries. A regular with items becomes one entry per item, all or nothing. logged lists them. Set slotId from get_today if the user names a slot, or if the regular has no slotId and its name says one, such as a usual breakfast. Otherwise leave it out, and nackly uses the regular's own slot, or the one closest to the time eaten, so set eaten if they ate earlier. Send null only if they ask for no slot. Say which slot it went to. Does not change the regular.",
 };
+const appOnly = {
+  log_meal: { favorite: true, portion: true },
+  update_meal: { favorite: true, portion: true },
+  save_meal: { portion: true },
+  save_pantry: { portion: true },
+};
 export function server(diary, write, requestId = "") {
   const mcp = new McpServer(
     // People see the title. Clients may keep settings by name, so it stays.
@@ -78,10 +84,9 @@ export function server(diary, write, requestId = "") {
           ].includes(action)
             ? " Check get_today.catalog and targets. Supply nutrients using canonical units, mark estimated values, omit unknowns rather than guessing zero. When replacing, preserve known values unless correcting."
             : ""),
-        inputSchema:
-          action === "log_meal" || action === "update_meal"
-            ? inputSchema.omit({ favorite: true })
-            : inputSchema,
+        inputSchema: appOnly[action]
+          ? inputSchema.omit(appOnly[action])
+          : inputSchema,
         annotations: {
           readOnlyHint: read,
           destructiveHint: [
@@ -106,7 +111,7 @@ export function server(diary, write, requestId = "") {
       },
       async (args) => {
         try {
-          const value = await diary.apply(action, args);
+          const value = withoutPortions(await diary.apply(action, args));
           const result =
             action === "get_today"
               ? {

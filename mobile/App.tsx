@@ -4,8 +4,15 @@ import {
   numeric,
   validAmount,
   type Draft,
-  type Amounts,
 } from "./ui/Targets";
+import {
+  FoodForm,
+  oneServing,
+  result,
+  validCalories,
+  type Draft as FoodDraft,
+} from "./ui/FoodForm";
+import { readServing } from "./portion";
 import {
   catalog,
   keys,
@@ -35,6 +42,7 @@ import {
   KeyboardAvoidingView,
   RefreshControl,
   AppState,
+  Keyboard,
   Alert,
   ActivityIndicator,
   useWindowDimensions,
@@ -78,9 +86,13 @@ import {
   stopExports,
   preview,
 } from "./diary";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { ThemeProvider, ThemePicker, useTheme } from "./ui/Theme";
-import { Button, Toggle, Field, confirm, icon } from "./ui/Controls";
+import { Button, Toggle, Field, Locked, confirm, icon } from "./ui/Controls";
 import { SettingsMenu, pages, type Page } from "./ui/Settings";
 import { Metric, wakingFraction } from "./ui/Metric";
 // A meal shows the clock time where it was logged. Answers from an older server are in UTC.
@@ -91,7 +103,13 @@ const time = (iso: string, zone: string) => {
     { hour: "numeric", minute: "2-digit", timeZone: utc ? zone : "UTC" },
   );
 };
-const onePortion = "1 serving";
+const noFood: FoodDraft = {
+  description: "",
+  text: "",
+  measure: oneServing,
+  calories: "",
+  nutrients: {},
+};
 const errorText = (e: unknown) =>
   e instanceof TypeError && /fetch|network/i.test(e.message)
     ? "Connection lost. Check your diary or retry this entry when you’re back online."
@@ -109,8 +127,18 @@ export default function App() {
   );
 }
 function Dashboard() {
+  const insets = useSafeAreaInsets();
+  const { height, width } = useWindowDimensions();
+  const [sheet, setSheet] = useState(0);
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    const subs = [
+      Keyboard.addListener("keyboardDidShow", () => setTyping(true)),
+      Keyboard.addListener("keyboardDidHide", () => setTyping(false)),
+    ];
+    return () => subs.forEach((sub) => sub.remove());
+  }, []);
   const { s, ink, dim, green, card, soft, dark, amber, stack } = useTheme();
-  const { width } = useWindowDimensions();
   const [loaded, fontError] = useFonts({
     Manrope_500Medium,
     Manrope_700Bold,
@@ -171,10 +199,10 @@ function Dashboard() {
   openPanel.current = panel;
   const [slotId, setSlotId] = useState<string | null>(null);
   const [edit, setEdit] = useState<Entry>(),
-    [desc, setDesc] = useState(""),
-    [portion, setPortion] = useState(""),
+    [draft, setDraft] = useState(noFood),
+    // Nothing was known about the food when the form opened.
+    [fresh, setFresh] = useState(true),
     [cal, setCal] = useState(""),
-    [amounts, setAmounts] = useState<Amounts>({}),
     [list, setList] = useState<Draft[]>([]),
     [mode, setMode] = useState<Direction>("max"),
     [est, setEst] = useState(true),
@@ -197,8 +225,15 @@ function Dashboard() {
   const [editDay, setEditDay] = useState("");
   const blank =
     !edit &&
-    portion === onePortion &&
-    ![desc, cal, favorite, ...Object.values(amounts)].some((v) => v.trim());
+    draft.measure?.amount === oneServing.amount &&
+    draft.measure.unit === oneServing.unit &&
+    draft.measure.per === oneServing.per &&
+    ![
+      draft.description,
+      draft.calories,
+      favorite,
+      ...Object.values(draft.nutrients),
+    ].some((v) => v.trim());
   useEffect(() => {
     if (!blank) setStarted((at) => at ?? new Date());
   }, [blank]);
@@ -286,6 +321,8 @@ function Dashboard() {
         { text: "Remove", style: "destructive", onPress: remove },
       ]);
   }
+  // Decided on the first try to save, so that a retry is the same request.
+  const portions = useRef<boolean>(undefined);
   const requestId = useRef(""),
     [messages, setMessages] = useState<Message[]>([]),
     [message, setMessage] = useState(""),
@@ -323,6 +360,9 @@ function Dashboard() {
   // A change is on its way. Until it's done, Back waits and Goals can't be opened,
   // so the form never starts from old values or closes under someone typing.
   const [saving, setSaving] = useState(false);
+  // The food form that was saved last. Another one can open before the answer.
+  const [sent, setSent] = useState("");
+  const sending = saving && sent === requestId.current;
   const [, tick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => tick((t) => t + 1), 60000);
@@ -421,6 +461,7 @@ function Dashboard() {
     exp = write,
   ) {
     if (action !== "today") setSaving(true);
+    const food = requestId.current;
     let d = await api(k, action, input);
     setData(d);
     // The meal is on an earlier day, so today's diary doesn't show it.
@@ -447,7 +488,9 @@ function Dashboard() {
       // Only the panel that sent the change closes, not one opened since or goals
       // edited since.
       setPanel((now) =>
-        now !== panel || (now === "goals" && form.current !== goalForm)
+        now !== panel ||
+        requestId.current !== food ||
+        (now === "goals" && form.current !== goalForm)
           ? now
           : [
                 "save_pantry",
@@ -649,15 +692,29 @@ function Dashboard() {
     setEditDay(data?.day ?? "");
     setStarted(food && new Date());
     requestId.current = Crypto.randomUUID();
-    setDesc(food?.description || "");
-    setPortion(food?.serving || onePortion);
-    setCal(food ? String(food.calories) : "");
-    const map =
-      food?.nutrients ??
-      (food?.protein != null ? { protein: food.protein } : {});
-    setAmounts(
-      Object.fromEntries(Object.entries(map).map(([k, v]) => [k, String(v)])),
-    );
+    portions.current = undefined;
+    setFresh(!food);
+    if (!food) setDraft(noFood);
+    else {
+      const nutrients =
+        food.nutrients ??
+        (food.protein != null ? { protein: food.protein } : {});
+      const portion = food.portion ?? readServing({ ...food, nutrients });
+      const values = portion?.reference ?? { ...food, nutrients };
+      setDraft({
+        description: food.description,
+        text: food.serving,
+        measure: portion && {
+          amount: String(portion.amount),
+          unit: portion.unit,
+          per: String(portion.reference.amount),
+        },
+        calories: String(values.calories),
+        nutrients: Object.fromEntries(
+          Object.entries(values.nutrients).map(([k, v]) => [k, String(v)]),
+        ),
+      });
+    }
     setEst(food?.estimated ?? true);
     setFavorite("");
     setError("");
@@ -705,30 +762,24 @@ function Dashboard() {
     setError("");
     setPanel("goals");
   }
-  const nutrients = () => ({
-    calories: Number(cal),
-    nutrients: Object.fromEntries(
-      Object.entries(amounts)
-        .filter(([, v]) => v.trim())
-        .map(([k, v]) => [k, numeric(v)]),
-    ),
-  });
   const chosen = list.filter((t) => t.amount.trim() !== "");
-  const validCal = /^\d+$/.test(cal.trim()) && Number(cal) <= 50000;
-  const valid =
-    validCal &&
-    Object.values(amounts).every((v) => !v.trim() || validAmount(v));
+  const validCal = validCalories(cal);
+  const total = result(draft);
+  const complete = typeof total !== "string" && !!draft.description.trim();
   const tracked: Nutrient[] = data?.targets?.map((t) => t.key) ?? ["protein"];
-  const fieldsFor = keys.filter(
-    (k) => tracked.includes(k) || amounts[k] !== undefined,
-  );
   function save() {
+    if (typeof total === "string") return;
+    const { portion, ...values } = total;
+    portions.current ??= !!data?.portions;
+    // On iPhone, a locked field that has the keyboard still takes typing.
+    Keyboard.dismiss();
+    setSent(requestId.current);
     void run(async () => {
       const food = {
-        description: desc.trim(),
-        serving: portion.trim(),
-        ...nutrients(),
+        description: draft.description.trim(),
+        ...values,
         estimated: est,
+        ...(portions.current && { portion }),
       };
       if (panel === "template") {
         await refresh(key, isPantry ? "save_pantry" : "save_meal", {
@@ -852,7 +903,14 @@ function Dashboard() {
   const health = !preview || !!native;
   const warning =
     error || notice ? (
-      <Text accessibilityRole="alert" style={s.warn}>
+      <Text
+        accessibilityRole="alert"
+        // In the food editor it stays beside Save, which needs its room.
+        maxFontSizeMultiplier={
+          panel === "add" || panel === "template" ? 1.5 : undefined
+        }
+        style={s.warn}
+      >
         {error || notice}
       </Text>
     ) : null;
@@ -872,31 +930,60 @@ function Dashboard() {
       set={setCal}
     />
   );
-  const fieldNodes = [
-    calField,
-    ...fieldsFor.map((k) => (
-      <Field
-        key={k}
-        label={catalog[k].join(" · ")}
-        numeric
-        value={amounts[k] ?? ""}
-        set={(v) => setAmounts((old) => ({ ...old, [k]: v }))}
-      />
-    )),
-  ];
-  const fields = (
+  const foodForm = (slot?: React.ReactNode) => (
     <>
-      {Array.from({ length: Math.ceil((fieldsFor.length + 1) / 2) }, (_, i) => (
-        <View style={s.group} key={i}>
-          {fieldNodes.slice(i * 2, i * 2 + 2)}
-        </View>
-      ))}
-      {fieldsFor.length > 0 && (
-        <Text style={s.small}>
-          Leave unknown nutrients blank. Enter 0 only if known.
+      <FoodForm
+        // Opens again for each food.
+        key={requestId.current}
+        draft={draft}
+        change={(changes) => setDraft((now) => ({ ...now, ...changes }))}
+        tracked={tracked}
+        estimated={est}
+        fresh={fresh}
+        slot={slot}
+      />
+      <Toggle text="Estimated values" value={est} change={setEst} />
+    </>
+  );
+  // Stays above the keyboard, with any problem beside the button that caused it.
+  const footer = (text: string, disabled: boolean) => (
+    <View
+      style={{
+        paddingHorizontal: 20,
+        paddingTop: 10,
+        paddingBottom: typing ? 10 : Math.max(insets.bottom, 10),
+        gap: 10,
+      }}
+    >
+      {warning}
+      {/* The keyboard leaves no room for the full summary. */}
+      {typing && typeof total !== "string" && (
+        <Text maxFontSizeMultiplier={1.5} style={s.bold}>
+          {est ? "≈ " : ""}
+          {shown(total.calories, "kcal")} kcal
+          {total.nutrients.protein !== undefined &&
+            ` · ${shown(total.nutrients.protein, "g")} g protein`}
         </Text>
       )}
-    </>
+      <View style={s.row}>
+        {/* It can't take back a save that is on its way. */}
+        <Button
+          muted
+          text="Cancel"
+          largest={1.5}
+          press={closePanel}
+          disabled={sending}
+        />
+        <View style={{ flex: 1 }}>
+          <Button
+            text={text}
+            largest={1.5}
+            press={save}
+            disabled={busy || !complete || disabled}
+          />
+        </View>
+      </View>
+    </View>
   );
   // iOS has no live regions.
   useEffect(() => {
@@ -1154,7 +1241,13 @@ function Dashboard() {
         animationType={preview ? "none" : "slide"}
         onRequestClose={closePanel}
       >
-        <KeyboardAvoidingView style={s.screen} behavior="padding">
+        <KeyboardAvoidingView
+          style={s.screen}
+          behavior="padding"
+          // The sheet starts below the top of the screen and ends at its bottom.
+          onLayout={(e) => setSheet(e.nativeEvent.layout.height)}
+          keyboardVerticalOffset={sheet && Math.max(0, height - sheet)}
+        >
           <ScrollView
             key={page?.title}
             contentContainerStyle={s.page}
@@ -1185,7 +1278,7 @@ function Dashboard() {
                   ? page.title
                   : panel === "add"
                     ? edit
-                      ? "Edit meal"
+                      ? "Edit food"
                       : "Quick add"
                     : panel === "chat"
                       ? "Meal chat"
@@ -1210,7 +1303,7 @@ function Dashboard() {
                 {icon("xmark", ink)}
               </Pressable>
             </View>
-            {warning}
+            {panel !== "add" && panel !== "template" && warning}
             {panel === "slots" && data?.slots && (
               <MealSlots
                 slots={data.slots}
@@ -1291,6 +1384,10 @@ function Dashboard() {
                               ...idea,
                               description: description.slice(0, 160),
                               serving: serving.slice(0, 160),
+                              portion:
+                                parts.length === 1
+                                  ? parts[0].portion
+                                  : undefined,
                             })
                           }
                         />
@@ -1397,16 +1494,13 @@ function Dashboard() {
               </>
             )}
             {panel === "template" && (
-              <>
+              <Locked.Provider value={sending}>
                 {originalName ? (
                   <Text style={s.bold}>{originalName}</Text>
                 ) : (
                   <Field label="Name" value={favorite} set={setFavorite} />
                 )}
-                <Field label="Food" value={desc} set={setDesc} />
-                <Field label="Portion" value={portion} set={setPortion} />
-                {fields}
-                <Toggle text="Estimated values" value={est} change={setEst} />
+                {foodForm()}
                 {isPantry && (
                   <Toggle
                     text="In stock"
@@ -1414,23 +1508,6 @@ function Dashboard() {
                     change={setAvailable}
                   />
                 )}
-                <Button
-                  text={isPantry ? "Save pantry item" : "Save regular meal"}
-                  press={save}
-                  disabled={
-                    busy ||
-                    !valid ||
-                    !desc.trim() ||
-                    !portion.trim() ||
-                    !favorite.trim() ||
-                    (!originalName &&
-                      !!library?.some(
-                        (f) =>
-                          f.name.toLowerCase() ===
-                          favorite.trim().toLowerCase(),
-                      ))
-                  }
-                />
                 {!!originalName && (
                   <Button
                     muted
@@ -1439,10 +1516,10 @@ function Dashboard() {
                     disabled={busy}
                   />
                 )}
-              </>
+              </Locked.Provider>
             )}
             {panel === "add" && (
-              <>
+              <Locked.Provider value={sending}>
                 {lateNote}
                 {!edit && !!(data?.saved.length || data?.frequent.length) && (
                   <ScrollView
@@ -1462,15 +1539,13 @@ function Dashboard() {
                     )}
                   </ScrollView>
                 )}
-                <SlotPicker
-                  slots={data?.slots ?? []}
-                  value={slotId}
-                  change={pickSlot}
-                />
-                <Field label="Food" value={desc} set={setDesc} />
-                <Field label="Portion" value={portion} set={setPortion} />
-                {fields}
-                <Toggle text="Estimated values" value={est} change={setEst} />
+                {foodForm(
+                  <SlotPicker
+                    slots={data?.slots ?? []}
+                    value={slotId}
+                    change={pickSlot}
+                  />,
+                )}
                 <Field
                   label="Save as a favorite · optional"
                   value={favorite}
@@ -1481,49 +1556,28 @@ function Dashboard() {
                     Use a new name. Edit existing favorites in Regulars.
                   </Text>
                 )}
-                <Button
-                  text={edit ? "Save changes" : "Log meal"}
-                  disabled={
-                    busy ||
-                    !valid ||
-                    !desc.trim() ||
-                    !portion.trim() ||
-                    (!!edit && !!late)
-                  }
-                  press={save}
-                />
                 {edit && (
                   <Button
                     muted
-                    text="Remove meal"
+                    text="Delete item"
                     disabled={busy || !!late}
                     press={() =>
-                      preview
-                        ? window.confirm("Remove this meal?") &&
-                          run(() =>
+                      confirm(
+                        "Delete this item?",
+                        edit.description,
+                        "Delete",
+                        () =>
+                          void run(() =>
                             refresh(key, "remove_meal", {
                               id: edit.id,
                               revision: edit.revision,
                             }),
-                          )
-                        : Alert.alert("Remove this meal?", edit.description, [
-                            { text: "Cancel" },
-                            {
-                              text: "Remove",
-                              style: "destructive",
-                              onPress: () =>
-                                run(() =>
-                                  refresh(key, "remove_meal", {
-                                    id: edit.id,
-                                    revision: edit.revision,
-                                  }),
-                                ),
-                            },
-                          ])
+                          ),
+                      )
                     }
                   />
                 )}
-              </>
+              </Locked.Provider>
             )}
             {panel === "settings" && (
               <>
@@ -1746,6 +1800,18 @@ function Dashboard() {
               </>
             )}
           </ScrollView>
+          {panel === "add" &&
+            footer(edit ? "Save changes" : "Log meal", !!edit && !!late)}
+          {panel === "template" &&
+            footer(
+              isPantry ? "Save pantry item" : "Save regular meal",
+              !favorite.trim() ||
+                (!originalName &&
+                  !!library?.some(
+                    (f) =>
+                      f.name.toLowerCase() === favorite.trim().toLowerCase(),
+                  )),
+            )}
         </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>

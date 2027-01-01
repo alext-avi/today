@@ -30,6 +30,7 @@ test("set fixed goals, add a favorite, edit, reload, remove and reuse", async ({
   await expect(page.getByText(/18\.4/)).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("dashboard.png") });
   await text("Eggs on toast").click();
+  await button("Edit nutrition").click();
   await expect(page.getByLabel("Protein · g")).toHaveValue("18.462");
   await amounts("430", "25");
   await button("Save changes").click();
@@ -38,7 +39,7 @@ test("set fixed goals, add a favorite, edit, reload, remove and reuse", async ({
   await expect(text("125")).toBeVisible();
   await text("Eggs on toast").click();
   page.once("dialog", (d) => d.accept());
-  await button("Remove meal").click();
+  await button("Delete item").click();
   await expect(text("0 logged")).toBeVisible();
   await page.getByRole("button", { name: /Quick add/ }).click();
   await button("Breakfast").click();
