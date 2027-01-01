@@ -248,3 +248,17 @@ test("Siri totals, logging status and slot confirmation share a snapshot", async
     !("entries" in reply || "slots" in reply || "missingSlots" in reply),
   );
 });
+
+test("Siri reports an empty day if the meal is already gone in the log snapshot", async () => {
+  const { store, log } = await setup();
+  const apply = store.apply;
+  store.apply = async (...args) => {
+    await apply(...args);
+    await apply("remove_meal", { id: "voice-001", revision: 1 });
+    return { ...(await store.today()), logged: [] };
+  };
+  const reply = await log({ food, slotId: "lunch" });
+  assert.equal(reply.calories, 0);
+  assert.equal(reply.hasEntries, false);
+  assert.equal(reply.confirmedSlotId, null);
+});
