@@ -79,7 +79,11 @@ import {
   androidDemo,
   preview,
 } from "./diary";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { ThemeProvider, ThemePicker, useTheme } from "./ui/Theme";
 import { Button, Toggle, Field, confirm, icon } from "./ui/Controls";
 import { SettingsMenu, pages, type Page } from "./ui/Settings";
@@ -110,6 +114,7 @@ export default function App() {
   );
 }
 function Dashboard() {
+  const insets = useSafeAreaInsets();
   const { s, ink, dim, green, card, soft, dark, amber, mint, stack } =
     useTheme();
   const [loaded, fontError] = useFonts({
@@ -1163,6 +1168,11 @@ function Dashboard() {
         <KeyboardAvoidingView style={s.screen} behavior="padding">
           <ScrollView
             key={page?.title}
+            style={
+              androidDemo
+                ? { marginTop: insets.top, marginBottom: insets.bottom }
+                : undefined
+            }
             contentContainerStyle={s.page}
             keyboardShouldPersistTaps="handled"
           >

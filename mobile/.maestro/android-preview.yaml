@@ -4,6 +4,11 @@ appId: ${CLIENT}
 - assertVisible: "Today · Demo"
 - assertVisible: "1,250"
 - takeScreenshot: android-diary
+- tapOn: "Settings"
+- assertVisible: "Appearance"
+- takeScreenshot: android-settings
+- back
+- assertVisible: "Today · Demo"
 - tapOn: ".*Quick add"
 - tapOn:
     id: "Food"
