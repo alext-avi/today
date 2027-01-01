@@ -78,7 +78,8 @@ struct Header {
         options.append(Subject(id: "all", state: "toGo"))
       }
     }
-    if s.hasEntries == true, let slot = s.missingSlots?.last {
+    if s.hasEntries == true, let slot = s.missingSlots?.last,
+      s.staleSince(date, timestamp: s.remindersAsOf) == nil {
       options.append(Subject(id: "slot", state: "slot", name: slot))
     }
     subjects = options
@@ -106,11 +107,23 @@ struct Header {
   }
 
   func pick(keeping previous: String?) -> Subject? {
-    if let previous, let kept = subjects.first(where: { token($0) == previous }) { return kept }
+    if let previous {
+      for var subject in subjects {
+        if String(draw(subject.id)) == previous { return subject }
+        // Widening a limit should not reshuffle still-true wording. Keep
+        // the narrower pool until this goal leaves the Nearing state.
+        if String(draw(subject.id + "/exact")) == previous {
+          subject.exact = subject.state == "near"
+          return subject
+        }
+      }
+    }
     guard !subjects.isEmpty else { return nil }
     return subjects[Int(draw("subject") % UInt64(subjects.count))]
   }
-  func token(_ subject: Subject) -> String { String(draw(subject.id)) }
+  func token(_ subject: Subject) -> String {
+    String(draw(subject.id + (subject.exact ? "/exact" : "")))
+  }
 
   func choices(_ subject: Subject) -> [String] {
     guard let catalog = Self.catalog else { return [] }

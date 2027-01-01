@@ -212,6 +212,27 @@ import Foundation
     }
     let legacy = try JSONDecoder().decode(Legacy.self, from: JSONEncoder().encode(s))
     precondition(legacy.day == s.day && legacy.targets?.first?.key == "fiber")
+    // Activity and Siri totals can be newer than the last slot attribution.
+    func partial(_ stamp: String, _ previous: Summary) -> Summary {
+      Summary(day: s.day, zone: s.zone, asOf: stamp, calories: 0, protein: 0,
+        goals: s.goals, hasEntries: true).keepingReminders(from: previous)
+    }
+    let first = partial("2026-12-28T17:20:00.000Z", s)
+    let second = partial("2026-12-28T17:50:00.000Z", first)
+    func hasSlot(_ minutes: Double) -> Bool {
+      Header(second, date: date.addingTimeInterval(minutes * 60),
+        rows: second.metrics, widget: "Today")!.subjects.contains { $0.id == "slot" }
+    }
+    precondition(!second.watchJSON.contains("remindersAsOf"))
+    precondition(hasSlot(54) && !hasSlot(55))
+    for index in 0..<50 {
+      let widget = String(index)
+      let exact = header(day([], calories: 2000), 0, widget)
+      let near = header(day([], calories: 1900), 0, widget)
+      let calories = exact.subjects.first { $0.id == "calories" }!
+      let retained = near.pick(keeping: exact.token(calories))!
+      precondition(near.choices(retained) == exact.choices(calories))
+    }
     let watch = try JSONDecoder().decode(Summary.self, from: Data(s.watchJSON.utf8))
     precondition(watch.missingSlots == nil && watch.hasEntries == nil && watch.calories == 0)
     precondition(header(watch).subjects.allSatisfy { !["slot", "empty"].contains($0.id) })
