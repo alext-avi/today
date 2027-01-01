@@ -273,6 +273,16 @@ struct SummarySmoke {
     // 3 * 0.6 is a hair less than 1.8.
     precondition(goal("iron", "max", 3, 1.8).state(day(1200, []).proteinFraction) == "Within")
     pace(day(0, [], budget: 0), nil)
+    // No goals yet, the sample in the widget gallery, and a server that sends no targets.
+    func plain(_ date: String, _ goals: Goals?, _ targets: [DailyTarget]? = nil) -> Summary {
+      Summary(
+        day: date, zone: "UTC", asOf: "", calories: 1000, protein: 60, goals: goals,
+        targets: targets)
+    }
+    let goals = Goals(calories: 2000, protein: 140)
+    pace(plain("2026-12-28", nil, [protein]), nil)
+    pace(plain("", goals), "Protein pace, 10 grams behind")
+    pace(plain("2026-12-28", goals), "Protein pace, 10 grams behind")
     // Yesterday's totals say nothing about today.
     let tomorrow = mid.addingTimeInterval(86400)
     pace(day(1000, [protein]), nil, at: tomorrow)
