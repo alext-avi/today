@@ -150,11 +150,11 @@ export function ActivityChoice({
     : reading === "off"
       ? "This iPhone isn’t sending your activity."
       : reading === "unsent"
-        ? "Couldn’t update your activity. Today will try again."
+        ? "Couldn’t update your activity. nackly will try again."
         : activity.calories !== null || reading === "waiting"
           ? ""
           : reading === "failed"
-            ? "Couldn’t read Apple Health. Today will try again."
+            ? "Couldn’t read Apple Health. nackly will try again."
             : "No activity found in Apple Health yet.";
   const no = skip && !activity && (
     <Button muted text="No thanks" disabled={busy} press={skip} />
@@ -243,12 +243,12 @@ export function ActivityChoice({
       )}
       {activity && reading !== "off" && (
         <More title="Missing a workout?">
-          In the Health app, tap your picture, then Apps, then Today. Allow
-          Active Energy and Workouts. iOS doesn’t tell Today if they’re off.
+          In the Health app, tap your picture, then Apps, then nackly. Allow
+          Active Energy and Workouts. iOS doesn’t tell nackly if they’re off.
         </More>
       )}
       <More title="How it works">
-        {`${names[chosen][0]} adds ${moving * 100}% of the active calories from runs, walks, rides and other distance workouts, and ${other * 100}% of everything else.\n\nThese are starting points, so let your weight over a few weeks guide you.\n\nA maintenance number already includes normal movement, so it would count twice as a base.\n\nToday’s server gets two totals for the day, about hourly even while Today is closed: active calories from distance workouts, and from everything else. It never gets single workouts, times or routes. Chat apps you connect see what activity added today.`}
+        {`${names[chosen][0]} adds ${moving * 100}% of the active calories from runs, walks, rides and other distance workouts, and ${other * 100}% of everything else.\n\nThese are starting points, so let your weight over a few weeks guide you.\n\nA maintenance number already includes normal movement, so it would count twice as a base.\n\nnackly’s server gets two totals for the day, about hourly even while nackly is closed: active calories from distance workouts, and from everything else. It never gets single workouts, times or routes. Chat apps you connect see what activity added today.`}
       </More>
     </>
   );

@@ -1,4 +1,6 @@
-# Today: agent guide
+# nackly: agent guide
+
+nackly was called Today. People see only nackly. Stable names keep `today`: bundle, App Group and widget identifiers, `X-Today-*` headers, stored keys, tool names, the repository, and the Xcode project and its targets. `test/brand.test.mjs` checks what people see and the main identifiers.
 
 A calorie and nutrient diary for several people on one deployment. One Cloudflare Worker serves a private REST API to the iPhone app and a remote MCP server to Claude and ChatGPT, both backed by one D1 database. Native Swift extensions add a widget, an Apple Watch app with complications, Siri shortcuts and HealthKit export. README.md is the user guide. This file covers what an agent needs to change the code safely.
 
@@ -13,7 +15,7 @@ A calorie and nutrient diary for several people on one deployment. One Cloudflar
 | `worker/accounts.ts` | Sign-in, invites, profile, keys, revocation, account deletion, hourly cleanup |
 | `worker/credentials.ts` | Token format, keyed hashing, `authenticate`, encryption of Apple tokens, key rotation |
 | `worker/apple.ts` | Identity-token checks, code exchange and revocation at Apple |
-| `worker/auth.ts` | MCP consent page and Apple web sign-in |
+| `worker/auth.ts`, `worker/pages.ts` | Apple web sign-in for MCP clients, and its consent and error pages |
 | `worker/diagnostics.ts` | Allowlisted request telemetry (no diary content), client event intake |
 | `worker/push.ts`, `worker/widgets.ts` | Apple push: meal reminders, and refresh pushes when totals differ from what a phone's widgets last fetched. Payloads never contain diary data |
 | `worker/chat.ts` | OpenAI meal-draft chat, off unless `CHAT_ENABLED` is `"true"`; returns drafts only, never writes |

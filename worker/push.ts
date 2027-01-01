@@ -87,7 +87,7 @@ export function reminderPayload(day: string, slot: string) {
       .update(day + "/" + slot)
       .digest("base64"),
     aps: {
-      alert: { title: "Today", body: "Open Today to check your diary." },
+      alert: { title: "nackly", body: "Open nackly to check your diary." },
       sound: "default",
     },
   };

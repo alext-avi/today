@@ -1,5 +1,13 @@
 import React, { useState } from "react";
-import { Text } from "react-native";
+import {
+  AccessibilityInfo,
+  ScrollView,
+  StatusBar,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Apple from "expo-apple-authentication";
 import * as Crypto from "expo-crypto";
 import * as Secure from "expo-secure-store";
@@ -8,13 +16,14 @@ import {
   demo,
   deviceZone,
   endpoint,
-  preview,
   SignedOut,
   type Session,
 } from "../diary";
 import { inviteCode } from "../invite";
+import { ResponseError } from "../outcomes";
 import { useTheme } from "./Theme";
 import { Button, Field } from "./Controls";
+import { Ready } from "./Ready";
 // Written out in full because the bundler replaces the variable. In a build for any
 // other server this is false, and the module is left out: scripts/check-release.mjs.
 const TestSignIn =
@@ -73,74 +82,200 @@ async function withApple(invite: string): Promise<Session | null> {
 export function SignIn({
   busy,
   enter,
+  retry,
+  warning,
+  deleted,
 }: {
   busy: boolean;
   enter: (session: Session) => Promise<void>;
+  // Set while this phone can't read its saved sign-in, which must not be replaced.
+  retry?: () => void;
+  warning: React.ReactNode;
+  // Set right after someone deleted their account.
+  deleted: boolean;
 }) {
-  const { s, dark } = useTheme();
-  const [invite, setInvite] = useState(""),
+  const { s, dark, green } = useTheme();
+  const { width } = useWindowDimensions();
+  const { top } = useSafeAreaInsets();
+  const [joining, setJoining] = useState(false),
+    [invite, setInvite] = useState(""),
+    [details, setDetails] = useState(false),
     [working, setWorking] = useState(false),
-    [error, setError] = useState("");
+    // `code` when the invite code is what's wrong.
+    [error, setError] = useState<{ text: string; code?: boolean }>();
+  const waiting = working || busy;
+  const code = joining ? invite : "";
+  function fail(e: unknown) {
+    const reason = e instanceof ResponseError ? e.code : undefined;
+    const next =
+      reason === "invite_invalid"
+        ? {
+            text: "That code didn’t work. Check it, or ask for a new one.",
+            code: true,
+          }
+        : reason === "invite_required"
+          ? joining
+            ? { text: "Enter your invite code, then try again.", code: true }
+            : {
+                text: "There’s no diary for this Apple Account yet. Use an invite to start one.",
+              }
+          : {
+              text:
+                e instanceof SignedOut || !(e instanceof Error)
+                  ? "Couldn’t sign in. Try again."
+                  : e instanceof TypeError
+                    ? "Connection lost. Try again when you’re back online."
+                    : e.message,
+            };
+    setError(next);
+    AccessibilityInfo.announceForAccessibility(next.text);
+  }
   async function go(get: () => Promise<Session | null>) {
-    if (working || busy) return;
+    if (waiting) return;
     setWorking(true);
-    setError("");
+    setError(undefined);
     try {
       const session = await get();
       if (session) await enter(session);
     } catch (e) {
-      setError(
-        e instanceof SignedOut || !(e instanceof Error)
-          ? "Couldn’t sign in. Try again."
-          : e instanceof TypeError
-            ? "Connection lost. Try again when you’re back online."
-            : e.message,
-      );
+      fail(e);
     } finally {
       setWorking(false);
     }
   }
+  function show(join: boolean) {
+    setJoining(join);
+    setError(undefined);
+  }
+  function edit(text: string) {
+    setInvite((old) => inviteCode(text, old));
+    if (error?.code) setError(undefined);
+  }
+  const action = demo ? (
+    <Button
+      text="Open demo diary"
+      disabled={waiting}
+      press={() =>
+        void go(() =>
+          api<Session>("", "session", {
+            demo: true,
+            invite: code || undefined,
+          }),
+        )
+      }
+    />
+  ) : TestSignIn && endpoint === "http://localhost:8787" ? (
+    <TestSignIn disabled={waiting} go={(get) => void go(get)} />
+  ) : (
+    <Apple.AppleAuthenticationButton
+      buttonType={Apple.AppleAuthenticationButtonType.CONTINUE}
+      buttonStyle={
+        dark
+          ? Apple.AppleAuthenticationButtonStyle.WHITE
+          : Apple.AppleAuthenticationButtonStyle.BLACK
+      }
+      cornerRadius={16}
+      style={{ height: 52, opacity: waiting ? 0.5 : 1 }}
+      onPress={() => void go(() => withApple(code))}
+    />
+  );
   return (
     <>
-      {demo ? (
-        <Button
-          text="Open demo diary"
-          disabled={working || busy}
-          press={() =>
-            void go(() => api<Session>("", "session", { demo: true }))
-          }
-        />
-      ) : TestSignIn && endpoint === "http://localhost:8787" ? (
-        <TestSignIn disabled={working || busy} go={(get) => void go(get)} />
-      ) : (
-        <>
-          <Field
-            label="Invite code · new accounts only"
-            value={invite}
-            set={(text) => setInvite((old) => inviteCode(text, old))}
-            done={() => setInvite((old) => inviteCode(old))}
-            capitals="characters"
-          />
-          {!preview && (
-            <Apple.AppleAuthenticationButton
-              buttonType={Apple.AppleAuthenticationButtonType.CONTINUE}
-              buttonStyle={
-                dark
-                  ? Apple.AppleAuthenticationButtonStyle.WHITE
-                  : Apple.AppleAuthenticationButtonStyle.BLACK
+      <StatusBar barStyle="light-content" />
+      <ScrollView
+        // Each screen opens at its top.
+        key={String(joining)}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+        // Pulled down, the art would part from the green behind the clock.
+        bounces={false}
+      >
+        <Ready short={joining} />
+        <View style={s.page}>
+          <Text
+            accessibilityRole="header"
+            // Any larger, and "Welcome" breaks in the middle.
+            maxFontSizeMultiplier={Math.min(2, (width - 40) / 170)}
+            style={s.h}
+          >
+            {joining
+              ? "Start your diary"
+              : deleted
+                ? "Your diary is deleted"
+                : "Welcome back"}
+          </Text>
+          {joining ? (
+            <Field
+              label="Invite code"
+              value={invite}
+              set={edit}
+              done={() => setInvite((old) => inviteCode(old))}
+              capitals="characters"
+              locked={waiting}
+              note={
+                error?.code ? error.text : "Paste it or type it. It works once."
               }
-              cornerRadius={16}
-              style={{ height: 52, opacity: working || busy ? 0.5 : 1 }}
-              onPress={() => void go(() => withApple(invite))}
+              wrong={error?.code}
+            />
+          ) : (
+            // Not beside a warning: the account may have been deleted elsewhere.
+            (deleted || !warning) && (
+              <Text style={s.body}>
+                {deleted
+                  ? "You can start a new one any time, with a new invite."
+                  : "Your diary is right where you left it."}
+              </Text>
+            )
+          )}
+          {retry ? (
+            <Button text="Try again" disabled={busy} press={retry} />
+          ) : (
+            action
+          )}
+          {error && !error.code && (
+            <Text accessibilityRole="alert" style={s.warn}>
+              {error.text}
+            </Text>
+          )}
+          {warning}
+          {!retry && (
+            <Button
+              plain
+              disabled={waiting}
+              text={
+                joining
+                  ? "I already have a diary"
+                  : "New to nackly? Use an invite"
+              }
+              press={() => show(!joining)}
             />
           )}
-        </>
-      )}
-      {!!error && (
-        <Text accessibilityRole="alert" style={s.warn}>
-          {error}
-        </Text>
-      )}
+          {!joining && (
+            <View>
+              <Button
+                plain
+                text="Connection details"
+                expanded={details}
+                press={() => setDetails(!details)}
+              />
+              {details && (
+                <Text style={[s.small, { textAlign: "center" }]}>
+                  {endpoint || "No server configured"}
+                </Text>
+              )}
+            </View>
+          )}
+        </View>
+      </ScrollView>
+      {/* Keeps the text that scrolls by from running into the clock. */}
+      <View
+        style={{
+          position: "absolute",
+          width: "100%",
+          height: top,
+          backgroundColor: green,
+        }}
+      />
     </>
   );
 }
