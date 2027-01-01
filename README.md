@@ -111,7 +111,7 @@ The read-only suggest_pantry tool ranks single portions and pairs by the fractio
 
 ### Home Screen widget headers
 
-Today and Today goals show a short line beside the sunrise when there’s room. It changes in the morning, at noon and at 5 p.m. in your diary’s time zone. The widget keeps its choice while it still applies. You might see a greeting before your first entry, a note about a visible goal, or a reminder for the most recently overdue empty meal slot. A line about all goals includes calories and every pinned goal, even those that don’t fit. A minimum still at zero counts as behind for these messages, even before you’ve logged any calories.
+Today and Today goals show a short line beside the sunrise when there’s room. It changes in the morning, at noon and at 5 p.m. in your diary’s time zone. The widget keeps its choice while it still applies. You might see a greeting before your first entry, a note about a visible goal, or a reminder for the most recently overdue empty meal slot. A line can also name two pinned goals together, even if one doesn’t fit below. When that line is too wide, the widget tries a shorter message. The widget matches wording locally and works offline. A line about all goals includes calories and every pinned goal, even those that don’t fit. A minimum still at zero counts as behind for these messages, even before you’ve logged any calories.
 
 The widget tries shorter wording before leaving the space empty. It skips the line when goals or current totals are missing, when “as of” appears, or when iOS hides private information. VoiceOver reads a visible line before the pace.
 

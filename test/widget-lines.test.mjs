@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-test("the widget has the approved sets of 825 distinct lines", () => {
+test("the widget keeps the 825 single and group lines distinct", () => {
   const source = readFileSync(
     new URL("../mobile/targets/widget/Lines.swift", import.meta.url),
     "utf8",
@@ -29,4 +29,22 @@ test("the widget has the approved sets of 825 distinct lines", () => {
   for (const goal of ["protein", "fiber", "calories"])
     for (const state of Object.values(lines.special[goal])) check(state, 6, 5);
   assert.equal(seen.size, 825);
+  assert.ok(!seen.has("Room to jot"));
+  assert.ok(lines.slotMissing.afternoon.short.includes("Meal to log?"));
+
+  // A pair names both goals. A narrower widget can then fall back to a
+  // visible single goal without implying which hidden goal it refers to.
+  for (const [first, second] of [
+    ["met", "behind"],
+    ["met", "met"],
+    ["over", "met"],
+  ]) {
+    const pair = lines.pairs[first][second];
+    for (const text of pair.long) {
+      assert.deepEqual(text.match(/\{[^}]*\}/g)?.sort(), ["{goal2}", "{goal}"]);
+      assert.ok(!seen.has(text));
+      seen.add(text);
+    }
+  }
+  assert.equal(seen.size, 828);
 });

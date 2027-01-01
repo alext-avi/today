@@ -1,6 +1,15 @@
 // Approved copy from #94. Keep it in the extension, including for offline timelines.
 let widgetLines = #"""
 {
+ "pairs": {
+  "met": {
+   "behind": { "long": ["{goal} nailed. {goal2}, you’re up."] },
+   "met": { "long": ["{goal} and {goal2}? Double flex."] }
+  },
+  "over": {
+   "met": { "long": ["Over on {goal}. Still nailed {goal2}."] }
+  }
+ },
  "goalToReach": {
   "behind": {
    "morning": {

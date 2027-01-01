@@ -1,27 +1,23 @@
 import CryptoKit
 import Foundation
 
-// Separate the choice of subject from the choice of wording. A goal with more
-// wording (e.g. protein) should have exactly the same chance as another goal.
 struct Header {
-  struct Lines: Decodable {
-    var long, short: [String]
+  struct Partner {
+    let id, state, name: String
   }
-  private struct Catalog: Decodable {
-    typealias ByTime = [String: Lines]
-    let goalToReach, limit, allGoals: [String: ByTime]
-    let special: [String: [String: Lines]]
-    let nothingLogged, slotMissing: ByTime
-  }
-  private static let catalog = try? JSONDecoder().decode(Catalog.self, from: Data(widgetLines.utf8))
-
   struct Subject {
     let id, state: String
     var name = ""
     var exact = false
+    var partner: Partner?
+    var identity: String {
+      guard let partner else { return id }
+      return "pair/\(id)/\(state)/\(partner.id)/\(partner.state)"
+    }
   }
   let period: String
   let subjects: [Subject]
+  private(set) var pairs: [Subject] = []
   private let seed: String
   static func spoken(_ line: String?, details: String, privateData: Bool) -> String {
     guard !privateData else { return "Today" }
@@ -50,7 +46,7 @@ struct Header {
       // "Nearing" can be based on a lower bound. It cannot promise room.
       return value == "Nearing" && t.unknown > 0 ? "Incomplete" : value
     }
-    var options = rows.compactMap { t -> Subject? in
+    func subject(_ t: DailyTarget) -> Subject? {
       let key: String
       switch state(t) {
       case "Behind": key = "behind"
@@ -66,8 +62,22 @@ struct Header {
         name: t.key == "vitaminD" ? "vitamin D" : t.label.lowercased(),
         exact: key == "near" && quantity(t.total, t.unit) == quantity(t.amount, t.unit))
     }
+    var options = rows.compactMap(subject)
     // The visible rows may omit goals by size or by the person's choice.
     let pinned = s.metrics.filter(\.pinned)
+    // A paired line names both goals, so it can refer to a pinned goal
+    // below the fold. Only single-goal lines can have an unnamed fallback.
+    let eligible = pinned.compactMap(subject).sorted { $0.id < $1.id }
+    for rule in MessageCatalog.shared?.pairs ?? [] {
+      for first in eligible where first.state == rule.first {
+        for second in eligible where second.state == rule.second && first.id != second.id {
+          if rule.first == rule.second && first.id > second.id { continue }
+          var pair = first
+          pair.partner = Partner(id: second.id, state: second.state, name: second.name)
+          pairs.append(pair)
+        }
+      }
+    }
     let minimums = Set(pinned.filter { $0.direction == "min" }.map(state))
     if !pinned.contains(where: { ["Over", "Incomplete"].contains(state($0)) }) {
       if minimums == ["Met"] {
@@ -108,6 +118,7 @@ struct Header {
 
   func pick(keeping previous: String?) -> Subject? {
     if let previous {
+      if let pair = pairs.first(where: { token($0) == previous }) { return pair }
       for var subject in subjects {
         if String(draw(subject.id)) == previous { return subject }
         // Widening a limit should not reshuffle still-true wording. Keep
@@ -118,46 +129,50 @@ struct Header {
         }
       }
     }
-    guard !subjects.isEmpty else { return nil }
-    return subjects[Int(draw("subject") % UInt64(subjects.count))]
+    // Give combinations two chances in the draw, regardless of how many
+    // pairs match. More pinned goals must not crowd out a due reminder.
+    let count = subjects.count + (pairs.isEmpty ? 0 : 2)
+    guard count > 0 else { return nil }
+    let index = Int(draw("subject") % UInt64(count))
+    if index < subjects.count { return subjects[index] }
+    return pairs[Int(draw("pair") % UInt64(pairs.count))]
   }
   func token(_ subject: Subject) -> String {
-    String(draw(subject.id + (subject.exact ? "/exact" : "")))
+    String(draw(subject.identity + (subject.exact ? "/exact" : "")))
   }
 
   func choices(_ subject: Subject) -> [String] {
-    guard let catalog = Self.catalog else { return [] }
-    let base: Lines?
-    let key = subject.state
-    switch subject.id {
-    case "empty": base = catalog.nothingLogged[period]
-    case "slot": base = catalog.slotMissing[period]
-    case "all": base = catalog.allGoals[key]?[period]
-    default: base = (catalog.goalToReach[key] ?? catalog.limit[key])?[period]
-    }
-    guard var lines = base else { return [] }
-    if let extra = catalog.special[subject.id]?[key] {
-      lines.long += extra.long
-      lines.short += extra.short
-    }
+    guard let lines = MessageCatalog.shared?.lines(for: subject, period: period) else { return [] }
     func allowed(_ line: String) -> Bool {
       !subject.exact || !["room", "left", "under"].contains(where: line.lowercased().contains)
     }
     func fill(_ line: String) -> String {
       if subject.id == "slot" { return line.replacingOccurrences(of: "{slot}", with: subject.name) }
-      guard let start = line.range(of: "{goal}")?.lowerBound else { return line }
-      let prefix = line[..<start].trimmingCharacters(in: .whitespaces)
-      let name =
-        prefix.isEmpty || ".!?".contains(prefix.last ?? " ")
-        ? subject.name.prefix(1).uppercased() + subject.name.dropFirst() : subject.name
-      return line.replacingOccurrences(of: "{goal}", with: name)
+      func replace(_ line: String, _ token: String, _ name: String) -> String {
+        guard let start = line.range(of: token)?.lowerBound else { return line }
+        let prefix = line[..<start].trimmingCharacters(in: .whitespaces)
+        let capital = prefix.isEmpty || ".!?".contains(prefix.last ?? " ")
+        let label = capital ? name.prefix(1).uppercased() + name.dropFirst() : name
+        return line.replacingOccurrences(of: token, with: label)
+      }
+      let first = replace(line, "{goal}", subject.name)
+      guard let partner = subject.partner else { return first }
+      return replace(first, "{goal2}", partner.name)
     }
     // Independent ranks keep an already truthful line when reaching a limit.
     func ranked(_ items: [String]) -> [String] {
-      items.filter(allowed).map { (draw(subject.id + "/" + key + "/" + $0), $0) }
+      items.filter(allowed).map { (draw(subject.identity + "/" + subject.state + "/" + $0), $0) }
         .sorted { $0.0 < $1.0 }.map { fill($0.1) }
     }
-    return Array(ranked(lines.long).prefix(1)) + ranked(lines.short)
+    let choices = Array(ranked(lines.long).prefix(1)) + ranked(lines.short)
+    // When the named pair is too wide, try an ordinary eligible subject.
+    // Never reuse a vague short line about a goal the widget cannot show.
+    if let partner = subject.partner, !subjects.isEmpty {
+      let fallback = subjects.first { $0.id == subject.id || $0.id == partner.id }
+        ?? subjects[Int(draw("fallback") % UInt64(subjects.count))]
+      return choices + self.choices(fallback)
+    }
+    return choices
   }
 }
 

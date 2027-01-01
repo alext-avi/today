@@ -38,6 +38,38 @@ import Foundation
     precondition(group(day([behind])) == "toGo")
     precondition(group(day([met, onPace])) == "onTrack")
     precondition(group(day([])) == "onTrack")
+    // A template binds its roles by state, independent of target order.
+    let pairDay = day([met, behind])
+    let matched = (0..<128).compactMap { i -> String? in
+      let h = header(pairDay, 5, "two-\(i)")
+      return h.pick(keeping: nil).flatMap { h.choices($0).first }
+    }
+    precondition(matched.contains("Fiber nailed. Protein, you’re up."))
+    let pairHeader = header(pairDay)
+    let pair = pairHeader.pairs.first!
+    let keptPair = pairHeader.token(pair)
+    let swapped = header(day([goal("fiber", 10), goal("protein", 100)]))
+    precondition(swapped.choices(swapped.pairs.first!).first == "Protein nailed. Fiber, you’re up.")
+    precondition(swapped.pick(keeping: keptPair)?.identity != pair.identity)
+    let extra = header(day([goal("iron", 100), behind, met]))
+    precondition(extra.pick(keeping: keptPair)?.identity == pair.identity)
+    precondition(extra.pairs.count == 3)
+    precondition(extra.pairs.allSatisfy { $0.partner?.id != $0.id })
+    precondition(extra.pairs.filter { $0.partner?.state == "met" }.count == 1)
+    let hidden = header(pairDay, 0)
+    precondition(hidden.choices(hidden.pairs[0]).first == "Fiber nailed. Protein, you’re up.")
+    precondition(hidden.choices(hidden.pairs[0]).dropFirst().allSatisfy {
+      !($0.lowercased().contains("fiber") || $0.lowercased().contains("protein"))
+    })
+    let over = header(day([met], calories: 2100))
+    precondition(over.choices(over.pairs[0]).first == "Over on calories. Still nailed fiber.")
+    let vitamins = header(day([goal("vitaminD", 100), goal("iron", 0)]))
+    precondition(vitamins.choices(vitamins.pairs[0]).first == "Vitamin D nailed. Iron, you’re up.")
+    precondition(header(day([met, goal("iron", 0, pinned: false)])).pairs.isEmpty)
+    precondition(header(day([met, goal("iron", 0, unknown: 1)])).pairs.isEmpty)
+    var emptyDay = pairDay
+    emptyDay.hasEntries = false
+    precondition(header(emptyDay).pairs.isEmpty)
     let uncertain = day([met, goal("sodium", 90, "max", unknown: 1)])
     precondition(group(uncertain) == nil)
     precondition(!header(uncertain).subjects.contains { $0.id == "sodium" })
@@ -162,8 +194,13 @@ import Foundation
     }
     let passing = date.addingTimeInterval(1800)
     let restored = date.addingTimeInterval(2400)
-    let example = (0..<100).map { String($0) }.first {
-      header(minimum(640), 1, $0).pick(keeping: nil)?.id == "all"
+    // Choose a replacement that stays eligible after the next meal. A
+    // met/behind pair is no longer true when calories catch up.
+    let example = (0..<100).map { String($0) }.first { widget in
+      let meal = minimum(640)
+      let later = Header(meal, date: passing, rows: meal.metrics, widget: widget)!
+      return header(meal, 1, widget).pick(keeping: nil)?.id == "all"
+        && later.pick(keeping: nil)?.partner == nil
     }!
     let progress = HeaderPlan(dates: [date, passing], summary: minimum(640),
       widget: example, selected: [], capacity: 1, previous: nil)
