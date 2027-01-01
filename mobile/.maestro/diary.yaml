@@ -61,6 +61,19 @@ appId: com.alexanderjthomas.today
 - assertVisible: "1,840"
 - assertVisible: "132"
 - takeScreenshot: today-dashboard
+- scrollUntilVisible:
+    element:
+      id: "meal-Eggs on toast"
+    direction: DOWN
+- takeScreenshot: diary-expanded
+- tapOn:
+    id: "diary-unassigned"
+- assertNotVisible:
+    id: "meal-Eggs on toast"
+- tapOn:
+    id: "diary-unassigned"
+- assertVisible:
+    id: "meal-Eggs on toast"
 - tapOn:
     id: "meal-Eggs on toast"
 - tapOn:

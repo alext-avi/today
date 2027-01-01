@@ -129,6 +129,8 @@ To run this version on an iPhone, enable Push Notifications for the TodayWidget 
 
 Slots are optional named times of day for grouping meals. Each account starts with Breakfast (08:00), Lunch (12:30), Afternoon snack (15:30) and Dinner (18:30). Keep up to 12 slots with unique names of at most 40 characters and HH:MM times in the diary time zone. Manage them in Settings → Goals → Meal slots.
 
+The Food diary groups meals by slot, in order of usual time. Tap a card header to hide or show its entries. The count, calories and protein stay visible. Meals without a slot appear under Unassigned. Each new day starts with all cards open.
+
 Pick a slot in Quick add or when editing a meal, or leave it as No slot. A slot can hold several meals. Renaming a slot keeps its meals. Removing a slot keeps the meals and their nutrition and clears only the attribution. Slot changes never change goals, totals or Apple Health samples.
 
 Turn on Remind if empty for a slot. Set a separate reminder time, or leave it blank for 30 minutes after the usual time, capped at 23:59. The dashboard prompt opens Quick Add with the slot selected. You can still choose No slot. An unassigned entry does not count toward a slot.

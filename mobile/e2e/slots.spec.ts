@@ -16,6 +16,10 @@ test("configure, share, detach and remove an optional slot", async ({
   const select = (name: string) =>
     page.getByRole("radio", { name, exact: true });
   const close = () => page.getByLabel("Close", { exact: true }).click();
+  await request.post("/v1/set_goals", {
+    headers,
+    data: { calories: 2200, protein: 150 },
+  });
   await page.goto("/");
   await slots();
   await click("Add meal slot");
@@ -41,6 +45,11 @@ test("configure, share, detach and remove an optional slot", async ({
     await click("Log meal");
     await expect(page.getByText(description, { exact: true })).toBeVisible();
   }
+  await expect(
+    page.getByRole("button", {
+      name: /^Brunch, 2 items, (about )?200 kcal, 18 g protein/,
+    }),
+  ).toBeVisible();
   await slots();
   await expect(
     page.getByText(/2 logged today · Remind at 11:25/),

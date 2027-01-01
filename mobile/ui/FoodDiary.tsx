@@ -1,0 +1,202 @@
+import React, { useState } from "react";
+import { Pressable, Text, View } from "react-native";
+import type { Entry, Today } from "../diary";
+import { round, shown, shownTotal } from "../nutrients";
+import { icon } from "./Controls";
+import { describe } from "./Targets";
+import { useTheme } from "./Theme";
+
+// A meal shows the clock time where it was logged. Answers from an older server are in UTC.
+export const diaryTime = (iso: string, zone: string) => {
+  const utc = iso.endsWith("Z");
+  return new Date(utc ? iso : iso.slice(0, 19) + "Z").toLocaleTimeString(
+    "en-US",
+    { hour: "numeric", minute: "2-digit", timeZone: utc ? zone : "UTC" },
+  );
+};
+
+type Section = { id: string | null; name: string; entries: Entry[] };
+type Edit = (entry: Entry) => void;
+
+function sections({ slots, entries }: Today) {
+  // The server supplies slots in configured time order, including ties.
+  const groups = new Map<string | null, Section>();
+  for (const { id, name } of slots ?? [])
+    groups.set(id, { id, name, entries: [] });
+  const other: Section = { id: null, name: "Unassigned", entries: [] };
+  groups.set(null, other);
+  for (const entry of entries)
+    (groups.get(entry.slotId ?? null) ?? other).entries.push(entry);
+  const occupied = [...groups.values()].filter((group) => group.entries.length);
+  for (const group of occupied)
+    group.entries.sort((a, b) => Date.parse(a.eaten) - Date.parse(b.eaten));
+  return occupied;
+}
+
+function subtotal(entries: Entry[]) {
+  let calories = 0,
+    protein = 0,
+    unknown = 0;
+  for (const meal of entries) {
+    calories += meal.calories;
+    // Legacy entries have only the protein field. With a nutrient map,
+    // an absent key is unknown even when the compatibility field says 0.
+    const grams =
+      meal.nutrients == null ? meal.protein : meal.nutrients.protein;
+    if (grams == null) unknown++;
+    else protein += grams;
+  }
+  const estimated = entries.some((entry) => entry.estimated);
+  const kcal = shown(calories, "kcal") + " kcal";
+  const missing = unknown > 0 && protein === 0;
+  const grams = missing
+    ? "Protein unknown"
+    : shownTotal(protein, "g", unknown) + " g";
+  const spoken = missing
+    ? "protein unknown"
+    : unknown
+      ? "at least " + round(protein).toLocaleString("en-US") + " g protein"
+      : grams + " protein";
+  return {
+    text: (estimated ? "≈ " : "") + kcal + " · " + grams,
+    label: (estimated ? "about " : "") + kcal + ", " + spoken,
+  };
+}
+
+function MealCard({
+  group,
+  zone,
+  edit,
+}: {
+  group: Section;
+  zone: string;
+  edit: Edit;
+}) {
+  const { s, stack, dim } = useTheme();
+  const [expanded, setExpanded] = useState(true);
+  const { name, entries } = group;
+  const count = entries.length + (entries.length === 1 ? " item" : " items");
+  const total = subtotal(entries);
+  return (
+    <View style={[s.box, { gap: 0, paddingVertical: 0 }]}>
+      <Pressable
+        accessibilityRole="button"
+        testID={
+          group.id === null ? "diary-unassigned" : "diary-slot-" + group.id
+        }
+        aria-expanded={expanded}
+        accessibilityLabel={name + ", " + count + ", " + total.label}
+        onPress={() => setExpanded((value) => !value)}
+        style={{
+          minHeight: 48,
+          paddingVertical: 14,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 10,
+        }}
+      >
+        <View
+          style={{
+            flex: 1,
+            flexDirection: stack ? "column" : "row",
+            gap: 6,
+            alignItems: stack ? "stretch" : "center",
+          }}
+        >
+          <View style={[s.fill, { gap: 3 }]}>
+            <Text accessibilityRole="header" style={s.bold}>
+              {name}
+            </Text>
+            <Text style={s.small}>{count}</Text>
+          </View>
+          <Text
+            style={[
+              s.bold,
+              {
+                fontSize: 14,
+                flexShrink: 1,
+                maxWidth: stack ? "100%" : "54%",
+                textAlign: stack ? "left" : "right",
+              },
+            ]}
+          >
+            {total.text}
+          </Text>
+        </View>
+        {icon(expanded ? "chevron.up" : "chevron.down", dim, 15)}
+      </Pressable>
+      {expanded &&
+        entries.map((m) => (
+          <Pressable
+            key={m.id}
+            accessibilityRole="button"
+            accessibilityHint="Edit this entry"
+            testID={"meal-" + m.description}
+            onPress={() => edit(m)}
+            style={[s.group, s.line, { minHeight: 48, paddingBottom: 14 }]}
+          >
+            <View style={[s.fill, { gap: 4 }]}>
+              <Text style={s.bold}>{m.description}</Text>
+              <Text style={s.small}>
+                {diaryTime(m.eaten, zone)} · {m.serving}
+              </Text>
+            </View>
+            <View
+              style={{
+                alignItems: stack ? "flex-start" : "flex-end",
+                maxWidth: stack ? "100%" : "46%",
+                gap: 4,
+              }}
+            >
+              <Text style={s.bold}>
+                {m.estimated ? "≈ " : ""}
+                {shown(m.calories, "kcal")} kcal
+              </Text>
+              <Text style={[s.small, { textAlign: stack ? "left" : "right" }]}>
+                {describe(m)}
+              </Text>
+            </View>
+            {!stack && icon("chevron.right", dim, 13)}
+          </Pressable>
+        ))}
+    </View>
+  );
+}
+
+export function FoodDiary({
+  diary,
+  edit,
+}: {
+  diary: Today | null;
+  edit: Edit;
+}) {
+  const { s } = useTheme();
+  return (
+    <View style={{ gap: 12 }}>
+      <View style={s.row}>
+        <Text accessibilityRole="header" style={s.section}>
+          Food diary
+        </Text>
+        <Text style={s.small}>{diary?.entries.length ?? 0} logged</Text>
+      </View>
+      {diary &&
+        (diary.entries.length ? (
+          sections(diary).map((group) => (
+            <MealCard
+              key={group.id === null ? "other" : "slot-" + group.id}
+              group={group}
+              zone={diary.zone}
+              edit={edit}
+            />
+          ))
+        ) : (
+          <View style={s.box}>
+            <Text style={s.body}>
+              Your first meal will show up here. Log it in chat or use Quick
+              add.
+            </Text>
+          </View>
+        ))}
+    </View>
+  );
+}

@@ -7,6 +7,8 @@ export type Icon = React.ComponentProps<typeof SymbolView>["name"];
 const drawn: Record<string, string> = {
   "chevron.left": "‹",
   "chevron.right": "›",
+  "chevron.up": "⌃",
+  "chevron.down": "⌄",
   xmark: "×",
   "sun.max.fill": "☀",
 };

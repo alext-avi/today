@@ -83,14 +83,7 @@ import { ThemeProvider, ThemePicker, useTheme } from "./ui/Theme";
 import { Button, Toggle, Field, confirm, icon } from "./ui/Controls";
 import { SettingsMenu, pages, type Page } from "./ui/Settings";
 import { Metric, wakingFraction } from "./ui/Metric";
-// A meal shows the clock time where it was logged. Answers from an older server are in UTC.
-const time = (iso: string, zone: string) => {
-  const utc = iso.endsWith("Z");
-  return new Date(utc ? iso : iso.slice(0, 19) + "Z").toLocaleTimeString(
-    "en-US",
-    { hour: "numeric", minute: "2-digit", timeZone: utc ? zone : "UTC" },
-  );
-};
+import { FoodDiary, diaryTime } from "./ui/FoodDiary";
 const onePortion = "1 serving";
 const errorText = (e: unknown) =>
   e instanceof TypeError && /fetch|network/i.test(e.message)
@@ -1069,7 +1062,7 @@ function Dashboard() {
         )}
         {current && (
           <Text style={s.small}>
-            Updated {time(current.asOf, current.zone)} ·{" "}
+            Updated {diaryTime(current.asOf, current.zone)} ·{" "}
             {current.zone.replaceAll("_", " ")}
           </Text>
         )}
@@ -1091,52 +1084,11 @@ function Dashboard() {
             ))}
           </View>
         )}
-        <View style={s.row}>
-          <Text style={s.section}>Food diary</Text>
-          <Text style={s.small}>{current?.entries.length || 0} logged</Text>
-        </View>
-        {current && (
-          <View style={s.box}>
-            {!current.entries.length && (
-              <Text style={s.body}>
-                Your first meal will show up here. Log it in chat or use Quick
-                add.
-              </Text>
-            )}
-            {current.entries.map((m, i) => (
-              <Pressable
-                key={m.id}
-                testID={"meal-" + m.description}
-                onPress={() => open(m, m)}
-                style={[s.group, i > 0 && s.line]}
-              >
-                <View style={[s.fill, { gap: 4 }]}>
-                  <Text style={s.bold}>{m.description}</Text>
-                  <Text style={s.small}>
-                    {m.slotId
-                      ? (current.slots?.find((slot) => slot.id === m.slotId)
-                          ?.name ?? "") + " · "
-                      : ""}
-                    {time(m.eaten, current.zone)} · {m.serving}
-                  </Text>
-                </View>
-                <View
-                  style={{
-                    alignItems: stack ? "flex-start" : "flex-end",
-                    gap: 4,
-                  }}
-                >
-                  <Text style={s.bold}>
-                    {m.estimated ? "≈ " : ""}
-                    {shown(m.calories, "kcal")} kcal
-                  </Text>
-                  <Text style={s.small}>{describe(m)}</Text>
-                </View>
-                {!stack && icon("chevron.right", dim, 13)}
-              </Pressable>
-            ))}
-          </View>
-        )}
+        <FoodDiary
+          key={current?.day}
+          diary={current}
+          edit={(entry) => open(entry, entry)}
+        />
       </ScrollView>
       <View style={[s.group, { paddingHorizontal: 20, paddingVertical: 10 }]}>
         <View style={s.fill}>
