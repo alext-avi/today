@@ -52,6 +52,10 @@ test("an amount scales from its reference without drift, and unknown stays unkno
     calories: 281,
     nutrients: { protein: 52.7 },
   });
+  // Exactly 116.4999 and 16.5 kcal.
+  assert.equal(scaled({ ...chicken, amount: 70.606 }).calories, 116);
+  const reference = { amount: 0.2, calories: 11, nutrients: {} };
+  assert.equal(scaled({ amount: 0.3, unit: "oz", reference }).calories, 17);
   assert.equal(servingText({ amount: 167, unit: "g" }), "167 g");
   assert.equal(servingText({ amount: 0.5, unit: "cup" }), "0.5 cup");
   assert.equal(servingText({ amount: 1.5, unit: "egg" }), "1.5 eggs");

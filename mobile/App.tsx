@@ -93,7 +93,7 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 import { ThemeProvider, ThemePicker, useTheme } from "./ui/Theme";
-import { Button, Toggle, Field, confirm, icon } from "./ui/Controls";
+import { Button, Toggle, Field, Locked, confirm, icon } from "./ui/Controls";
 import { SettingsMenu, pages, type Page } from "./ui/Settings";
 import { Metric, wakingFraction } from "./ui/Metric";
 // A meal shows the clock time where it was logged. Answers from an older server are in UTC.
@@ -362,6 +362,7 @@ function Dashboard() {
   const [saving, setSaving] = useState(false);
   // The food form that was saved last. Another one can open before the answer.
   const [sent, setSent] = useState("");
+  const sending = saving && sent === requestId.current;
   const [, tick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => tick((t) => t + 1), 60000);
@@ -968,7 +969,7 @@ function Dashboard() {
           text="Cancel"
           largest={1.5}
           press={closePanel}
-          disabled={saving && sent === requestId.current}
+          disabled={sending}
         />
         <View style={{ flex: 1 }}>
           <Button
@@ -1494,7 +1495,7 @@ function Dashboard() {
               </>
             )}
             {panel === "template" && (
-              <>
+              <Locked.Provider value={sending}>
                 {originalName ? (
                   <Text style={s.bold}>{originalName}</Text>
                 ) : (
@@ -1516,10 +1517,10 @@ function Dashboard() {
                     disabled={busy}
                   />
                 )}
-              </>
+              </Locked.Provider>
             )}
             {panel === "add" && (
-              <>
+              <Locked.Provider value={sending}>
                 {lateNote}
                 {!edit && !!(data?.saved.length || data?.frequent.length) && (
                   <ScrollView
@@ -1577,7 +1578,7 @@ function Dashboard() {
                     }
                   />
                 )}
-              </>
+              </Locked.Provider>
             )}
             {panel === "settings" && (
               <>

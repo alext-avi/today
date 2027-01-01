@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useContext, useState } from "react";
 import {
   AccessibilityInfo,
   Pressable,
@@ -17,7 +17,7 @@ import {
   type Portion,
   type Unit,
 } from "../portion";
-import { Button, Field, Select } from "./Controls";
+import { Button, Field, Locked, Select } from "./Controls";
 import { numeric, validAmount, type Amounts } from "./Targets";
 import { useTheme } from "./Theme";
 
@@ -104,12 +104,14 @@ function Stepper({
   change: (amount: string) => void;
 }) {
   const { s, ink, dim, stack } = useTheme();
+  const locked = useContext(Locked);
   const { amount, unit } = measure;
   const named = unitName(unit, positive(amount) ? numeric(amount) : 1);
   const step = (direction: 1 | -1, sign: string, label: string) => {
-    const next = positive(amount)
-      ? stepped(numeric(amount), unit, direction)
-      : null;
+    const next =
+      !locked && positive(amount)
+        ? stepped(numeric(amount), unit, direction)
+        : null;
     return (
       <Pressable
         accessibilityRole="button"
@@ -147,6 +149,7 @@ function Stepper({
           testID="Amount"
           accessibilityLabel={"Amount in " + unitName(unit, 2)}
           value={amount}
+          editable={!locked}
           onChangeText={change}
           selectTextOnFocus
           keyboardType="decimal-pad"

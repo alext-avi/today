@@ -216,6 +216,7 @@ test("a lost reply keeps what was typed and logs once, and an older server gets 
   await expect(page.getByRole("alert")).toContainText("Connection lost");
   await expect(page.getByRole("alert")).toBeInViewport();
   await expect(field(page, "Amount in servings")).toHaveValue("1.5");
+  await expect(field(page, "Amount in servings")).toBeEditable();
   expect(sent).toHaveLength(1);
   await button(page, "Log meal").click();
   await expect(page.getByText(/· 1.5 servings$/)).toBeVisible();
@@ -260,10 +261,22 @@ test("a slow save can't be canceled, and doesn't close a food opened since", asy
   await field(page, "Calories · kcal").fill("80");
   await button(page, "Log meal").click();
   await expect(button(page, "Cancel")).toBeDisabled();
+  // A change now would be lost when the answer closes the form.
+  await expect(button(page, "Increase amount")).toBeDisabled();
+  await expect(button(page, "Unit, serving")).toBeDisabled();
+  await expect(page.getByLabel("Estimated values")).toBeDisabled();
+  for (const name of [
+    "Amount in servings",
+    "Food",
+    "Calories · kcal",
+    "Save as a favorite · optional",
+  ])
+    await expect(field(page, name)).not.toBeEditable();
   await page.getByLabel("Close", { exact: true }).click();
   await button(page, /Quick add/).click();
   await field(page, "Food").fill("Test next");
   await expect(button(page, "Cancel")).toBeEnabled();
+  await expect(button(page, "Increase amount")).toBeEnabled();
   answer();
   await expect(page.getByTestId("meal-Test slow")).toBeAttached();
   await expect(field(page, "Food")).toHaveValue("Test next");
@@ -328,6 +341,18 @@ test("a pantry item changes by its amount, and a broken saved portion is not tru
   for (const [portion, opens] of [
     [day.pantry[0].portion, false],
     [{ ...day.pantry[0].portion, amount: "150" }, true],
+    // More decimals than the editor and the server take.
+    [
+      {
+        ...day.pantry[0].portion,
+        reference: {
+          amount: 100.0001,
+          calories: 130,
+          nutrients: { protein: 3 },
+        },
+      },
+      true,
+    ],
     // Well formed, but not what the item shows.
     [
       {

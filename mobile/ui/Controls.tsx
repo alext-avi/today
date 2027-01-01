@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { createContext, useContext, useState } from "react";
 import { Alert, View, Text, Pressable, TextInput, Switch } from "react-native";
 import { SymbolView } from "expo-symbols";
 import { preview } from "../diary";
@@ -32,11 +32,13 @@ export function confirm(
       { text: act, style: "destructive", onPress: then },
     ]);
 }
+// Set around a form while it is being saved. A change then would be lost when it closes.
+export const Locked = createContext(false);
 export function Button({
   text,
   press,
   muted = false,
-  disabled = false,
+  disabled: off = false,
   checked,
   expanded,
   largest,
@@ -53,6 +55,7 @@ export function Button({
   largest?: number;
 }) {
   const { s, ink, soft, dim } = useTheme();
+  const disabled = useContext(Locked) || off;
   return (
     <Pressable
       accessibilityRole={checked === undefined ? "button" : "radio"}
@@ -101,6 +104,7 @@ export function Field({
   capitals?: "words" | "characters";
 }) {
   const { s } = useTheme();
+  const locked = useContext(Locked);
   return (
     <View style={[s.fill, { gap: 7 }]}>
       <Text style={s.small}>{label}</Text>
@@ -109,6 +113,7 @@ export function Field({
         testID={label}
         accessibilityLabel={label}
         value={value}
+        editable={!locked}
         onChangeText={set}
         onBlur={done}
         keyboardType={numeric ? "decimal-pad" : "default"}
@@ -129,11 +134,13 @@ export function Toggle({
   change: (v: boolean) => void;
 }) {
   const { s, green } = useTheme();
+  const locked = useContext(Locked);
   return (
     <View style={s.row}>
       <Text style={[s.bold, { flex: 1 }]}>{text}</Text>
       <Switch
         accessibilityLabel={text}
+        disabled={locked}
         value={value}
         onValueChange={change}
         trackColor={{ true: green }}
@@ -147,7 +154,7 @@ export function Select<T extends string | null>({
   value,
   options,
   change,
-  locked = false,
+  locked: fixed = false,
 }: {
   label: string;
   value: T;
@@ -156,6 +163,7 @@ export function Select<T extends string | null>({
   locked?: boolean;
 }) {
   const { s, green, soft, ink, dim } = useTheme();
+  const locked = useContext(Locked) || fixed;
   const [open, setOpen] = useState(false);
   const chosen = options.find((o) => o.id === value)?.name ?? "";
   return (

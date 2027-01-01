@@ -7,6 +7,7 @@ import {
 import {
   catalog,
   keys,
+  round,
   type Nutrient,
   type Direction,
   type Target,
@@ -427,17 +428,27 @@ export function cachedToday(raw: string | null): Today | null {
         new Set(d.targets.map((t: Target) => t.key)).size !== d.targets.length)
     )
       return null;
-    const above = (n: unknown) => Number.isFinite(n) && (n as number) > 0;
+    // The same limits as the Worker, or the editor couldn't save the food.
+    const exact = (n: unknown) =>
+      Number.isFinite(n) &&
+      (n as number) >= 0 &&
+      (n as number) <= 1000000 &&
+      round(n as number) === n;
     const validPortion = ({ portion: p, ...v }: Omit<Food, "protein">) =>
       p === undefined ||
       (!!p &&
-        above(p.amount) &&
+        exact(p.amount) &&
+        p.amount > 0 &&
         units.includes(p.unit) &&
         !!p.reference &&
-        above(p.reference.amount) &&
-        Number.isFinite(p.reference.calories) &&
+        exact(p.reference.amount) &&
+        p.reference.amount > 0 &&
+        Number.isInteger(p.reference.calories) &&
+        p.reference.calories >= 0 &&
+        p.reference.calories <= 50000 &&
         !!p.reference.nutrients &&
         validMap(p.reference.nutrients) &&
+        Object.values(p.reference.nutrients).every(exact) &&
         // The editor shows and saves what the reference says.
         describes(p, { ...v, nutrients: v.nutrients ?? {} }));
     const item = (v: Omit<Food, "protein">) =>

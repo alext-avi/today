@@ -31,11 +31,13 @@ export const unitName = (unit: Unit, amount: number) =>
 export const servingText = (p: Pick<Portion, "amount" | "unit">) =>
   p.amount + " " + unitName(p.unit, p.amount);
 export function scaled({ amount, reference }: Portion) {
-  const scale = (v: number) => round((v * amount) / reference.amount);
+  // In whole thousandths, because 11 * 0.3 / 0.2 comes out just below 16.5.
+  const whole = (v: number) => Math.round(v * 1000);
+  const scale = (v: number) => (v * whole(amount)) / whole(reference.amount);
   const nutrients: Values = {};
   for (const k of keys) {
     const v = reference.nutrients[k];
-    if (v !== undefined) nutrients[k] = scale(v);
+    if (v !== undefined) nutrients[k] = round(scale(v));
   }
   return { calories: Math.round(scale(reference.calories)), nutrients };
 }
