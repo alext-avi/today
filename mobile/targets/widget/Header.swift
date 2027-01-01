@@ -62,12 +62,17 @@ struct Header {
         name: t.key == "vitaminD" ? "vitamin D" : t.label.lowercased(),
         exact: key == "near" && quantity(t.total, t.unit) == quantity(t.amount, t.unit))
     }
-    var options = rows.compactMap(subject)
+    // The rows may fall back to other pins when every chosen goal is
+    // unpinned. Do not use that fallback to name an unchosen nutrient.
+    func included(_ t: DailyTarget) -> Bool {
+      selected.isEmpty || t.key == "calories" || selected.contains(t.key)
+    }
+    var options = rows.filter(included).compactMap(subject)
     // The visible rows may omit goals by size or by the person's choice.
     let pinned = s.metrics.filter(\.pinned)
     // A paired line names both goals, so it can refer to a pinned goal
     // below the fold. Only single-goal lines can have an unnamed fallback.
-    let pool = s.shown(selected, limit: pinned.count).rows
+    let pool = pinned.filter(included)
     let eligible = pool.compactMap(subject).sorted { $0.id < $1.id }
     for rule in MessageCatalog.shared?.pairs ?? [] {
       for first in eligible where first.state == rule.first {
@@ -130,12 +135,15 @@ struct Header {
         }
       }
     }
-    // Give combinations two chances in the draw, regardless of how many
-    // pairs match. More pinned goals must not crowd out a due reminder.
-    let count = subjects.count + (pairs.isEmpty ? 0 : 2)
-    guard count > 0 else { return nil }
-    let index = Int(draw("subject") % UInt64(count))
-    if index < subjects.count { return subjects[index] }
+    // Keep the original draw for reminders and all-goals messages. Only
+    // an individual goal's turn can become a pair, regardless of pair count.
+    if !subjects.isEmpty {
+      let single = subjects[Int(draw("subject") % UInt64(subjects.count))]
+      if pairs.isEmpty || single.id == "slot" || single.id == "all" || draw("combine") % 2 == 0 {
+        return single
+      }
+    }
+    guard !pairs.isEmpty else { return nil }
     return pairs[Int(draw("pair") % UInt64(pairs.count))]
   }
   func token(_ subject: Subject) -> String {

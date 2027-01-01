@@ -65,6 +65,11 @@ import Foundation
     let customTokens = Header.winners(pairDay, at: date, widget: "custom", selected: ["protein"],
       capacity: 1, previous: [unchosenToken, unchosenToken])
     precondition(customTokens[1] == custom.token(custom.pick(keeping: nil)!))
+    let unpinned = day([goal("protein", 20, pinned: false), met, goal("iron", 0)])
+    let withoutSelection = Header(unpinned, date: date,
+      rows: unpinned.shown(["protein"], limit: 2).rows, widget: "custom", selected: ["protein"])!
+    precondition(withoutSelection.pairs.isEmpty)
+    precondition(withoutSelection.subjects.map(\.id) == ["calories"])
     let hidden = header(pairDay, 0)
     precondition(hidden.choices(hidden.pairs[0]).first == pairHeader.choices(pair).first)
     precondition(hidden.choices(hidden.pairs[0]).dropFirst().allSatisfy {
@@ -79,6 +84,9 @@ import Foundation
     var many = day([met, behind, goal("iron", 100), goal("fat", 100), goal("sugar", 10)])
     many.hasEntries = true
     many.missingSlots = ["Lunch"]
+    var noPairs = day([behind, goal("iron", 50)])
+    noPairs.hasEntries = true
+    noPairs.missingSlots = ["Lunch"]
     var wins = Set<String>()
     for index in 0..<256 {
       let widget = "draw-\(index)"
@@ -88,6 +96,8 @@ import Foundation
       let crowded = header(many, 0, widget)
       let winner = crowded.pick(keeping: nil)!
       wins.insert(winner.identity)
+      let baseline = header(noPairs, 0, widget).pick(keeping: nil)!
+      precondition((winner.id == "slot") == (baseline.id == "slot"))
       // The same number of visible single subjects, regardless of pair count.
       precondition((winner.partner != nil) == (after.pick(keeping: nil)?.partner != nil))
     }

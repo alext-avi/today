@@ -1087,15 +1087,15 @@ let widgetLines = #"""
    "long": [
     "{slot} roll call! Anything to log?",
     "{slot} check-in. Anything to log?",
-    "{slot} in the books? Not yet",
+    "{slot} in the log? Not yet",
     "Got a minute to log {slot}?",
     "{slot} called. Want to log it?",
     "Morning! Log {slot}?",
     "{slot} hasn’t made the log yet",
     "Morning! Log anything for {slot}?",
     "{slot} didn’t log itself. Rude.",
-    "Put {slot} on the record?",
-    "Give {slot} a diary debut?"
+    "Put {slot} in the log?",
+    "Log {slot} over coffee?"
    ],
    "short": [
     "Meal log, anyone?",
@@ -1114,14 +1114,14 @@ let widgetLines = #"""
   "afternoon": {
    "long": [
     "{slot} has entered the chat. Log it?",
-    "Got a {slot} update for me?",
-    "Put {slot} in the books?",
+    "Got a {slot} log update?",
+    "Log {slot} in a flash?",
     "Anything to log under {slot}?",
     "{slot} check! Log anything?",
-    "{slot} is off the record. For now.",
-    "Any news on the {slot} front?",
+    "{slot} hasn’t joined the log yet",
+    "Log {slot}? I’m all ears.",
     "Log {slot} while it’s fresh?",
-    "{slot} is still a mystery to me",
+    "{slot} is a mystery. Log it?",
     "Want to log {slot} real quick?",
     "Add {slot} to the log?"
    ],
@@ -1141,17 +1141,17 @@ let widgetLines = #"""
   },
   "evening": {
    "long": [
-    "{slot} recap? I’m all ears.",
+    "Log a {slot} recap?",
     "Log {slot} in your pajamas?",
     "Anything to log for {slot} tonight?",
-    "{slot} is still off the books",
-    "Time for a quick {slot} recap?",
+    "No log for {slot} yet",
+    "Quick {slot} log tonight?",
     "{slot} didn’t make the log. Yet.",
-    "Want to pencil in {slot}?",
-    "{slot} roll call, night edition",
+    "Want to log {slot} tonight?",
+    "{slot} log check, night edition",
     "Log {slot} before you call it a day?",
     "Still want to log {slot}?",
-    "{slot} plot twist? Fill me in."
+    "{slot} plot twist? Log it."
    ],
    "short": [
     "Evening log?",
