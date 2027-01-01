@@ -1,6 +1,6 @@
 # Android diary preview
 
-This branch runs the shared Today dashboard inside Expo Go for SDK 55. It uses a dedicated Android Virtual Device and the in-memory demo server. Restarting that server resets the three sample meals. The Android endpoint is pinned to loopback even if a production URL is present in the environment. Never use real food or credentials here.
+This branch runs the shared Today dashboard inside Expo Go for SDK 55. It uses a dedicated Android Virtual Device and the in-memory demo server. Restarting that server resets the three sample meals. The debug endpoint is pinned to loopback even if a production URL is present in the environment. Never use real food or credentials here.
 
 ## Run on this Mac
 
@@ -16,7 +16,7 @@ Run `npm run android:preview --prefix mobile`. The script starts the emulator on
 
 ## Before connecting real accounts
 
-- Keep the demo configuration separate from release builds. Design an authenticated Android session exchange for existing users. The current Apple web page authorizes MCP access only. A browser sign-in would need an app-specific return flow, with session credentials kept out of URLs. New account creation currently requires an iPhone and an invite.
+- Check Google sign-in on a Google Play device with a registered Android signing certificate. The browser consent page still uses Apple.
 - Verify Android secure storage, sign-out, account switching, backup exclusion, keyboard and photo access on a physical device. Review permissions and sign a standalone build.
 - Treat Health Connect, home screen widgets, notification scheduling and delivery, voice actions and Wear OS as separate work. The existing native modules and extensions only support Apple devices. The Worker, MCP schemas and diary tables do not need to change for a local UI preview.
 
@@ -33,6 +33,12 @@ This is a development build with its own package, separate from Expo Go. It stil
 1. Run `npm run build:android --prefix mobile` to generate the native project and archive the APK.
 2. Run `npm run android:apk --prefix mobile` to install on Today_Preview, forward the local ports and open the app. Keep the terminal open.
 3. Open the demo diary. In another terminal run `npm run test:android:apk --prefix mobile`.
-4. Run `npm run test:android:release --prefix mobile` to verify a production JavaScript export excludes the local client. Android release builds show an unavailable message until Google sign-in is integrated.
+4. Run `npm run test:android:release --prefix mobile` to verify a production JavaScript export excludes the local client. The checks also cover Android with Google disabled and iOS with the flag forced on.
 
 The debug package has its own local storage. Neither preview uses real accounts. Never distribute the debug APK.
+
+## Android sign-in
+
+Release builds enable Google by default with an HTTPS origin in `EXPO_PUBLIC_SERVER`. Set `EXPO_PUBLIC_GOOGLE_SIGN_IN=false` before bundling to disable it. Without a valid origin or with the switch off, the release shows an unavailable screen. Neither setting enables Google on iOS.
+
+Register the Android package in mobile/app.json and its signing certificate SHA-1 in the same Google Cloud project as the Web OAuth client. Configure the Worker with that Web client ID in `GOOGLE_CLIENT_ID` and set `GOOGLE_SIGN_IN_ENABLED=true`. Use a Google Play emulator or device for the live check. New accounts require an invite. Debug builds always use synthetic data.

@@ -6,7 +6,10 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
-    "android": { "package": "com.alexanderjthomas.today.preview" },
+    "android": {
+      "package": "com.alexanderjthomas.today.preview",
+      "allowBackup": false
+    },
     "ios": {
       "bundleIdentifier": "com.alexanderjthomas.today",
       "supportsTablet": false,

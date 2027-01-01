@@ -76,7 +76,7 @@ import {
   sync,
   exportWhenAsked,
   stopExports,
-  androidDemo,
+  android,
   preview,
 } from "./diary";
 import {
@@ -408,7 +408,7 @@ function Dashboard() {
         throw e;
       }
       setKey(session.token);
-      setWelcome(!androidDemo && session.created === true);
+      setWelcome(!android && session.created === true);
       await refresh(session.token);
     });
   }
@@ -855,7 +855,7 @@ function Dashboard() {
     });
   }
   // Siri and Apple Health need the iPhone app.
-  const health = !androidDemo && (!preview || !!native);
+  const health = !android && (!preview || !!native);
   const warning =
     error || notice ? (
       <Text accessibilityRole="alert" style={s.warn}>
@@ -980,7 +980,7 @@ function Dashboard() {
               maxFontSizeMultiplier={(width - 98) / 122}
               style={s.h}
             >
-              {androidDemo || preview ? "nackly · Demo" : "nackly"}
+              {(android && __DEV__) || preview ? "nackly · Demo" : "nackly"}
             </Text>
           </View>
           <Pressable
@@ -1164,7 +1164,7 @@ function Dashboard() {
           <ScrollView
             key={page?.title}
             style={
-              androidDemo
+              android
                 ? { marginTop: insets.top, marginBottom: insets.bottom }
                 : undefined
             }
@@ -1540,8 +1540,10 @@ function Dashboard() {
               <>
                 <SettingsMenu
                   hidden={
-                    androidDemo
-                      ? ["activity", "account", "connections"]
+                    android
+                      ? __DEV__
+                        ? ["activity", "account", "connections"]
+                        : ["activity", "connections"]
                       : health
                         ? []
                         : ["activity"]
@@ -1550,7 +1552,7 @@ function Dashboard() {
                   open={go}
                 />
                 <View style={s.group}>
-                  {!androidDemo && (
+                  {!android && (
                     <View style={s.fill}>
                       <Button
                         muted

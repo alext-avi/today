@@ -1,8 +1,8 @@
+import { androidLoginEnabled } from "./android-login";
 import React from "react";
 import { Text, View } from "react-native";
 
-// Only a development client can load the loopback diary. Keep Android
-// releases closed until the authenticated client is available.
+// Android sign-in is enabled by default for an HTTPS deployment.
 function Unavailable() {
   return (
     <View
@@ -20,4 +20,11 @@ function Unavailable() {
     </View>
   );
 }
-export default __DEV__ ? require("./App.tsx").default : Unavailable;
+export default __DEV__ ||
+(process.env.EXPO_PUBLIC_GOOGLE_SIGN_IN !== "false" &&
+  androidLoginEnabled(
+    process.env.EXPO_PUBLIC_SERVER,
+    process.env.EXPO_PUBLIC_GOOGLE_SIGN_IN,
+  ))
+  ? require("./App.tsx").default
+  : Unavailable;

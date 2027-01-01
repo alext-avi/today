@@ -192,13 +192,14 @@ export const native = requireOptionalNativeModule<{
   ) => { remove: () => void };
 }>("TodayNative");
 export const preview = Platform.OS === "web";
-// Android is a local demo only. adb reverse connects the emulator to the Mac.
-export const androidDemo = Platform.OS === "android";
-export const endpoint = androidDemo
-  ? "http://127.0.0.1:4190"
-  : preview
-    ? "http://127.0.0.1:4187"
-    : (process.env.EXPO_PUBLIC_SERVER || "").replace(/\/$/, "");
+// Only development builds can reach the Android loopback demo.
+export const android = Platform.OS === "android";
+export const endpoint =
+  android && __DEV__
+    ? "http://127.0.0.1:4190"
+    : preview
+      ? "http://127.0.0.1:4187"
+      : (process.env.EXPO_PUBLIC_SERVER || "").replace(/\/$/, "");
 export function day(zone: string, at = new Date()) {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: zone,
@@ -208,7 +209,9 @@ export function day(zone: string, at = new Date()) {
   }).format(at);
 }
 // Only a simulator build or the web preview can point at the loopback demo server.
-export const demo = preview || /^http:\/\/127\.0\.0\.1:\d+$/.test(endpoint);
+export const demo = android
+  ? __DEV__
+  : preview || /^http:\/\/127\.0\.0\.1:\d+$/.test(endpoint);
 // Everything that can open this diary. The server never sends the keys themselves.
 export type Access = {
   id: string;
@@ -236,6 +239,7 @@ export type Session = {
   favorite: string;
   // Apple's id for this person, to notice if they withdraw access.
   apple?: string;
+  server?: string;
 };
 function parsed<T>(raw: string | null): T | null {
   try {
@@ -257,6 +261,7 @@ export const secret = {
     if (preview) return previewSession;
     // Throws while the phone is locked, which must not look like being signed out.
     const s = parsed<Session>(await Secure.getItemAsync("today-session"));
+    if (android) return s?.token && s.server === endpoint ? s : null;
     return s?.token && s.widget && s.targets && s.log && s.favorite ? s : null;
   },
   async save(session: Session) {
@@ -264,7 +269,7 @@ export const secret = {
     else
       await Secure.setItemAsync(
         "today-session",
-        JSON.stringify(session),
+        JSON.stringify(android ? { ...session, server: endpoint } : session),
         locked,
       );
   },
@@ -310,12 +315,9 @@ export async function api<T = Today>(
     route === "chat" ? 45000 : route === "session" ? 30000 : 12000,
   );
   let connected = false;
-  const measure = ![
-    "session",
-    "diagnostics",
-    "sign_out",
-    "delete_account",
-  ].includes(route);
+  const measure =
+    !!key &&
+    !["session", "diagnostics", "sign_out", "delete_account"].includes(route);
   const started = performance.now();
   let ref: string | null = null;
   let result = "decode_error";
@@ -659,7 +661,11 @@ export async function forgetDevice() {
 // install, clear them so the phone's next owner doesn't open someone's diary.
 export async function restore(): Promise<Session | null> {
   const session = await secret.read().catch(() => {
-    throw Error("Unlock your iPhone, then open nackly again.");
+    throw Error(
+      android
+        ? "Unlock your phone, then open nackly again."
+        : "Unlock your iPhone, then open nackly again.",
+    );
   });
   if (preview || (await Storage.getItem("installed"))) return session;
   await forgetDevice();
