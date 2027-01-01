@@ -49,7 +49,7 @@ test("add by hand, change the amount with buttons and typing, cancel and delete"
   // Weighed food starts from what labels give.
   await expect(field(page, "Amount in g")).toHaveValue("100");
   await expect(field(page, "These values are for · g")).toHaveValue("100");
-  // Nutrition given for pieces starts again for weight, with the same total.
+  // Changing from pieces to weight starts both amounts again.
   await field(page, "Calories · kcal").fill("165");
   await button(page, "Unit, g").click();
   await page.getByRole("radio", { name: "slice", exact: true }).click();
