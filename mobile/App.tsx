@@ -37,6 +37,7 @@ import {
   AppState,
   Alert,
   ActivityIndicator,
+  useWindowDimensions,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import {
@@ -75,7 +76,6 @@ import {
   sync,
   exportWhenAsked,
   stopExports,
-  endpoint,
   androidDemo,
   preview,
 } from "./diary";
@@ -110,8 +110,8 @@ export default function App() {
   );
 }
 function Dashboard() {
-  const { s, ink, dim, green, card, soft, dark, amber, mint, stack } =
-    useTheme();
+  const { s, ink, dim, green, card, soft, dark, amber, stack } = useTheme();
+  const { width } = useWindowDimensions();
   const [loaded, fontError] = useFonts({
     Manrope_500Medium,
     Manrope_700Bold,
@@ -121,6 +121,8 @@ function Dashboard() {
     [key, setKey] = useState(""),
     [data, setData] = useState<Today | null>(null);
   const [welcome, setWelcome] = useState(false);
+  // The person just deleted their account, so nobody's diary is waiting.
+  const [deleted, setDeleted] = useState(false);
   const session = useRef(key);
   session.current = key;
   const readAccount = useCallback(async () => {
@@ -343,7 +345,7 @@ function Dashboard() {
     }
     if (lock.current) {
       if (reportToSetup)
-        throw Error("Today is refreshing. Try again in a moment.");
+        throw Error("nackly is refreshing. Try again in a moment.");
       return;
     }
     lock.current = true;
@@ -368,7 +370,8 @@ function Dashboard() {
   }
   // Also runs when the server says the session was revoked, so nothing of this
   // person's diary stays on screen, in the widget or on the Watch.
-  async function leave() {
+  async function leave(gone = false) {
+    setDeleted(gone);
     setShownKey(null);
     setWelcome(false);
     setKey("");
@@ -386,7 +389,7 @@ function Dashboard() {
     setPanel(null);
     if (!(await forgetDevice()))
       throw Error(
-        "You’re signed out, but the widget may still show old totals. Remove your Today widgets to clear them.",
+        "You’re signed out, but the widget may still show old totals. Remove your nackly widgets to clear them.",
       );
   }
   function enter(session: Session) {
@@ -585,7 +588,7 @@ function Dashboard() {
       if (await withdrawn(session)) {
         await api(k, "sign_out", {}).catch(() => {});
         throw new SignedOut(
-          "Today no longer has access to your Apple Account. Sign in again.",
+          "nackly no longer has access to your Apple Account. Sign in again.",
         );
       }
       await refresh(k, "today", undefined, r === "1", w === "1");
@@ -821,7 +824,7 @@ function Dashboard() {
           // The choice is saved already. Don't report it as a failed change.
           if (!setup || e instanceof SignedOut) throw e;
           noteHealth(
-            "Your choice is saved, but your diary couldn’t refresh. Today will try again.",
+            "Your choice is saved, but your diary couldn’t refresh. nackly will try again.",
           );
         }
       },
@@ -905,26 +908,14 @@ function Dashboard() {
     return <ActivityIndicator style={s.screen} color={green} />;
   if (!key)
     return (
-      <SafeAreaView testID="today-screen" style={s.screen}>
-        <ScrollView
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[s.page, { paddingTop: 80 }]}
-        >
-          {icon(dark ? "moon.fill" : "sun.max.fill", dark ? mint : green, 48)}
-          <Text style={s.h}>
-            {androidDemo || preview ? "Today · Demo" : "Today"}
-          </Text>
-          <Text style={s.body}>
-            Your calories and nutrients, one day at a time.
-          </Text>
-          <Text style={s.small}>{endpoint || "No server configured"}</Text>
-          {blocked ? (
-            <Button text="Try again" disabled={busy} press={start} />
-          ) : (
-            <SignIn busy={busy} enter={enter} />
-          )}
-          {warning}
-        </ScrollView>
+      <SafeAreaView testID="today-screen" edges={["bottom"]} style={s.screen}>
+        <SignIn
+          busy={busy}
+          enter={enter}
+          retry={blocked ? start : undefined}
+          warning={warning}
+          deleted={deleted}
+        />
       </SafeAreaView>
     );
   if (welcome)
@@ -979,8 +970,12 @@ function Dashboard() {
                 timeZone: data?.zone,
               })}
             </Text>
-            <Text style={s.h}>
-              {androidDemo || preview ? "Today · Demo" : "Today"}
+            <Text
+              // Any larger, and "nackly" breaks in the middle.
+              maxFontSizeMultiplier={(width - 98) / 122}
+              style={s.h}
+            >
+              {androidDemo || preview ? "nackly · Demo" : "nackly"}
             </Text>
           </View>
           <Pressable
@@ -1685,9 +1680,9 @@ function Dashboard() {
                       }}
                     />
                     <Text style={s.small}>
-                      Say “Log a meal in Today” or “Manage a favorite in Today.”
-                      When Apple Intelligence is unavailable or off, Siri asks
-                      for calories. Review estimates before saving.
+                      Say “Log a meal in nackly” or “Manage a favorite in
+                      nackly.” When Apple Intelligence is unavailable or off,
+                      Siri asks for calories. Review estimates before saving.
                     </Text>
                   </>
                 )}

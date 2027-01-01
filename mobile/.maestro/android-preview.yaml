@@ -1,7 +1,7 @@
 appId: host.exp.exponent
 ---
 # Run only against a freshly seeded Today_Preview AVD session.
-- assertVisible: "Today · Demo"
+- assertVisible: "nackly · Demo"
 - assertVisible: "1,250"
 - takeScreenshot: android-diary
 - tapOn: ".*Quick add"

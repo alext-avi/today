@@ -108,9 +108,10 @@ func spokenQuantity(_ value: Double, _ unit: String) -> String {
   return (shown == value.formatted() ? "" : "about ") + shown
 }
 // A total. With unknown amounts it's at least that, such as 12+, so it rounds down.
-func quantityTotal(_ value: Double, _ unit: String, unknown: Int) -> String {
+func quantityTotal(_ value: Double, _ unit: String, unknown: Int, plus: Bool = true) -> String {
   guard unknown > 0 else { return quantity(value, unit) }
-  return quantity(unit == "g" ? thousandths(value).rounded(.down) : value, unit) + "+"
+  return quantity(unit == "g" ? thousandths(value).rounded(.down) : value, unit)
+    + (plus ? "+" : "")
 }
 // What's left or over. From 1 g up it adds up with the two amounts shown beside it.
 func quantityGap(_ goal: Double, _ value: Double, _ unit: String) -> String {
@@ -129,8 +130,10 @@ struct DailyTarget: Codable {
   var label: String { nutrient?.label ?? key }
   var unit: String { nutrient?.unit ?? "" }
   // Beside the name "Calories", the number needs no unit.
-  var amounts: String {
-    quantityTotal(total, unit, unknown: unknown) + " / " + quantity(amount, unit)
+  var amounts: String { amounts(plus: true) }
+  // The Home Screen widgets leave out the plus. Their bar speaks the unknown count.
+  func amounts(plus: Bool) -> String {
+    quantityTotal(total, unit, unknown: unknown, plus: plus) + " / " + quantity(amount, unit)
       + (key == "calories" ? "" : " " + unit)
   }
   // A minimum that is met or a maximum that is passed.
@@ -447,37 +450,35 @@ struct SummaryStore {
   }
 }
 
-// The app icon's sunrise, from scripts/icon.swift, cropped to the drawing.
-struct SunriseMark: View {
-  let sun, horizon: Color
+// The app icon's n and cursor, from scripts/icon.swift, cropped to the drawing.
+struct NacklyMark: View {
+  let cursor: Color
   var body: some View {
     Canvas { ctx, size in
-      let k = size.width / 734
-      func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: (x - 145) * k, y: (818 - y) * k) }
-      func line(_ a: CGPoint, _ b: CGPoint, _ width: Double, _ color: Color) {
-        let path = Path {
-          $0.move(to: a)
-          $0.addLine(to: b)
-        }
-        ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width * k, lineCap: .round))
-      }
-      for i in 0...6 {
-        let angle = Double(i) * .pi / 6
-        line(
-          at(512 + 277 * cos(angle), 451 + 277 * sin(angle)),
-          at(512 + 341 * cos(angle), 451 + 341 * sin(angle)), 51, sun)
-      }
-      let disc = Path {
-        $0.addArc(
-          center: at(512, 451), radius: 204 * k, startAngle: .degrees(180), endAngle: .degrees(0),
-          clockwise: false)
+      let k = size.width / 58
+      func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: (x - 21) * k, y: (y - 17) * k) }
+      let letter = Path {
+        $0.move(to: at(21, 33))
+        $0.addQuadCurve(to: at(26, 28), control: at(21, 28))
+        $0.addLine(to: at(27, 28))
+        $0.addQuadCurve(to: at(32.4, 32.2), control: at(31.5, 28))
+        $0.addCurve(to: at(44, 27), control1: at(35.4, 28.9), control2: at(39.4, 27))
+        $0.addCurve(to: at(61, 45), control1: at(54.5, 27), control2: at(61, 34))
+        $0.addLine(to: at(61, 67))
+        $0.addQuadCurve(to: at(55, 73), control: at(61, 73))
+        $0.addQuadCurve(to: at(49, 67), control: at(49, 73))
+        $0.addLine(to: at(49, 47))
+        $0.addCurve(to: at(41.3, 38), control1: at(49, 41.2), control2: at(46, 38))
+        $0.addCurve(to: at(33, 47), control1: at(36.4, 38), control2: at(33, 41.6))
+        $0.addLine(to: at(33, 67))
+        $0.addQuadCurve(to: at(27, 73), control: at(33, 73))
+        $0.addQuadCurve(to: at(21, 67), control: at(21, 73))
         $0.closeSubpath()
       }
-      ctx.fill(disc, with: .color(sun))
-      for (y, w) in [(355.0, 322.0), (226.0, 185.0)] {
-        line(at(512 - w, y), at(512 + w, y), 67, horizon)
-      }
-    }.aspectRatio(734 / 626, contentMode: .fit).accessibilityHidden(true)
+      ctx.fill(letter, with: .color(.white))
+      let bar = CGRect(origin: at(72, 17), size: CGSize(width: 7 * k, height: 62 * k))
+      ctx.fill(Path(roundedRect: bar, cornerRadius: 2.5 * k), with: .color(cursor))
+    }.aspectRatio(58 / 62, contentMode: .fit).accessibilityHidden(true)
   }
 }
 // Like the day view's bar, the calorie one ends with what activity added to the goal.

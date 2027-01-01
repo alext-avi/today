@@ -158,13 +158,13 @@ struct TodayView: View {
     // Without goals, the widget asks for them. If that is old news, say so.
     let since = (ready ?? entry.summary.flatMap { $0.valid(entry.date) ? $0 : nil })?.staleSince(
       entry.date)
-    var spoken = pace?.spoken ?? "Today"
-    if hidden > 0 { spoken += ". \(hidden) more pinned in Today" }
+    var spoken = pace?.spoken ?? "nackly"
+    if hidden > 0 { spoken += ". \(hidden) more pinned in nackly" }
     if let since { spoken += ". As of " + since.formatted(date: .omitted, time: .shortened) }
     let secure = redacted.contains(.privacy)
     func row(_ line: String?) -> some View {
       HStack(spacing: 4) {
-        SunriseMark(sun: palette.calories, horizon: palette.protein).frame(height: min(mark, 18))
+        NacklyMark(cursor: palette.calories).frame(height: min(mark, 18))
         if let line { Text(verbatim: line).fontWeight(.medium).fixedSize() }
         Spacer(minLength: 0)
         if let since { Text("as of \(since, style: .time)").minimumScaleFactor(0.5) }
@@ -199,18 +199,18 @@ struct TodayView: View {
               HStack(spacing: 0) {
                 t.title(redacted).bold()
                 Spacer(minLength: 5)
-                Text(t.amounts)
+                Text(t.amounts(plus: false))
               }
               // As one text, the name and amount shrink together.
-              (t.title(redacted).bold() + Text("  " + t.amounts)).minimumScaleFactor(0.45)
+              (t.title(redacted).bold() + Text("  " + t.amounts(plus: false))).minimumScaleFactor(0.45)
             }.font(.caption).lineLimit(1)
             PaceBar(s, t, marker: marker, palette: palette)
           }
         }
       } else if entry.summary?.needsGoals(entry.date) == true {
-        Text("Open Today to set your goals.").font(.subheadline)
+        Text("Open nackly to set your goals.").font(.subheadline)
       } else {
-        Text("Open Today to refresh your goals.").font(.subheadline)
+        Text("Open nackly to refresh your goals.").font(.subheadline)
       }
     }
   }
@@ -231,7 +231,7 @@ struct TodayWidget: Widget {
   }
   private var configuration: some WidgetConfiguration {
     StaticConfiguration(kind: "TodayWidget", provider: Provider()) { TodayView(entry: $0) }
-      .configurationDisplayName("Today").description("Calories and pinned daily targets.")
+      .configurationDisplayName("nackly").description("Calories and pinned daily targets.")
       .supportedFamilies([.systemSmall, .systemMedium])
   }
 }

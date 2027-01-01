@@ -169,7 +169,7 @@ export function TargetEditor({
           " Without a bar there: " +
             waiting.map((t) => catalog[t.key][0]).join(", ") +
             "."}{" "}
-        To choose for each widget, add Today goals to your Home Screen, then
+        To choose for each widget, add nackly goals to your Home Screen, then
         touch and hold it and choose Edit Widget.
       </Text>
     </>

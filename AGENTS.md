@@ -1,4 +1,6 @@
-# Today: agent guide
+# nackly: agent guide
+
+nackly was called Today. People see only nackly. Stable names keep `today`: bundle, App Group and widget identifiers, `X-Today-*` headers, stored keys, tool names, the repository, and the Xcode project and its targets. `test/brand.test.mjs` checks what people see and the main identifiers.
 
 A calorie and nutrient diary for several people on one deployment. One Cloudflare Worker serves a private REST API to the iPhone app and a remote MCP server to Claude and ChatGPT, both backed by one D1 database. Native Swift extensions add a widget, an Apple Watch app with complications, Siri shortcuts and HealthKit export. README.md is the user guide. This file covers what an agent needs to change the code safely.
 
@@ -13,7 +15,7 @@ A calorie and nutrient diary for several people on one deployment. One Cloudflar
 | `worker/accounts.ts` | Sign-in, invites, profile, keys, revocation, account deletion, hourly cleanup |
 | `worker/credentials.ts` | Token format, keyed hashing, `authenticate`, encryption of Apple tokens, key rotation |
 | `worker/apple.ts` | Identity-token checks, code exchange and revocation at Apple |
-| `worker/auth.ts` | MCP consent page and Apple web sign-in |
+| `worker/auth.ts`, `worker/pages.ts` | Apple web sign-in for MCP clients, and its consent and error pages |
 | `worker/diagnostics.ts` | Allowlisted request telemetry (no diary content), client event intake |
 | `worker/push.ts`, `worker/widgets.ts` | Apple push: meal reminders, and refresh pushes when totals differ from what a phone's widgets last fetched. Payloads never contain diary data |
 | `worker/chat.ts` | OpenAI meal-draft chat, off unless `CHAT_ENABLED` is `"true"`; returns drafts only, never writes |
@@ -25,7 +27,7 @@ A calorie and nutrient diary for several people on one deployment. One Cloudflar
 | `mobile/ui/` | Extracted controls, theme and palettes, metrics, diagnostics |
 | `mobile/modules/today/ios/` | Expo native module `TodayNative`: HealthKit, widget snapshot, Watch link |
 | `mobile/targets/` | Widget, Watch app and watch-face complications (built by `@bacons/apple-targets`) |
-| `scripts/` | Local preview server, simulator and Maestro harness, local secrets, operator CLIs for invites and diagnostics, `codex-review.mjs`, `antigravity-review.mjs`, `pr-ready.mjs` readiness check |
+| `scripts/` | Local preview server, simulator and Maestro harness, local secrets, operator CLIs for invites and diagnostics, `codex-review.mjs`, `antigravity-review.mjs`, `pr-ready.mjs` readiness check, `phone.sh` steps on the test iPhone |
 | `.claude/agents/`, `.claude/skills/` | Claude's review agents, and the steps for a ticket and for feedback |
 | `.agents/skills/codex-review/SKILL.md` | Codex's instructions for its code and cost review |
 | `.agents/agents/` | Antigravity's review agents |
@@ -58,6 +60,18 @@ Ports are fixed and shared, so run suites that use the same port one at a time:
 To run the integration test without touching the developer's local D1 state, pass the same `--persist-to <scratch dir>` to both `wrangler d1 migrations apply DB --local` and `wrangler dev --local`.
 
 `npm run test:ios` creates its own `Today UI <pid>` simulator and deletes only that one. It needs Xcode, an iOS simulator runtime, CocoaPods, Maestro and Homebrew `openjdk@21` (the script sets `JAVA_HOME` itself; the system `java` stub does not work). Debug output, screenshots and the UI hierarchy land in `mobile/artifacts/<date>/<build>/native/<timestamp>/`. The Maestro flow taps fields by accessibility id, so a field pushed under the keyboard fails the run: check the failure screenshot before assuming flakiness.
+
+### The test iPhone
+
+An old iPhone on the owner's Mac mini has Today signed in to a test account. Use it freely for what a simulator can't show, such as Apple Health, Siri, widgets and background updates. Never use the owner's own phone.
+
+- **Run everything through** `/usr/bin/python3 ~/ticket-runner/phone.py <command>`. It waits for the phone's turn, checks that it is unlocked, and sets its identifier and team. Never print or commit those. A Mac without that script has no test phone. `npm run build:phone` in `mobile` installs a build that uses the live server.
+- **Drive an app:** `printf 'open com.alexanderjthomas.today\nshot home\n' | /usr/bin/python3 ~/ticket-runner/phone.py scripts/phone.sh <name>`. The steps are in `scripts/phone/Steps.swift`. Everything it saves is private.
+- **Stay in** Today, Health, Settings, Shortcuts and the Home Screen, and use Siri only for Today. The other apps are the owner's.
+- **Siri:** answer by voice (`siri Yes`) within about five seconds.
+- **Background work:** leave Today with `home`, not `quit`, and allow a few hours.
+- **Needs a person:** unlocking the phone, also after `lock` or a restart, and allowing UI automation the first time.
+- **Data:** use made-up meals, remove them afterwards, and put back any setting you change.
 
 CI (`.github/workflows/verify.yml`) runs the Worker job (unit, integration, deploy dry run), the browser job and an iOS compile-only job. Only Worker and browser gate the production deploy from `main`. When the owner has set `TESTFLIGHT_ENABLED`, two more jobs build `main` and upload it to TestFlight. Never let them run for a pull request. Only the second holds Apple's key, so it must never install or run a package.
 
