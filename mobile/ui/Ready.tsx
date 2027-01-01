@@ -8,16 +8,14 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "./Theme";
 // The welcome art, drawn in assets/ready.svg, which is 390 points wide.
-export function useReady(short: boolean) {
+export function Ready({ short }: { short: boolean }) {
   const { width } = useWindowDimensions();
   const { top } = useSafeAreaInsets();
   // A browser window can be much wider than a phone.
   const scale = Math.min(width / 390, 1.25);
   // The clock keeps the first 60 points. A short one leaves room for the form.
   const word = short ? Math.max(60, top + 4) : 120 * scale;
-  return { scale, word, height: short ? word + 152 * scale : 337 * scale };
-}
-export function Ready({ scale, word, height }: ReturnType<typeof useReady>) {
+  const height = short ? word + 152 * scale : 337 * scale;
   const { green, amber, mint, paper } = useTheme();
   const [lit, setLit] = useState(true);
   useEffect(() => {

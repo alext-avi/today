@@ -72,6 +72,10 @@ test("a client's name can't add markup or push the address away", async () => {
   assert.ok(
     (await consent({ client })).length < (await consent()).length + 500,
   );
+  assert.doesNotMatch(
+    await consent({ redirectUri: "com.example.app:<img src=x>" }),
+    /<img/,
+  );
   assert.match(await consent({ handle: '"><b>' }), /value="&#34;&#62;&#60;b/);
 });
 test("a stopped sign-in says why, what to do next and where it leads", async () => {
@@ -92,6 +96,7 @@ test("a stopped sign-in says why, what to do next and where it leads", async () 
       response.headers.get("content-security-policy"),
       "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
     );
+    assert.equal(response.headers.get("cache-control"), "no-store");
     assert.equal(response.headers.get("refresh"), null);
     assert.match(read(await response.text()), words);
   }

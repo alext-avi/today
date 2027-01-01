@@ -321,7 +321,10 @@ const token = await connect(sub);
     const html = await early.text();
     assert.match(html, /One moment/);
     assert.ok(html.includes(`href="${path.replaceAll("&", "&#38;")}"`));
-    path = early.headers.get("refresh").split(";url=")[1];
+    const [seconds, next] = early.headers.get("refresh").split(";url=");
+    // All three together outlast the minute a registration can take.
+    assert.ok(seconds * 3 > 60);
+    path = next;
     const asked = new URL(path, base).searchParams;
     assert.equal(asked.get("today_try"), String(n));
     assert.equal(asked.get("state"), "a b");

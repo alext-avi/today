@@ -41,7 +41,8 @@ function unknownClient(url: URL) {
   });
 }
 // The browser's cookie ends when the sign-in does, so a missing one can mean either
-// another browser or an expired link. The stored sign-in tells them apart.
+// another browser or an expired link. The stored sign-in tells them apart. With a cookie,
+// the library has already read it, so a made-up request costs one KV read at most.
 const waiting = async (env: SignInEnv, handle: string) =>
   !!(await env.OAUTH_KV.get(
     "transaction:" + createHash("sha256").update(handle).digest("hex"),
@@ -215,7 +216,12 @@ export async function authorize(
       return unknownClient(url);
     }
     if (!handle) return stopPage("failed");
-    const why = (await waiting(env, handle)) ? "browser" : "expired";
+    const why =
+      / different browser /.test(err.description) ||
+      (/ not started in this browser/.test(err.description) &&
+        (await waiting(env, handle)))
+        ? "browser"
+        : "expired";
     trace.operation += "_" + why;
     return stopPage(why, { client });
   }

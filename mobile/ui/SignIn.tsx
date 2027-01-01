@@ -4,6 +4,7 @@ import {
   ScrollView,
   StatusBar,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -22,7 +23,7 @@ import { inviteCode } from "../invite";
 import { ResponseError } from "../outcomes";
 import { useTheme } from "./Theme";
 import { Button, Field } from "./Controls";
-import { Ready, useReady } from "./Ready";
+import { Ready } from "./Ready";
 // Written out in full because the bundler replaces the variable. In a build for any
 // other server this is false, and the module is left out: scripts/check-release.mjs.
 const TestSignIn =
@@ -93,9 +94,9 @@ export function SignIn({
   // Set right after someone deleted their account.
   deleted: boolean;
 }) {
-  const { s, dark, paper } = useTheme();
+  const { s, dark, green } = useTheme();
+  const { width } = useWindowDimensions();
   const { top } = useSafeAreaInsets();
-  const [scrolled, setScrolled] = useState(false);
   const [joining, setJoining] = useState(false),
     [invite, setInvite] = useState(""),
     [details, setDetails] = useState(false),
@@ -104,7 +105,6 @@ export function SignIn({
     [error, setError] = useState<{ text: string; code?: boolean }>();
   const waiting = working || busy;
   const code = joining ? invite : "";
-  const art = useReady(joining);
   function fail(e: unknown) {
     const reason = e instanceof ResponseError ? e.code : undefined;
     const next =
@@ -145,7 +145,6 @@ export function SignIn({
   }
   function show(join: boolean) {
     setJoining(join);
-    setScrolled(false);
     setError(undefined);
   }
   function edit(text: string) {
@@ -182,26 +181,19 @@ export function SignIn({
   );
   return (
     <>
-      {/* The clock is on the art's green until the page has scrolled past it. */}
-      <StatusBar
-        barStyle={scrolled && !dark ? "dark-content" : "light-content"}
-      />
+      <StatusBar barStyle="light-content" />
       <ScrollView
         // Each screen opens at its top.
         key={String(joining)}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
-        scrollEventThrottle={16}
-        onScroll={(e) =>
-          setScrolled(e.nativeEvent.contentOffset.y > art.height - top)
-        }
       >
-        <Ready {...art} />
+        <Ready short={joining} />
         <View style={s.page}>
           <Text
             accessibilityRole="header"
             // Any larger, and "Welcome" breaks in the middle.
-            maxFontSizeMultiplier={2}
+            maxFontSizeMultiplier={Math.min(2, (width - 40) / 165)}
             style={s.h}
           >
             {joining
@@ -273,17 +265,15 @@ export function SignIn({
           )}
         </View>
       </ScrollView>
-      {scrolled && (
-        // Keeps the text that scrolls by from running into the clock.
-        <View
-          style={{
-            position: "absolute",
-            width: "100%",
-            height: top,
-            backgroundColor: paper,
-          }}
-        />
-      )}
+      {/* Keeps the text that scrolls by from running into the clock. */}
+      <View
+        style={{
+          position: "absolute",
+          width: "100%",
+          height: top,
+          backgroundColor: green,
+        }}
+      />
     </>
   );
 }

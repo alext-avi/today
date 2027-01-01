@@ -135,7 +135,7 @@ export function Field({
         accessibilityLabel={label}
         editable={!locked}
         // A whole invite code has to fit in the box.
-        maxFontSizeMultiplier={capitals === "characters" ? 1.4 : undefined}
+        maxFontSizeMultiplier={capitals === "characters" ? 1.25 : undefined}
         value={value}
         onChangeText={set}
         onBlur={done}
