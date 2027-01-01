@@ -75,3 +75,17 @@ export const asShown = <G extends { calories: number }, T>(d: {
   protein: d.protein,
   targets: d.targets,
 });
+
+// The app snapshot and the widget endpoint must agree on the last overdue reminder.
+export function widgetHeader(
+  entries: readonly unknown[],
+  slots: { missing: boolean; name: string; remindAt: string }[] = [],
+) {
+  return {
+    hasEntries: entries.length > 0,
+    missingSlots: slots
+      .filter((s) => s.missing)
+      .sort((a, b) => a.remindAt.localeCompare(b.remindAt))
+      .map((s) => s.name),
+  };
+}

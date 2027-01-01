@@ -32,8 +32,8 @@ const icons = {
 };
 const icon = (name: keyof typeof icons) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[name]}"/></svg>`;
-const sunrise =
-  '<svg class="sun" viewBox="0 0 100 70" aria-hidden="true"><path d="M50 6v7M31 11l3.5 6M69 11l-3.5 6M17 25l6 3.5M83 25l-6 3.5M9 42h7M84 42h7"/><path d="M29 43a21 21 0 0 1 42 0z"/><path d="M17 53h66M30 64h40"/></svg>';
+const nack =
+  '<svg class="nack" viewBox="0 0 100 100" aria-hidden="true"><path d="M21 33Q21 28 26 28H27Q31.5 28 32.4 32.2C35.4 28.9 39.4 27 44 27C54.5 27 61 34 61 45V67Q61 73 55 73Q49 73 49 67V47C49 41.2 46 38 41.3 38C36.4 38 33 41.6 33 47V67Q33 73 27 73Q21 73 21 67Z"/><rect x="72" y="17" width="7" height="62" rx="2.5"/></svg>';
 const style = `:root{color-scheme:light dark;--bg:#eef6fb;--card:#fff;--ink:#14354e;--dim:#4b6476;--line:#c5dae8;--soft:#dcecf7;--accent:#13567a;--apple:#000;--on:#fff}
 @media(prefers-color-scheme:dark){:root{--bg:#000;--card:#0c141e;--ink:#eaf5ff;--dim:#abc2d8;--line:#354e66;--soft:#142a40;--accent:#59bdff;--apple:#fff;--on:#000}}
 *{box-sizing:border-box}
@@ -46,7 +46,7 @@ svg{width:1.25em;height:1.25em;flex:none;fill:none;stroke:currentColor;stroke-wi
 .apps{display:flex;align-items:center;justify-content:center;gap:.75rem;margin-bottom:1.25rem}
 .apps span{display:grid;place-items:center;width:3.5rem;height:3.5rem;border:1px solid var(--line);border-radius:1rem;background:var(--card);font-size:1.5rem}
 .apps i{width:2.5rem;border-top:2px dashed var(--accent)}
-.sun{width:2.4rem;height:1.7rem;stroke:#ffc971;stroke-width:5}.sun path:nth-child(2){fill:#ffc971;stroke:none}.sun path:nth-child(3){stroke:var(--accent);stroke-width:6}
+.apps .nack{width:100%;height:100%;border-radius:.95rem;background:#13567a;fill:#fff;stroke:none}.nack rect{fill:#ffd081}
 .connect{text-align:center}
 ul{display:flex;flex-wrap:wrap;justify-content:center;gap:.5rem;list-style:none;margin:1rem 0;padding:0}
 li{display:flex;align-items:center;gap:.4rem;background:var(--soft);border-radius:2rem;padding:.3rem .75rem;font-size:.9375rem}
@@ -100,7 +100,7 @@ export function consentPage(
   ] as const;
   return page(
     "Connect Today",
-    `<div class="connect"><div class="apps"><span>${icon(local ? "terminal" : "chat")}</span><i></i><span>${sunrise}</span></div>
+    `<div class="connect"><div class="apps"><span>${icon(local ? "terminal" : "chat")}</span><i></i><span>${nack}</span></div>
 <h1><bdi>${client}</bdi> wants to use Today</h1>
 <ul>${labels.map((label) => `<li>${icon(label)}${label}</li>`).join("")}</ul>
 <p>${ask.write ? "It can see and change all of these. That includes adding, editing and removing meals." : "It can see all of these. It can’t change anything."}</p>

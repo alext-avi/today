@@ -1,10 +1,9 @@
 import React, { useState } from "react";
 import {
   AccessibilityInfo,
-  Image,
   ScrollView,
+  StatusBar,
   Text,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -23,6 +22,7 @@ import { inviteCode } from "../invite";
 import { ResponseError } from "../outcomes";
 import { useTheme } from "./Theme";
 import { Button, Field } from "./Controls";
+import { Ready, useReady } from "./Ready";
 // Written out in full because the bundler replaces the variable. In a build for any
 // other server this is false, and the module is left out: scripts/check-release.mjs.
 const TestSignIn =
@@ -78,30 +78,6 @@ async function withApple(invite: string): Promise<Session | null> {
   await Secure.deleteItemAsync(nameItem);
   return { ...session, apple: credential.user };
 }
-const sky = (width: number) => (width * 92) / 220;
-function Morning({ height }: { height: number }) {
-  const { dark } = useTheme();
-  const { width } = useWindowDimensions();
-  return (
-    <View
-      style={{
-        height,
-        overflow: "hidden",
-        backgroundColor: dark ? "#0c3157" : "#bfe3f7",
-      }}
-    >
-      <Image
-        accessible={false}
-        source={
-          dark
-            ? require("../assets/morning-dark.png")
-            : require("../assets/morning-light.png")
-        }
-        style={{ position: "absolute", bottom: 0, width, height: sky(width) }}
-      />
-    </View>
-  );
-}
 export function SignIn({
   busy,
   enter,
@@ -118,7 +94,6 @@ export function SignIn({
   deleted: boolean;
 }) {
   const { s, dark, paper } = useTheme();
-  const { width } = useWindowDimensions();
   const { top } = useSafeAreaInsets();
   const [scrolled, setScrolled] = useState(false);
   const [joining, setJoining] = useState(false),
@@ -129,8 +104,7 @@ export function SignIn({
     [error, setError] = useState<{ text: string; code?: boolean }>();
   const waiting = working || busy;
   const code = joining ? invite : "";
-  // The sky reaches behind the clock. A lower one leaves room for the form.
-  const height = top + sky(width) * (joining ? 0.55 : 1);
+  const art = useReady(joining);
   function fail(e: unknown) {
     const reason = e instanceof ResponseError ? e.code : undefined;
     const next =
@@ -208,6 +182,10 @@ export function SignIn({
   );
   return (
     <>
+      {/* The clock is on the art's green until the page has scrolled past it. */}
+      <StatusBar
+        barStyle={scrolled && !dark ? "dark-content" : "light-content"}
+      />
       <ScrollView
         // Each screen opens at its top.
         key={String(joining)}
@@ -215,10 +193,10 @@ export function SignIn({
         automaticallyAdjustKeyboardInsets
         scrollEventThrottle={16}
         onScroll={(e) =>
-          setScrolled(e.nativeEvent.contentOffset.y > height - top)
+          setScrolled(e.nativeEvent.contentOffset.y > art.height - top)
         }
       >
-        <Morning height={height} />
+        <Ready {...art} />
         <View style={s.page}>
           <Text
             accessibilityRole="header"
@@ -273,7 +251,7 @@ export function SignIn({
               text={
                 joining
                   ? "I already have a diary"
-                  : "New to Today? Use an invite"
+                  : "New to nack? Use an invite"
               }
               press={() => show(!joining)}
             />

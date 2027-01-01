@@ -14,6 +14,7 @@ import {
 } from "./nutrients";
 import {
   asShown,
+  widgetHeader,
   levels,
   share,
   type Activity,
@@ -75,6 +76,8 @@ export type Today = {
   protein: number;
   slots?: MealSlot[];
   entries: Entry[];
+  // After logging: the meal's entries that are on this day.
+  logged?: Entry[];
   saved: Regular[];
   pantry?: (Food & { name: string; available: boolean })[];
   suggestions?: {
@@ -192,13 +195,13 @@ export const preview = Platform.OS === "web";
 export const endpoint = preview
   ? "http://127.0.0.1:4187"
   : (process.env.EXPO_PUBLIC_SERVER || "").replace(/\/$/, "");
-export function day(zone: string) {
+export function day(zone: string, at = new Date()) {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: zone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).format(new Date());
+  }).format(at);
 }
 // Only a simulator build or the web preview can point at the loopback demo server.
 export const demo = preview || /^http:\/\/127\.0\.0\.1:\d+$/.test(endpoint);
@@ -600,7 +603,10 @@ export async function cache(d: Today) {
   if (!session) return;
   await Storage.setItem("today", JSON.stringify(d));
   await native?.snapshot(
-    JSON.stringify(asShown({ ...d, targets: d.targets })),
+    JSON.stringify({
+      ...asShown({ ...d, targets: d.targets }),
+      ...widgetHeader(d.entries, d.slots),
+    }),
     endpoint,
     session.widget,
     session.targets,

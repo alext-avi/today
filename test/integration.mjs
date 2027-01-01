@@ -646,6 +646,8 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
     await request("/v1/widget", { headers: widget })
   ).json();
   assert.deepEqual(totals.targets, check.targets);
+  assert.equal(totals.hasEntries, true);
+  assert.deepEqual(totals.missingSlots, []);
   assert.ok(!("entries" in totals));
   // A widget that takes pushes posts its token and gets the same totals back.
   const posted = await read(
@@ -878,6 +880,20 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   );
   await call("remove_meal", { id: unassigned.id, revision: 1 });
   await call("remove_slot", { id: now.id, revision: now.revision });
+  // A form left open past midnight saves its meal on the day before. Chat can't.
+  const late = {
+    ...food,
+    id: randomUUID(),
+    eaten: new Date(Date.now() - 86400000),
+  };
+  const refused = await rpc("tools/call", {
+    name: "log_meal",
+    arguments: late,
+  });
+  assert.ok(refused.isError);
+  assert.match(refused.content[0].text, /Only meals from today/);
+  const saved = await read("/v1/log_meal", json(late, auth));
+  assert.ok(!saved.entries.some((e) => e.id === late.id));
   console.log("Local MCP goal, write, retry, edit and undo passed");
 }
 {

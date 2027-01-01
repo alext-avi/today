@@ -1,5 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 import { consentPage, stopPage } from "../../worker/pages";
+import { light, night } from "../ui/palettes";
+const rgb = (hex: string) =>
+  `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
 const signedOut = async (page: Page) => {
   page.on("dialog", (d) => d.accept());
   await page.goto("/");
@@ -18,7 +21,7 @@ for (const colorScheme of ["light", "dark"] as const)
   test(`welcome and invite screens in ${colorScheme} mode`, async ({
     page,
   }, info) => {
-    await page.emulateMedia({ colorScheme });
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     const picture = (name: string) =>
       page.screenshot({ path: info.outputPath(`${name}-${colorScheme}.png`) });
     await signedOut(page);
@@ -42,7 +45,7 @@ for (const colorScheme of ["light", "dark"] as const)
     await go();
     await expect(page.getByRole("alert")).toHaveText(/no diary for this/);
 
-    await page.getByText("New to Today? Use an invite").click();
+    await page.getByText("New to nack? Use an invite").click();
     await expect(page.getByText("Start your diary")).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(page.getByText(/It works once/)).toBeVisible();
@@ -76,7 +79,7 @@ for (const colorScheme of ["light", "dark"] as const)
     await back.click();
     await go();
     await expect(page.getByRole("alert")).toHaveText(/From the server/);
-    await page.getByText("New to Today? Use an invite").click();
+    await page.getByText("New to nack? Use an invite").click();
     await expect(box).toHaveValue("ABCD-EFGH-JKMN-PQ29");
     const code = "ABCD-EFGH-JKMN-PQ29";
     expect(sent).toEqual([undefined, undefined, code, code, undefined]);
@@ -87,6 +90,72 @@ for (const colorScheme of ["light", "dark"] as const)
     await go();
     await expect(page.getByText("Food diary")).toBeVisible();
   });
+
+for (const [colorScheme, palettes] of [
+  ["light", light],
+  ["dark", night],
+] as const)
+  test(`the welcome art takes each theme's colors in ${colorScheme} mode`, async ({
+    page,
+  }, info) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    const art = page.getByRole("img", { name: "nack", exact: true });
+    for (const [name, { green, amber }] of Object.entries(palettes)) {
+      await page.addInitScript(
+        (n) => localStorage.setItem("appearance", n),
+        name,
+      );
+      await signedOut(page);
+      for (const screen of ["Welcome back", "Start your diary"]) {
+        if (screen !== "Welcome back")
+          await page.getByText("New to nack? Use an invite").click();
+        await expect(page.getByText(screen)).toBeVisible();
+        await expect(art).toHaveCount(1);
+        await expect(art).toHaveCSS("background-color", rgb(green));
+        const cursor = page.getByTestId("cursor");
+        await expect(cursor).toHaveCSS("background-color", rgb(amber));
+        // Nothing of the word behind the clock, and all of it above the edge.
+        const [band, mark] = await Promise.all([
+          art.boundingBox(),
+          cursor.boundingBox(),
+        ]);
+        expect(mark!.y).toBeGreaterThanOrEqual(60);
+        expect(mark!.y + mark!.height).toBeLessThan(band!.height - 32);
+        await page.screenshot({
+          path: info.outputPath(
+            `ready-${screen.split(" ")[0].toLowerCase()}-${name}-${colorScheme}.png`,
+          ),
+        });
+      }
+    }
+  });
+test("the cursor blinks twice, and not at all with Reduce Motion", async ({
+  page,
+}) => {
+  await page.clock.install();
+  for (const [reducedMotion, blinks] of [
+    ["no-preference", 2],
+    ["reduce", 0],
+  ] as const) {
+    await page.emulateMedia({ reducedMotion });
+    await signedOut(page);
+    // The invite screen opens with its clock stopped, so no blink is missed.
+    await page.clock.pauseAt(
+      (await page.evaluate(() => Date.now())) + 60 * 1000,
+    );
+    await page.getByText("New to nack? Use an invite").click();
+    await expect(page.getByText("Start your diary")).toBeVisible();
+    const cursor = page.getByTestId("cursor");
+    const seen: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      await page.clock.runFor(100);
+      const now = await cursor.evaluate((el) => getComputedStyle(el).opacity);
+      if (now !== seen.at(-1)) seen.push(now);
+    }
+    expect(seen.join("")).toBe("1" + "01".repeat(blinks));
+    await page.clock.resume();
+  }
+});
 
 // The Worker's own pages, with its headers. The integration test covers how they are reached.
 const address = "http://localhost:52814/callback";

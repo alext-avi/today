@@ -20,6 +20,7 @@ import {
 } from "../mobile/nutrients.ts";
 import {
   asShown,
+  widgetHeader,
   credit,
   levels,
   share,
@@ -386,7 +387,7 @@ export function diary(
       "SELECT key,amount,direction,pinned FROM nutrient_targets WHERE user_id=? ORDER BY rowid",
       user,
     );
-  // Both routes use the same rollup. Only aggregate fields can leave via widget credentials.
+  // Both routes use the same rollup. The widget separately adds logging status and overdue reminder names.
   function summary(
     goals: Record<string, unknown>[],
     rows: Record<string, unknown>[],
@@ -455,25 +456,48 @@ export function diary(
         : null,
     };
   }
-  async function totals() {
-    const [goals, rows, meals] = await db.batch<Record<string, unknown>>([
+  async function totals(widget = false) {
+    const [goals, rows, meals, reminders] = await db.batch<
+      Record<string, unknown>
+    >([
       goalsQuery(),
       targetsQuery(),
       sql(
-        "SELECT calories,protein,nutrients FROM entries WHERE user_id=? AND day=? AND deleted=0",
+        "SELECT calories,protein,nutrients,slot_id AS slotId FROM entries WHERE user_id=? AND day=? AND deleted=0",
         user,
         day,
       ),
+      ...(widget
+        ? [
+            sql(
+              "SELECT id,name,time,remind,remind_at FROM slots WHERE user_id=? AND remind=1 ORDER BY time,name",
+              user,
+            ),
+          ]
+        : []),
     ]);
-    return asShown(
-      summary(
-        goals.results,
-        rows.results,
-        (
-          meals.results as Pick<Meal, "calories" | "protein" | "nutrients">[]
-        ).map(decode),
+    const header: Partial<ReturnType<typeof widgetHeader>> = reminders
+      ? widgetHeader(
+          meals.results,
+          summarize(
+            reminders.results,
+            meals.results,
+            minutesOf(localTime(now, zone)),
+          ),
+        )
+      : {};
+    return {
+      ...header,
+      ...asShown(
+        summary(
+          goals.results,
+          rows.results,
+          (
+            meals.results as Pick<Meal, "calories" | "protein" | "nutrients">[]
+          ).map(decode),
+        ),
       ),
-    );
+    };
   }
   async function today() {
     const [goals, meals, saved, frequent, pantryRows, slotRows, targetRows] =
@@ -617,6 +641,9 @@ export function diary(
     // Chat apps leave the slot out when nobody named one. The iPhone app leaves
     // it out to mean No slot.
     slotByTime = false,
+    // The iPhone app sends when a meal was started, so a form left open past midnight
+    // is saved on its own day.
+    pastDays = false,
   ) {
     switch (action) {
       case "get_today":
@@ -847,6 +874,7 @@ export function diary(
       case "log_items":
       case "log_meal": {
         const args = schemas[action].parse(input);
+        const anyDay = pastDays && !!args.eaten;
         const original =
           reviewedVersion === undefined
             ? await originalRequest(args)
@@ -862,11 +890,12 @@ export function diary(
         const committed = async () =>
           (
             await sql(
-              "SELECT id FROM entries WHERE user_id=? AND id IN (SELECT value FROM json_each(?)) AND original=? AND day=? AND deleted=0",
+              "SELECT id FROM entries WHERE user_id=? AND id IN (SELECT value FROM json_each(?)) AND original=? AND (day=? OR ?) AND deleted=0",
               user,
               requestIds(),
               original,
               day,
+              +anyDay,
             ).all<{ id: string }>()
           ).results.map((r) => r.id);
         // Midnight or a trip can put a retry on another day than its meal. Say so,
@@ -931,9 +960,11 @@ export function diary(
           if (prior.length) return reply(prior);
           throw await refuse("Use a shorter request ID for this regular.");
         }
-        const eaten =
-          "eaten" in args && args.eaten ? new Date(args.eaten) : now;
-        if (localDay(eaten, zone) !== day) {
+        let eaten = args.eaten ? new Date(args.eaten) : now;
+        // A phone's clock may be ahead.
+        if (anyDay && eaten > now) eaten = now;
+        const on = localDay(eaten, zone);
+        if (on !== day && !anyDay) {
           // After a trip, today's own meal can fall on another day here.
           const prior = await committed();
           if (prior.length) return reply(prior);
@@ -965,7 +996,7 @@ export function diary(
                 ? " AND EXISTS(SELECT 1 FROM regulars WHERE user_id=?1 AND name=?10 COLLATE BINARY AND version=?11)"
                 : ""),
             user,
-            day,
+            on,
             eaten.toISOString(),
             original,
             slot,

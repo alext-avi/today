@@ -114,6 +114,7 @@ struct CheckTargetIntent: AppIntent {
           return "Couldn’t confirm the change. Check Today."
         }
         let summary = try JSONDecoder().decode(Summary.self, from: body)
+          .keepingReminders(from: SummaryStore().cached())
         defaults?.set(
           String(decoding: try JSONEncoder().encode(summary), as: UTF8.self), forKey: "today")
         WidgetCenter.shared.reloadAllTimelines()

@@ -1,7 +1,7 @@
 appId: com.alexanderjthomas.today
 ---
 - launchApp
-- tapOn: "New to Today? Use an invite"
+- tapOn: "New to nack? Use an invite"
 - assertVisible: "Start your diary"
 - tapOn: "I already have a diary"
 - assertVisible: "Welcome back"

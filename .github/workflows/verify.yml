@@ -82,6 +82,8 @@ jobs:
         run: |
           xcrun swiftc -parse-as-library targets/widget/_shared/Pace.swift ../test/SummarySmoke.swift -o "$RUNNER_TEMP/SummarySmoke"
           "$RUNNER_TEMP/SummarySmoke"
+          xcrun swiftc -parse-as-library targets/widget/_shared/Pace.swift targets/widget/Header.swift targets/widget/Lines.swift ../test/HeaderSmoke.swift -o "$RUNNER_TEMP/HeaderSmoke"
+          "$RUNNER_TEMP/HeaderSmoke"
       - run: npx expo export --platform ios
       - run: npx expo prebuild -p ios --no-install
       - run: cd ios && pod install
