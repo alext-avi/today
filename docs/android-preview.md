@@ -25,3 +25,14 @@ Run `npm run android:preview --prefix mobile`. The script starts the emulator on
 The local Pixel 8 profile uses the Android 15 ARM64 standard image and Expo Go 55.0.7. Dismiss Expo Go’s developer tip if shown. For the automated test, start the seeded preview, open the demo diary and run `npm run test:android --prefix mobile` from the worktree root with Maestro and JDK 21 installed. Screenshots and logs follow the existing build catalog.
 
 The test checks the seeded totals, logs Test oats, edits its calories, removes it and verifies the original count and calorie balance.
+
+## Android debug APK
+
+This is a development build with its own package, separate from Expo Go. It still needs Metro and the local demo server. Stop any running preview first. The build uses an ARM64 emulator, JDK 21 and Android SDK 36. The Gradle override applies only to this command.
+
+1. Run `npm run build:android --prefix mobile` to generate the native project and archive the APK.
+2. Run `npm run android:apk --prefix mobile` to install on Today_Preview, forward the local ports and open the app. Keep the terminal open.
+3. Open the demo diary. In another terminal run `npm run test:android:apk --prefix mobile`.
+4. Run `npm run test:android:release --prefix mobile` to verify a production JavaScript export excludes the local client. Android release builds show an unavailable message until Google sign-in is integrated.
+
+The debug package has its own local storage. Neither preview uses real accounts. Never distribute the debug APK.
