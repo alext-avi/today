@@ -178,27 +178,8 @@ const cookies = (r) =>
     .getSetCookie()
     .map((v) => v.split(";")[0])
     .join("; ");
-async function connect(
-  person,
-  scope = "diary:read diary:write offline_access",
-  client,
-  approved = async () => {},
-) {
-  move();
-  const { client_id } =
-    client ??
-    (await read(
-      "/oauth/register",
-      json({
-        client_name: "Today integration check",
-        redirect_uris: [redirect_uri],
-        token_endpoint_auth_method: "none",
-        grant_types: ["authorization_code", "refresh_token"],
-        response_types: ["code"],
-      }),
-      201,
-    ));
-  const verifier = hash(randomUUID()).digest("base64url");
+// What someone does on the web pages, up to the page that asks for permission.
+async function ask(client_id, scope, verifier = randomUUID(), tries = "") {
   const qs = new URLSearchParams({
     response_type: "code",
     redirect_uri,
@@ -209,23 +190,57 @@ async function connect(
     code_challenge: hash(verifier).digest("base64url"),
     scope,
   });
-  const page = await request("/authorize?" + qs);
-  const cookie = cookies(page);
+  const page = await request("/authorize?" + qs + tries);
   const html = await page.text();
-  assert.equal(
-    html.includes("change goals"),
-    scope.includes("diary:write"),
+  const handle = html.match(/name="handle" value="([^"]+)"/)?.[1];
+  const client = html.match(/name="client" value="([^"]+)"/)?.[1];
+  const form = (headers, decision = "allow") => ({
+    method: "POST",
+    headers: { origin: base, ...headers },
+    body: new URLSearchParams({ handle, client, decision }),
+  });
+  return { state: qs.get("state"), cookie: cookies(page), html, form };
+}
+const newClient = () =>
+  read(
+    "/oauth/register",
+    json({
+      client_name: "Today integration check",
+      redirect_uris: [redirect_uri],
+      token_endpoint_auth_method: "none",
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+    }),
+    201,
+  );
+const says = async (response, words) =>
+  assert.match(await response.text(), words);
+async function connect(
+  person,
+  scope = "diary:read diary:write offline_access",
+  client,
+  approved = async () => {},
+  tries,
+) {
+  move();
+  const { client_id } = client ?? (await newClient());
+  const verifier = hash(randomUUID()).digest("base64url");
+  const { state, cookie, html, form } = await ask(
+    client_id,
+    scope,
+    verifier,
+    tries,
+  );
+  assert.match(
+    html,
+    scope.includes("diary:write")
+      ? /can see and change all of these/
+      : /can’t change anything/,
     "consent describes the access",
   );
   assert.ok(!/owner key|GitHub/i.test(html));
-  const handle = html.match(/name="handle" value="([^"]+)"/)?.[1];
-  const form = (headers) => ({
-    method: "POST",
-    headers: { origin: base, ...headers },
-    body: new URLSearchParams({ handle, decision: "allow" }),
-  });
-  const stale = await request("/authorize", form({}), 400);
-  assert.match(await stale.text(), /approve within 10 minutes/);
+  // Without this browser's cookie, a sign-in that still waits belongs to another one.
+  await says(await request("/authorize", form({}), 400), /Finish where you/);
   const toApple = await request("/authorize", form({ cookie }), 302);
   const target = new URL(toApple.headers.get("location"));
   assert.equal(target.searchParams.get("scope"), null);
@@ -234,15 +249,17 @@ async function connect(
   );
   const path = back.pathname + back.search;
   // Another browser can't finish this sign-in.
-  await request(path, {}, 400);
+  await says(await request(path, {}, 400), /Finish where you started/);
   const response = await fetch(base + path, {
     headers: { cookie: cookies(toApple) },
     redirect: "manual",
   });
   if (response.status !== 302) return { response };
-  await request(path, { headers: { cookie: cookies(toApple) } }, 400);
+  // The sign-in is over, with or without its cookie.
+  for (const headers of [{ cookie: cookies(toApple) }, {}])
+    await says(await request(path, { headers }, 400), /link has expired/);
   const callback = new URL(response.headers.get("location"));
-  assert.equal(callback.searchParams.get("state"), qs.get("state"));
+  assert.equal(callback.searchParams.get("state"), state);
   await approved();
   const token = await read("/oauth/token", {
     method: "POST",
@@ -258,11 +275,117 @@ async function connect(
   assert.ok(token.access_token);
   return { ...token, client_id };
 }
+assert.equal(
+  (await read("/.well-known/oauth-protected-resource/mcp")).resource_name,
+  "nackly",
+);
 const stranger = "stranger-" + randomUUID();
 const refused = await connect(stranger);
 assert.equal(refused.response.status, 403);
-assert.match(await refused.response.text(), /no Today account/);
+assert.match(await refused.response.text(), /Start on your iPhone first/);
 const token = await connect(sub);
+// A registration that arrives for an early page's last try, whose count stays in the address.
+const late = await connect(
+  sub,
+  undefined,
+  undefined,
+  undefined,
+  "&today_try=2",
+);
+assert.ok(late.access_token);
+{
+  move();
+  const { client_id } = await newClient();
+  const refusal = (response, state) => {
+    const [seconds, href] = response.headers.get("refresh").split(";url=");
+    assert.equal(seconds, "2");
+    const back = new URL(href);
+    assert.equal(back.origin + back.pathname, redirect_uri);
+    assert.equal(back.searchParams.get("error"), "access_denied");
+    assert.equal(back.searchParams.get("state"), state);
+  };
+  const cancelled = /Nothing was connected.*Today integration check/;
+  // Cancelled at Today.
+  const first = await ask(client_id, "diary:read");
+  const deny = first.form({ cookie: first.cookie }, "deny");
+  const denied = await request("/authorize", deny);
+  refusal(denied, first.state);
+  await says(denied, cancelled);
+  await says(await request("/authorize", deny, 400), /link has expired/);
+  // Cancelled at Apple.
+  const second = await ask(client_id, "diary:read");
+  const toApple = await request(
+    "/authorize",
+    second.form({ cookie: second.cookie }),
+    302,
+  );
+  const { searchParams } = new URL(toApple.headers.get("location"));
+  const back = await request(
+    "/apple/callback?error=user_cancelled_authorize&state=" +
+      searchParams.get("state"),
+    { headers: { cookie: cookies(toApple) } },
+  );
+  refusal(back, second.state);
+  await says(back, cancelled);
+  // Another site can't answer for the person.
+  const forged = second.form({ origin: "https://evil.example" });
+  await request("/authorize", forged, 403);
+  // A registration that hasn't arrived: two more tries by itself, then it stops.
+  const asked = new URLSearchParams({
+    response_type: "code",
+    redirect_uri,
+    client_id: "not-here-yet",
+    state: "a b",
+    resource,
+    code_challenge_method: "S256",
+    code_challenge: "a".repeat(43),
+    scope: "diary:read offline_access",
+  });
+  let path = "/authorize?" + asked;
+  for (const n of ["1", "2"]) {
+    const early = await request(path, {}, 400);
+    assert.deepEqual(early.headers.getSetCookie(), []);
+    // The button repeats this try instead of using up the next.
+    const html = await early.text();
+    assert.match(html, /One moment/);
+    assert.ok(html.includes(`href="${path.replaceAll("&", "&#38;")}"`));
+    const [seconds, next] = early.headers.get("refresh").split(";url=");
+    // Both together outlast the minute a registration can take.
+    assert.ok(seconds * 2 > 60);
+    path = next;
+    // Everything the client asked for is still there.
+    const again = new URL(path, base).searchParams;
+    assert.equal(again.get("today_try"), n);
+    again.delete("today_try");
+    assert.deepEqual([...again], [...asked]);
+  }
+  const last = await request(path, {}, 400);
+  assert.equal(last.headers.get("refresh"), null);
+  await says(last, /doesn’t know this app/);
+  // Then the person is asked to wait.
+  for (let n = 0; n < 30; n++) {
+    const page = await fetch(base + "/authorize?client_id=x");
+    if (page.status === 429) {
+      await says(page, /Wait an hour/);
+      break;
+    }
+    assert.ok(n < 20, "opening the page has an hourly limit");
+  }
+  // Each failure has its own label in the records.
+  const { events } = await read("/operator/diagnostics", { headers: operator });
+  const seen = new Set(events.map((e) => e.operation));
+  for (const name of [
+    "authorize_browser",
+    "authorize_expired",
+    "authorize_unknown",
+    "callback_browser",
+    "callback_expired",
+  ])
+    assert.ok(seen.has(name), name + " is recorded");
+  console.log(
+    "Cancelled, late, early and misplaced sign-ins explain themselves",
+  );
+}
 async function rpc(method, params, bearer = token.access_token, status = 200) {
   const data = json({ jsonrpc: "2.0", id: 1, method, params });
   const response = await request(

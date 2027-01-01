@@ -1,6 +1,11 @@
 appId: com.alexanderjthomas.today
 ---
 - launchApp
+- tapOn: "New to nackly? Use an invite"
+- assertVisible: "Start your diary"
+- tapOn: "I already have a diary"
+- assertVisible: "Welcome back"
+- tapOn: "Connection details"
 - assertVisible: "http://127.0.0.1:4187"
 - tapOn: "Open demo diary"
 - assertVisible: "Welcome, Demo"
@@ -24,6 +29,7 @@ appId: com.alexanderjthomas.today
 - tapOn: "Copy address"
 - assertVisible: "Copied"
 - tapOn: "Close setup"
+- assertVisible: "nackly"
 - assertVisible: "2,200"
 - tapOn: ".*Quick add"
 - tapOn:

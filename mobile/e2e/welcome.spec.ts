@@ -90,7 +90,7 @@ test("every screen can be skipped and shows its connection status", async ({
     route.fulfill({ json: { firstName: null, access: [] } }),
   );
   await page.goto("/#welcome?watch=paired&widgets=2");
-  await expect(heading(page, "Welcome to Today")).toBeVisible();
+  await expect(heading(page, "Welcome to nackly")).toBeVisible();
   await shot("welcome-goals");
   await button(page, "Skip for now").click();
   await expect(heading(page, "Count your activity")).toBeVisible();
@@ -102,14 +102,14 @@ test("every screen can be skipped and shows its connection status", async ({
   await expect(page.getByText(/two eggs and sourdough/)).toBeVisible();
   await shot("welcome-chat");
   await button(page, "Next").click();
-  await expect(page.getByText("“Log a meal in Today”")).toBeVisible();
+  await expect(page.getByText("“Log a meal in nackly”")).toBeVisible();
   await shot("welcome-siri");
   await button(page, "Next").click();
   await expect(page.getByText(/isn’t installed on it yet/)).toBeVisible();
   await shot("welcome-watch");
   await button(page, "Next").click();
   await expect(
-    page.getByText("✓ 2 Today widgets on this iPhone"),
+    page.getByText("✓ 2 nackly widgets on this iPhone"),
   ).toBeVisible();
   await shot("welcome-widgets");
   await button(page, "Back").click();
@@ -134,7 +134,7 @@ test("a failed check or refused Health access is never shown as connected", asyn
   await expect(page.getByText("Couldn’t check your widgets")).toBeVisible();
   await page.getByLabel("Export food diary").click();
   await expect(page.getByRole("alert")).toContainText("Health app");
-  await expect(page.getByText(/Health is blocking Today/)).toBeVisible();
+  await expect(page.getByText(/Health is blocking nackly/)).toBeVisible();
   await expect(page.getByLabel("Export food diary")).not.toBeChecked();
   await button(page, "Close setup").click();
   await expect(page.getByText("Welcome closed")).toBeVisible();
@@ -355,5 +355,5 @@ test("a session revoked during setup signs the person out", async ({
   );
   await button(page, "Review setup").click();
   await expect(page.getByText(/You’ve been signed out/)).toBeVisible();
-  await expect(heading(page, "Welcome to Today")).toHaveCount(0);
+  await expect(heading(page, "Welcome to nackly")).toHaveCount(0);
 });

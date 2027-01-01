@@ -19,6 +19,11 @@ test("text tokens meet 4.5:1 in both appearances", () => {
       .soft((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), fg + " on " + bg)
       .toBeGreaterThanOrEqual(4.5);
   };
+  // Links in the app. The connect page has the colors of Coast.
+  for (const p of Object.values(light))
+    for (const bg of [p.paper, p.soft]) check(p.green, bg);
+  for (const p of Object.values(night))
+    for (const bg of [p.paper, p.soft]) check(p.mint, bg);
   for (const colors of [light, night])
     for (const p of Object.values(colors)) {
       for (const bg of [p.paper, p.surface, p.soft])

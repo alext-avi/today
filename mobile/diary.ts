@@ -351,6 +351,7 @@ export async function api<T = Today>(
             ? " · Ref " +
               response.headers.get("X-Today-Request-Id")!.slice(0, 8)
             : ""),
+        data.code,
       );
     return data;
   } catch (e) {
@@ -611,7 +612,7 @@ export async function setAlerts(
     return;
   }
   if (!(await native.enableSlotAlerts(true)))
-    throw Error("Allow Today notifications in iOS Settings.");
+    throw Error("Allow nackly notifications in iOS Settings.");
   await scheduleSlots(d, key);
 }
 export async function scheduleSlots(d: Today, key: string) {
@@ -684,7 +685,7 @@ export async function forgetDevice() {
 // install, clear them so the phone's next owner doesn't open someone's diary.
 export async function restore(): Promise<Session | null> {
   const session = await secret.read().catch(() => {
-    throw Error("Unlock your iPhone, then open Today again.");
+    throw Error("Unlock your iPhone, then open nackly again.");
   });
   if (preview || (await Storage.getItem("installed"))) return session;
   await forgetDevice();

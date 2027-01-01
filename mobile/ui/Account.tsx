@@ -228,7 +228,7 @@ export function Account({
   ...props
 }: Props & {
   changed: () => Promise<void>;
-  leave: () => Promise<void>;
+  leave: (deleted?: boolean) => Promise<void>;
 }) {
   const { token, busy, run, error } = props;
   const { s } = useTheme();
@@ -261,7 +261,7 @@ export function Account({
               if (e instanceof SignedOut) throw e;
               return confirm(
                 "Sign out without a connection?",
-                "Today couldn’t be reached. This iPhone will be cleared, but its access stays active until you revoke it from another iPhone or it goes unused for 180 days.",
+                "nackly couldn’t be reached. This iPhone will be cleared, but its access stays active until you revoke it from another iPhone or it goes unused for 180 days.",
                 "Sign out",
                 () => void run(leave, true),
               );
@@ -339,7 +339,7 @@ export function Account({
                 await api(token, "delete_account", {
                   confirm: "delete my account",
                 });
-                await leave();
+                await leave(true);
               }, true),
           )
         }

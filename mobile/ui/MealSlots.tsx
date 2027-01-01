@@ -139,7 +139,7 @@ export function MealSlots({
               Notifications show the slot name.{" "}
               {pushAvailable
                 ? "Push checks your diary before sending."
-                : "Local alerts use the last sync and may miss changes logged elsewhere. Open Today every few days to refresh."}
+                : "Local alerts use the last sync and may miss changes logged elsewhere. Open nackly every few days to refresh."}
             </Text>
           </>
         )}
