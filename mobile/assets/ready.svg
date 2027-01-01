@@ -1,7 +1,7 @@
-<!-- The word nack in the icon's lettering, on the theme's green. SignIn.tsx shows each
-     layer below as a picture of its own in the theme's color: word.png and lines.png
-     (the box 0 120 390 112) and wave.png (0 305 390 32), at three times that size.
-     It draws the cursor itself, because that blinks. -->
+<!-- The word nack in the icon's lettering, on the theme's green. ui/Ready.tsx shows each
+     layer below as a picture of its own: word.png and lines.png (the box 0 120 390 112)
+     and wave.png (0 305 390 32), at three times that size. The word is always white, and
+     the other two get the theme's color. It draws the cursor itself, because that blinks. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 337">
   <rect width="390" height="337" fill="#13567a"/>
   <path id="wave" fill="#eef6fb" d="M0 310C52 306 105 323 174 330C246 337 315 330 390 306V337H0Z"/>
