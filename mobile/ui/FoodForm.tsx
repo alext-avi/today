@@ -218,13 +218,17 @@ export function FoodForm({
   );
   function changeUnit(unit: Unit) {
     const { amount, per, unit: before } = measure!;
+    if (unit === before) return;
     const known = [draft.calories, ...Object.values(nutrients)].some((v) =>
       v.trim(),
     );
     const next = String(usual(unit));
-    // From pieces to weight, earlier numbers mean something else. Start both again, but
-    // keep an amount that was typed first.
+    // Nutrition for an egg says nothing about a cup, so ask for it again. From pieces to
+    // weight, start both amounts again too, but keep an amount that was typed first.
+    if (known) setEditing(true);
     change({
+      calories: "",
+      nutrients: {},
       measure:
         usual(before) === usual(unit)
           ? { unit, amount, per }

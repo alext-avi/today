@@ -49,15 +49,31 @@ test("add by hand, change the amount with buttons and typing, cancel and delete"
   // Weighed food starts from what labels give.
   await expect(field(page, "Amount in g")).toHaveValue("100");
   await expect(field(page, "These values are for · g")).toHaveValue("100");
-  // Changing from pieces to weight starts both amounts again.
+  // Nutrition given for one unit says nothing about another, so it is asked for again.
+  const use = async (from: string, to: string) => {
+    await button(page, "Unit, " + from).click();
+    await page.getByRole("radio", { name: to, exact: true }).click();
+  };
   await field(page, "Calories · kcal").fill("165");
-  await button(page, "Unit, g").click();
-  await page.getByRole("radio", { name: "slice", exact: true }).click();
-  await field(page, "Amount in slices").fill("2");
-  await button(page, "Unit, slice").click();
-  await page.getByRole("radio", { name: "g", exact: true }).click();
-  await expect(field(page, "Amount in g")).toHaveValue("100");
+  await field(page, "Protein · g").fill("31");
+  await use("g", "g");
   await expect(total(page)).toContainText("165 kcal");
+  await button(page, "Hide nutrition fields").click();
+  await use("g", "cup");
+  await expect(field(page, "Calories · kcal")).toHaveValue("");
+  await expect(field(page, "Protein · g")).toHaveValue("");
+  await expect(total(page)).toContainText("Add calories");
+  await expect(button(page, "Log meal")).toBeDisabled();
+  await field(page, "Calories · kcal").fill("200");
+  await use("cup", "slice");
+  await expect(button(page, "Log meal")).toBeDisabled();
+  await field(page, "Calories · kcal").fill("80");
+  await field(page, "Amount in slices").fill("2");
+  // Changing from pieces to weight starts both amounts again.
+  await use("slice", "g");
+  await expect(field(page, "Amount in g")).toHaveValue("100");
+  await expect(button(page, "Log meal")).toBeDisabled();
+  await field(page, "Calories · kcal").fill("165");
   await field(page, "Protein · g").fill("31");
   await field(page, "Amount in g").fill("170");
   await expect(total(page)).toContainText("281 kcal");
@@ -219,6 +235,30 @@ test("a lost reply keeps what was typed and logs once, and an older server gets 
   expect(sent[2]).not.toHaveProperty("portion");
 });
 
+test("a slow save can't be canceled, and doesn't close a food opened since", async ({
+  page,
+}) => {
+  await page.goto("/");
+  let answer = () => {};
+  const waited = new Promise<void>((r) => (answer = r));
+  await page.route("**/v1/log_meal", async (r) => {
+    await waited;
+    await r.continue();
+  });
+  await button(page, /Quick add/).click();
+  await field(page, "Food").fill("Test slow");
+  await field(page, "Calories · kcal").fill("80");
+  await button(page, "Log meal").click();
+  await expect(button(page, "Cancel")).toBeDisabled();
+  await page.getByLabel("Close", { exact: true }).click();
+  await button(page, /Quick add/).click();
+  await field(page, "Food").fill("Test next");
+  answer();
+  await expect(page.getByTestId("meal-Test slow")).toBeAttached();
+  await expect(button(page, "Cancel")).toBeEnabled();
+  await expect(field(page, "Food")).toHaveValue("Test next");
+});
+
 test("a favorite keeps its reference, and changing it leaves the diary alone", async ({
   page,
 }) => {
@@ -278,6 +318,14 @@ test("a pantry item changes by its amount, and a broken saved portion is not tru
   for (const [portion, opens] of [
     [day.pantry[0].portion, false],
     [{ ...day.pantry[0].portion, amount: "150" }, true],
+    // Well formed, but not what the item shows.
+    [
+      {
+        ...day.pantry[0].portion,
+        reference: { amount: 100, calories: 200, nutrients: { protein: 3 } },
+      },
+      true,
+    ],
   ]) {
     day.pantry[0].portion = portion;
     await page.evaluate(

@@ -186,6 +186,60 @@ test("a client that sends only text and totals keeps a portion that still fits a
   assert.equal((await edit({ serving: "1 bowl" })).portion, undefined);
 });
 
+test("a client that sends protein alone can't leave a reference without the other nutrients", async () => {
+  const { d } = setup();
+  const known = { ...eggs.reference, nutrients: { protein: 12, fiber: 3 } };
+  const before = food({ ...eggs, reference: known });
+  const { nutrients, ...sent } = food({
+    ...eggs,
+    reference: { ...known, nutrients: { protein: 12 } },
+  });
+  const alone = { ...sent, protein: 12 };
+  await d.apply("log_meal", { ...before, id });
+  await assert.rejects(d.apply("update_meal", { ...alone, id, revision: 1 }), {
+    message: /portion/,
+  });
+  for (const [action, more] of [
+    ["save_meal", {}],
+    ["save_pantry", { available: true }],
+  ]) {
+    await d.apply(action, { ...before, ...more, name: "Eggs" });
+    await assert.rejects(
+      d.apply(action, { ...alone, ...more, name: "Eggs" }),
+      { message: /portion/ },
+      action,
+    );
+  }
+  const day = await d.today();
+  for (const [kept] of [day.entries, day.saved, day.pantry])
+    assert.deepEqual(kept.portion, before.portion);
+});
+
+test("a frequent food takes the newest reference that still fits it", async () => {
+  const { d } = setup();
+  const per100 = (calories, amount = 1) => {
+    const reference = { amount: 100, calories, nutrients: {} };
+    return { amount, unit: "g", reference };
+  };
+  const log = (portion, n) =>
+    d.apply("log_meal", {
+      ...food(portion),
+      id: "portion-00" + n,
+      eaten: `2026-12-28T1${n}:00:00Z`,
+    });
+  // Both show 2 kcal for 1 g.
+  await log(per100(199), 1);
+  await log(per100(165), 2);
+  // An older client made the newest one the same food, and its reference is for 3 g.
+  await log(per100(165, 3), 3);
+  const { portion, ...plain } = food(per100(165));
+  await d.apply("update_meal", { ...plain, id: "portion-003", revision: 1 });
+  const { frequent } = await d.today();
+  assert.equal(frequent.length, 1);
+  assert.deepEqual(frequent[0].portion, portion);
+  assert.ok(!("portions" in frequent[0]));
+});
+
 test("a regular keeps its portion, logs it and leaves earlier meals alone", async () => {
   const { db, d } = setup();
   const saved = async () => (await d.today()).saved[0];

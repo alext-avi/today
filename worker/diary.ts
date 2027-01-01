@@ -245,6 +245,18 @@ function current<
     ...(data && describes(data, food) ? { portion: data } : {}),
   };
 }
+// A food logged several times, with the newest portion that still fits it.
+function newest<T extends Parameters<typeof current>[0]>(
+  food: T,
+  portions: string,
+) {
+  const logged: { eaten: string; portion: unknown }[] = JSON.parse(portions);
+  logged.sort((a, b) => b.eaten.localeCompare(a.eaten));
+  const portion = logged.find(
+    (m) => current({ ...food, ...m }).portion,
+  )?.portion;
+  return current({ ...food, portion });
+}
 // Chat apps and meal chat read the same from the serving text and totals.
 export function withoutPortions<T extends object>(value: T): T {
   const { portions, ...rest } = value as Record<string, unknown>;
@@ -577,7 +589,7 @@ export function diary(
           user,
         ),
         sql(
-          "SELECT description,serving,calories,protein,nutrients,estimated,max(portion) AS portion FROM entries WHERE user_id=? AND day BETWEEN ? AND ? AND deleted=0 GROUP BY description,serving,calories,protein,nutrients,estimated HAVING count(*)>=2 ORDER BY count(*) DESC,max(eaten) DESC LIMIT 5",
+          "SELECT description,serving,calories,protein,nutrients,estimated,json_group_array(json_object('eaten',eaten,'portion',json(portion))) FILTER (WHERE portion IS NOT NULL) AS portions FROM entries WHERE user_id=? AND day BETWEEN ? AND ? AND deleted=0 GROUP BY description,serving,calories,protein,nutrients,estimated HAVING count(*)>=2 ORDER BY count(*) DESC,max(eaten) DESC LIMIT 5",
           user,
           recent,
           day,
@@ -666,8 +678,12 @@ export function diary(
             ? { ...item, slotId }
             : item,
       ),
-      frequent: (frequent.results as Omit<Meal, "eaten">[]).map((m) => ({
-        ...current(m),
+      frequent: (
+        frequent.results as (Omit<Meal, "eaten" | "portion"> & {
+          portions: string;
+        })[]
+      ).map(({ portions, ...m }) => ({
+        ...newest(m, portions),
         estimated: !!m.estimated,
       })),
       // Tells the app that it may send one.
@@ -867,7 +883,6 @@ export function diary(
       case "save_pantry":
       case "save_meal": {
         const { name, ...item } = schemas[action].parse(input);
-        checkPortion(item);
         const table = action === "save_meal" ? "regulars" : "pantry_items";
         if (item.protein !== undefined && item.nutrients === undefined) {
           const previous = await sql(
@@ -878,6 +893,7 @@ export function diary(
           const prior = library(previous.results, action === "save_pantry")[0];
           if (prior) preserveNutrients(item, prior.nutrients);
         }
+        checkPortion(item);
         // This action can't show or send several foods or a default slot. Keep the
         // slot, and leave replacing the foods to save_items.
         const regular = action === "save_meal";
@@ -1106,7 +1122,6 @@ export function diary(
             : schemas.remove_meal.parse(input);
         const replacement =
           action === "update_meal" ? schemas.update_meal.parse(input) : null;
-        if (replacement) checkPortion(replacement);
         // An older editor sends protein alone and cannot display other nutrients.
         // An explicit map is a full replacement, including {} to clear all values.
         if (
@@ -1127,6 +1142,7 @@ export function diary(
               decode({ nutrients: raw }).nutrients,
             );
         }
+        if (replacement) checkPortion(replacement);
         const update = replacement
           ? [
               "description=?,serving=?,calories=?,protein=?,nutrients=?,estimated=?,portion=coalesce(?,portion)",

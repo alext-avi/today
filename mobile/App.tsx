@@ -457,6 +457,7 @@ function Dashboard() {
     exp = write,
   ) {
     if (action !== "today") setSaving(true);
+    const food = requestId.current;
     let d = await api(k, action, input);
     setData(d);
     // The meal is on an earlier day, so today's diary doesn't show it.
@@ -483,7 +484,9 @@ function Dashboard() {
       // Only the panel that sent the change closes, not one opened since or goals
       // edited since.
       setPanel((now) =>
-        now !== panel || (now === "goals" && form.current !== goalForm)
+        now !== panel ||
+        requestId.current !== food ||
+        (now === "goals" && form.current !== goalForm)
           ? now
           : [
                 "save_pantry",
@@ -956,7 +959,14 @@ function Dashboard() {
         </Text>
       )}
       <View style={s.row}>
-        <Button muted text="Cancel" largest={1.5} press={closePanel} />
+        {/* It can't take back a save that is on its way. */}
+        <Button
+          muted
+          text="Cancel"
+          largest={1.5}
+          press={closePanel}
+          disabled={saving}
+        />
         <View style={{ flex: 1 }}>
           <Button
             text={text}

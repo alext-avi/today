@@ -20,7 +20,7 @@ import {
   type Activity,
   type Reading,
 } from "./activity";
-import type { Portion } from "./portion";
+import { describes, units, type Portion } from "./portion";
 import { exportChanges, exportsInTurn } from "./health";
 import { Platform } from "react-native";
 import { requireOptionalNativeModule } from "expo-modules-core";
@@ -428,21 +428,23 @@ export function cachedToday(raw: string | null): Today | null {
     )
       return null;
     const above = (n: unknown) => Number.isFinite(n) && (n as number) > 0;
-    const validPortion = (p?: Portion) =>
+    const validPortion = ({ portion: p, ...v }: Omit<Food, "protein">) =>
       p === undefined ||
       (!!p &&
         above(p.amount) &&
-        text(p.unit) &&
+        units.includes(p.unit) &&
         !!p.reference &&
         above(p.reference.amount) &&
         Number.isFinite(p.reference.calories) &&
         !!p.reference.nutrients &&
-        validMap(p.reference.nutrients));
+        validMap(p.reference.nutrients) &&
+        // The editor shows and saves what the reference says.
+        describes(p, { ...v, nutrients: v.nutrients ?? {} }));
     const item = (v: Omit<Food, "protein">) =>
       v &&
-      validPortion(v.portion) &&
       Number.isFinite(v.calories) &&
       validMap(v.nutrients) &&
+      validPortion(v) &&
       text(v.description) &&
       text(v.serving) &&
       typeof v.estimated === "boolean";
