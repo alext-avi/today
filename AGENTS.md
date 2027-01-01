@@ -26,7 +26,7 @@ A calorie and nutrient diary for several people on one deployment. One Cloudflar
 | `mobile/modules/today/ios/` | Expo native module `TodayNative`: HealthKit, widget snapshot, Watch link |
 | `mobile/targets/` | Widget, Watch app and watch-face complications (built by `@bacons/apple-targets`) |
 | `scripts/` | Local preview server, simulator and Maestro harness, local secrets, operator CLIs for invites and diagnostics, `codex-review.mjs`, `antigravity-review.mjs`, `pr-ready.mjs` readiness check |
-| `.claude/agents/`, `.claude/skills/` | Claude's review agents, and the steps for a ticket and for feedback |
+| `.claude/agents/`, `.claude/skills/` | Claude's review agents, the copywriter's instructions, and the steps for a ticket and for feedback |
 | `.agents/skills/codex-review/SKILL.md` | Codex's instructions for its code and cost review |
 | `.agents/agents/` | Antigravity's review agents |
 | `test/` | `*.test.mjs` unit tests (node:test against an in-memory SQLite D1 shim), `integration.mjs` (live local Worker), `apple.mjs` (stand-in for Apple) |
@@ -98,7 +98,7 @@ Break one of these and the change is wrong even if tests pass.
 
 ## How work moves
 
-1. The owner picks a ticket. Claude Code builds it (`.claude/skills/ticket`), and the agents in `.claude/agents` review it, one subject each.
+1. The owner picks a ticket. Claude Code builds it (`.claude/skills/ticket`), and the review agents in `.claude/agents` review it, one subject each. The copywriter is Grok on the Mac mini, with `.claude/agents/copywriter.md` as its instructions. It writes copy, and reviews only pull requests that add or change words people see in the app, widgets, Watch or Siri. Claude Code checks the lengths of its lines, and says in the pull request when the copy wasn't reviewed.
 2. When their reviews are finished, Codex reviews the code and the cost of running it, once: `node scripts/codex-review.mjs <number>`, from an up-to-date checkout of `main`, so that a change can't bring its own reviewer. Skip it when a pull request changes only `.md` files, `.claude/`, `.codex/` or `.agents/`.
 3. Claude Code fixes or answers every note (`.claude/skills/pr-feedback`). Codex reads again, once, only if it found a real blocker or medium problem. Its cost check, which is the same script, also runs again if the cost didn't fit, or if server code changed after it: `worker/`, `wrangler.jsonc` or `mobile/nutrients.ts`. One run covers both. Then Antigravity (Gemini) checks the documents and any changed screens, once per pull request, with `scripts/antigravity-review.mjs`. Its notes are answered like any others, but a missing report doesn't hold anything back.
 4. The pull request is **ready** when `node scripts/pr-ready.mjs <number>` prints READY for its latest commit. That is this repository's own rule: GitHub itself requires only the checks `build-date`, `worker`, `browser` and `ios`. The work ends there. A check that needs a real iPhone, a Watch or a live chat connection doesn't hold it back: list it under "Not tested" as a check after merging.
