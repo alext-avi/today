@@ -285,7 +285,14 @@ assert.equal(refused.response.status, 403);
 assert.match(await refused.response.text(), /Start on your iPhone first/);
 const token = await connect(sub);
 // A registration that arrives for an early page's last try, whose count stays in the address.
-await connect(sub, undefined, undefined, undefined, "&today_try=2");
+const late = await connect(
+  sub,
+  undefined,
+  undefined,
+  undefined,
+  "&today_try=2",
+);
+assert.ok(late.access_token);
 {
   move();
   const { client_id } = await newClient();
