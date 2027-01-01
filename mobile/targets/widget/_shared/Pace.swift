@@ -108,9 +108,10 @@ func spokenQuantity(_ value: Double, _ unit: String) -> String {
   return (shown == value.formatted() ? "" : "about ") + shown
 }
 // A total. With unknown amounts it's at least that, such as 12+, so it rounds down.
-func quantityTotal(_ value: Double, _ unit: String, unknown: Int) -> String {
+func quantityTotal(_ value: Double, _ unit: String, unknown: Int, plus: Bool = true) -> String {
   guard unknown > 0 else { return quantity(value, unit) }
-  return quantity(unit == "g" ? thousandths(value).rounded(.down) : value, unit) + "+"
+  return quantity(unit == "g" ? thousandths(value).rounded(.down) : value, unit)
+    + (plus ? "+" : "")
 }
 // What's left or over. From 1 g up it adds up with the two amounts shown beside it.
 func quantityGap(_ goal: Double, _ value: Double, _ unit: String) -> String {
@@ -129,8 +130,10 @@ struct DailyTarget: Codable {
   var label: String { nutrient?.label ?? key }
   var unit: String { nutrient?.unit ?? "" }
   // Beside the name "Calories", the number needs no unit.
-  var amounts: String {
-    quantityTotal(total, unit, unknown: unknown) + " / " + quantity(amount, unit)
+  var amounts: String { amounts(plus: true) }
+  // The Home Screen widgets leave out the plus. Their bar speaks the unknown count.
+  func amounts(plus: Bool) -> String {
+    quantityTotal(total, unit, unknown: unknown, plus: plus) + " / " + quantity(amount, unit)
       + (key == "calories" ? "" : " " + unit)
   }
   // A minimum that is met or a maximum that is passed.
