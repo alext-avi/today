@@ -46,6 +46,8 @@ test("voice favorite confirmation is conditional, atomic and never edits past me
   for (let i = 0; i < 2; i++) {
     const s = await log({ saved, slotId });
     assert.equal(s.calories, 310);
+    assert.equal(s.hasEntries, true);
+    assert.ok(!("missingSlots" in s));
     assert.ok(!("entries" in s));
   }
   await edit({ action: "create", name: "Other", food });
@@ -227,4 +229,36 @@ test("voice keeps identical favorite names and meal IDs independent across peopl
   await other("voice_log", { day, id, saved: { name, version } });
   assert.equal((await second.today()).calories, 700);
   assert.equal((await store.today()).calories, 310);
+});
+
+test("Siri totals, logging status and slot confirmation share a snapshot", async () => {
+  const { store, log } = await setup();
+  const apply = store.apply;
+  store.apply = async (...args) => {
+    const result = await apply(...args);
+    await apply("remove_meal", { id: "voice-001", revision: 1 });
+    return result;
+  };
+  const reply = await log({ food, slotId: "lunch" });
+  assert.equal((await store.today()).entries.length, 0);
+  assert.equal(reply.confirmedSlotId, "lunch");
+  assert.equal(reply.hasEntries, true);
+  assert.equal(reply.calories, 310);
+  assert.ok(
+    !("entries" in reply || "slots" in reply || "missingSlots" in reply),
+  );
+});
+
+test("Siri reports an empty day if the meal is already gone in the log snapshot", async () => {
+  const { store, log } = await setup();
+  const apply = store.apply;
+  store.apply = async (...args) => {
+    await apply(...args);
+    await apply("remove_meal", { id: "voice-001", revision: 1 });
+    return { ...(await store.today()), logged: [] };
+  };
+  const reply = await log({ food, slotId: "lunch" });
+  assert.equal(reply.calories, 0);
+  assert.equal(reply.hasEntries, false);
+  assert.equal(reply.confirmedSlotId, null);
 });

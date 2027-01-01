@@ -265,6 +265,34 @@ struct Summary: Codable {
   let protein: Double
   let goals: Goals?
   var targets: [DailyTarget]? = nil
+  var hasEntries: Bool?
+  var missingSlots: [String]?
+  var remindersAsOf: String?
+  // Limited replies omit reminders. An explicit empty list is authoritative.
+  // Unexpected changes can mean a meal was logged elsewhere, filling a slot.
+  func keepingReminders(
+    from previous: Summary?, filling slot: String? = nil, addedCalories: Int = 0,
+    addedProtein: Double = 0
+  ) -> Summary {
+    guard missingSlots == nil, let previous, previous.day == day, previous.zone == zone,
+      previous.calories == calories - addedCalories,
+      abs(previous.protein + addedProtein - protein) < 0.001
+    else { return self }
+    var copy = self
+    copy.remindersAsOf = previous.remindersAsOf ?? previous.asOf
+    copy.missingSlots = previous.missingSlots?.filter { $0 != slot }
+    return copy
+  }
+
+  // The Watch never needs reminder names, even when the widget fetched this snapshot.
+  var watchJSON: String {
+    var copy = self
+    copy.missingSlots = nil
+    copy.remindersAsOf = nil
+    copy.hasEntries = nil
+    guard let data = try? JSONEncoder().encode(copy) else { return "" }
+    return String(decoding: data, as: UTF8.self)
+  }
   var metrics: [DailyTarget] {
     var list = (targets ?? []).filter { $0.nutrient != nil && $0.amount > 0 }
     if let g = goals, g.calories > 0 {
@@ -311,10 +339,10 @@ struct Summary: Codable {
   // When these totals were fetched, if that was long enough ago to matter. Widgets
   // normally refresh about every 20 minutes. A timeline has an entry an hour on,
   // so a little under that still shows it when the phone and server clocks differ.
-  func staleSince(_ date: Date) -> Date? {
+  func staleSince(_ date: Date, timestamp: String? = nil) -> Date? {
     guard
       let time = try? Date(
-        asOf, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)),
+        timestamp ?? asOf, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)),
       date.timeIntervalSince(time) >= 55 * 60
     else { return nil }
     return time

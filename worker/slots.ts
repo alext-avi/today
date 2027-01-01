@@ -86,7 +86,7 @@ export function summarize(
     const remindAt = reminderTime(String(row.time), row.remind_at);
     return {
       id: row.id,
-      name: row.name,
+      name: String(row.name),
       time: row.time,
       revision: row.revision,
       customTime: row.remind_at !== null,

@@ -67,12 +67,12 @@ struct GoalsProvider: AppIntentTimelineProvider {
   func snapshot(for intent: ChooseGoals, in context: Context) async -> GoalsEntry {
     if context.isPreview { return placeholder(in: context) }
     return GoalsEntry(
-      today: DiaryEntry(date: Date(), summary: SummaryStore().cached()),
+      today: Provider(selected: chosen(intent)).snapshot(context),
       chosen: chosen(intent))
   }
   func timeline(for intent: ChooseGoals, in context: Context) async -> Timeline<GoalsEntry> {
     let base = await withCheckedContinuation { done in
-      Provider().getTimeline(in: context) { done.resume(returning: $0) }
+      Provider(selected: chosen(intent)).getTimeline(in: context) { done.resume(returning: $0) }
     }
     return Timeline(
       entries: base.entries.map { GoalsEntry(today: $0, chosen: chosen(intent)) },

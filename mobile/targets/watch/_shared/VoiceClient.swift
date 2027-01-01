@@ -83,7 +83,7 @@
     func menu() async throws -> VoiceMenu {
       try JSONDecoder().decode(VoiceMenu.self, from: await request(nil))
     }
-    func submit(_ cmd: VoiceRequest) async throws -> String {
+    func submit(_ cmd: VoiceRequest, slotName: String?, favoriteFood: VoiceFood?) async throws -> String {
       let data = try await request(cmd)
       if cmd.action != nil {
         if #available(iOS 16, *) { TodayShortcuts.updateAppShortcutParameters() }
@@ -99,8 +99,13 @@
       try VoiceSync.withSnapshot {
         try connection.validate(Self.current(), sent: true)
         // Only the decoded totals may cross into the shared widget and Watch store.
-        if let json = try? JSONEncoder().encode(summary), summary.valid(Date()),
-          SummaryStore().cached().map({ $0.asOf <= summary.asOf }) ?? true
+        let previous = SummaryStore().cached()
+        let filled = receipt.slot(for: cmd.slotId) == nil ? nil : slotName
+        let meal = cmd.food ?? favoriteFood
+        let updated = summary.keepingReminders(from: previous, filling: filled,
+          addedCalories: meal?.calories ?? 0, addedProtein: meal?.nutrients["protein"] ?? 0)
+        if let json = try? JSONEncoder().encode(updated), summary.valid(Date()),
+          previous.map({ $0.asOf <= summary.asOf }) ?? true
         {
           defaults?.set(String(decoding: json, as: UTF8.self), forKey: "today")
           WidgetCenter.shared.reloadAllTimelines()

@@ -6,9 +6,10 @@ final class WatchLink: NSObject, WCSessionDelegate {
   static let shared = WatchLink()
   private let defaults = UserDefaults(suiteName: group)
   private var context: [String: Any] {
-    let json = defaults?.string(forKey: "today") ?? ""
+    let cached = defaults?.string(forKey: "today") ?? ""
     // Pre-target Watch builds divide by the protein goal.
-    let summary = try? JSONDecoder().decode(Summary.self, from: Data(json.utf8))
+    let summary = try? JSONDecoder().decode(Summary.self, from: Data(cached.utf8))
+    let json = summary?.watchJSON ?? ""
     let needsTargets = summary?.goals?.protein == 0
     return [
       "today": needsTargets ? "" : json,

@@ -418,7 +418,7 @@ const routes = {
             who.kind === "widget" && request.method === "POST"
               ? widgetInput.safeParse(await readJson(request, 1024)).data
               : null;
-          const totals = await store.totals();
+          const totals = await store.totals(true);
           if (who.kind === "widget" && request.method === "POST") {
             const registration =
               device && who.parent
@@ -461,14 +461,20 @@ const routes = {
             // Tells a closed app to stop its hourly updates.
             if (saved.activity?.id !== (input as { id?: string }).id)
               throw new Conflict("Activity isn't counted.");
-            return json(asShown(saved));
+            return json({
+              ...asShown(saved),
+              hasEntries: saved.entries.length > 0,
+            });
           }
           const result = await store.apply(
             path === "/v1/set_target" ? "set_target" : "remove_target",
             input,
           );
           if (!("day" in result)) throw new Error();
-          return json(asShown(result));
+          return json({
+            ...asShown(result),
+            hasEntries: result.entries.length > 0,
+          });
         }
         const me = account(env, who);
         if (path === "/v1/account" && request.method === "GET")

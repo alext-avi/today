@@ -145,7 +145,10 @@ test("setup asks for a base goal, then for Health, and the day shows both parts"
   await expect(page.getByText("/ 2,340")).toBeVisible();
   await shot("activity-day");
   expect(await filled(page, "day-activity")).toBeCloseTo(640 / 2340, 2);
-  expect(JSON.parse(await page.evaluate("saved")).goals.calories).toBe(2340);
+  const snapshot = JSON.parse(await page.evaluate("saved"));
+  expect(snapshot.goals.calories).toBe(2340);
+  expect(snapshot.hasEntries).toBe((await today(page)).entries.length > 0);
+  expect(snapshot.missingSlots).toEqual([]);
   // Settings edits the base, not the day's total.
   await page.getByLabel("Settings", { exact: true }).click();
   await button(page, "Goals").click();
@@ -612,4 +615,32 @@ test("starting in the background waits until Today is open", async ({
     document.dispatchEvent(new Event("visibilitychange"));
   });
   await expect(page.getByText("/ 1,800")).toBeVisible();
+});
+
+test("widget snapshot includes an overdue empty slot", async ({ page }) => {
+  await phone(page, null);
+  const name = "Overdue breakfast";
+  const response = await page.request.post("/v1/save_slot", {
+    headers,
+    data: { name, time: "00:00", remind: true, remindAt: "00:00" },
+  });
+  expect(response.ok()).toBeTruthy();
+  const { id, revision } = (await response.json()).slots.find(
+    (s: { name: string }) => s.name === name,
+  );
+  try {
+    await page.goto("/");
+    await expect
+      .poll(
+        async () =>
+          JSON.parse((await page.evaluate<string>("saved")) || "{}")
+            .missingSlots,
+      )
+      .toContain(name);
+  } finally {
+    await page.request.post("/v1/remove_slot", {
+      headers,
+      data: { id, revision },
+    });
+  }
 });
