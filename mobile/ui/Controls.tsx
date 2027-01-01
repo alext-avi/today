@@ -39,6 +39,7 @@ export function Button({
   disabled = false,
   checked,
   expanded,
+  largest,
 }: {
   text: string;
   press: () => void;
@@ -48,6 +49,8 @@ export function Button({
   checked?: boolean;
   // Set for a button that opens and closes what is below it.
   expanded?: boolean;
+  // Limits text scaling where a button can't scroll out of the way.
+  largest?: number;
 }) {
   const { s, ink, soft, dim } = useTheme();
   return (
@@ -65,6 +68,7 @@ export function Button({
       ]}
     >
       <Text
+        maxFontSizeMultiplier={largest}
         style={[
           s.bold,
           {

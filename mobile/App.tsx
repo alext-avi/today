@@ -44,6 +44,7 @@ import {
   AppState,
   Alert,
   ActivityIndicator,
+  useWindowDimensions,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import {
@@ -127,6 +128,8 @@ export default function App() {
 }
 function Dashboard() {
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const [sheet, setSheet] = useState(0);
   const { s, ink, dim, green, card, soft, dark, amber, mint, stack } =
     useTheme();
   const [loaded, fontError] = useFonts({
@@ -308,6 +311,8 @@ function Dashboard() {
         { text: "Remove", style: "destructive", onPress: remove },
       ]);
   }
+  // Decided when the form opens, so that a retry is always the same request.
+  const portions = useRef(false);
   const requestId = useRef(""),
     [messages, setMessages] = useState<Message[]>([]),
     [message, setMessage] = useState(""),
@@ -670,6 +675,7 @@ function Dashboard() {
     setEditDay(data?.day ?? "");
     setStarted(food && new Date());
     requestId.current = Crypto.randomUUID();
+    portions.current = !!data?.portions;
     setFresh(!food);
     if (!food) setDraft(noFood);
     else {
@@ -752,7 +758,7 @@ function Dashboard() {
         description: draft.description.trim(),
         ...values,
         estimated: est,
-        ...(data?.portions && { portion }),
+        ...(portions.current && { portion }),
       };
       if (panel === "template") {
         await refresh(key, isPantry ? "save_pantry" : "save_meal", {
@@ -876,7 +882,14 @@ function Dashboard() {
   const health = !preview || !!native;
   const warning =
     error || notice ? (
-      <Text accessibilityRole="alert" style={s.warn}>
+      <Text
+        accessibilityRole="alert"
+        // In the food editor it stays beside Save, which needs its room.
+        maxFontSizeMultiplier={
+          panel === "add" || panel === "template" ? 1.5 : undefined
+        }
+        style={s.warn}
+      >
         {error || notice}
       </Text>
     ) : null;
@@ -923,10 +936,11 @@ function Dashboard() {
     >
       {warning}
       <View style={s.row}>
-        <Button muted text="Cancel" press={closePanel} />
+        <Button muted text="Cancel" largest={1.5} press={closePanel} />
         <View style={{ flex: 1 }}>
           <Button
             text={text}
+            largest={1.5}
             press={save}
             disabled={busy || !complete || disabled}
           />
@@ -1194,7 +1208,13 @@ function Dashboard() {
         animationType={preview ? "none" : "slide"}
         onRequestClose={closePanel}
       >
-        <KeyboardAvoidingView style={s.screen} behavior="padding">
+        <KeyboardAvoidingView
+          style={s.screen}
+          behavior="padding"
+          // The sheet starts below the top of the screen and ends at its bottom.
+          onLayout={(e) => setSheet(e.nativeEvent.layout.height)}
+          keyboardVerticalOffset={sheet && Math.max(0, height - sheet)}
+        >
           <ScrollView
             key={page?.title}
             contentContainerStyle={s.page}

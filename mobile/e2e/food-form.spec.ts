@@ -49,7 +49,15 @@ test("add by hand, change the amount with buttons and typing, cancel and delete"
   // Weighed food starts from what labels give.
   await expect(field(page, "Amount in g")).toHaveValue("100");
   await expect(field(page, "These values are for · g")).toHaveValue("100");
+  // Nutrition given for pieces starts again for weight, with the same total.
   await field(page, "Calories · kcal").fill("165");
+  await button(page, "Unit, g").click();
+  await page.getByRole("radio", { name: "slice", exact: true }).click();
+  await field(page, "Amount in slices").fill("2");
+  await button(page, "Unit, slice").click();
+  await page.getByRole("radio", { name: "g", exact: true }).click();
+  await expect(field(page, "Amount in g")).toHaveValue("100");
+  await expect(total(page)).toContainText("165 kcal");
   await field(page, "Protein · g").fill("31");
   await field(page, "Amount in g").fill("170");
   await expect(total(page)).toContainText("281 kcal");
@@ -234,6 +242,46 @@ test("a favorite keeps its reference, and changing it leaves the diary alone", a
     day.saved.find((f: { name: string }) => f.name === "Test oats"),
   ).toMatchObject({ calories: 600, portion: { reference: { calories: 300 } } });
   expect((await named(page, "Test oats"))[0].calories).toBe(150);
+});
+
+test("a pantry item changes by its amount, and a broken saved portion is not trusted", async ({
+  page,
+}) => {
+  await post(page, "save_pantry", {
+    name: "Test rice",
+    description: "Test rice",
+    serving: "100 g",
+    calories: 130,
+    nutrients: { protein: 3 },
+    estimated: false,
+    available: true,
+  });
+  await page.goto("/");
+  await button(page, "Pantry").click();
+  await button(page, "Edit").click();
+  await field(page, "Amount in g").fill("150");
+  await button(page, "Save pantry item").click();
+  await expect(page.getByText(/· 150 g$/)).toBeVisible();
+  const day = await read(page);
+  expect(day.pantry[0]).toMatchObject({
+    calories: 195,
+    portion: { amount: 150, reference: { amount: 100, calories: 130 } },
+  });
+  await post(page, "remove_pantry", { name: "Test rice" });
+  await page.route("**/v1/today", (r) => r.abort());
+  for (const [portion, opens] of [
+    [day.pantry[0].portion, false],
+    [{ ...day.pantry[0].portion, amount: "150" }, true],
+  ]) {
+    day.pantry[0].portion = portion;
+    await page.evaluate(
+      (d) => localStorage.setItem("today", JSON.stringify(d)),
+      day,
+    );
+    await page.reload();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(button(page, "Refresh today")).toHaveCount(opens ? 1 : 0);
+  }
 });
 
 for (const colorScheme of ["light", "dark"] as const)

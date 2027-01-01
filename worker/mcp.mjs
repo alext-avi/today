@@ -1,6 +1,6 @@
 import versions from "./mcp-catalog.json" with { type: "json" };
 import { McpServer } from "@modelcontextprotocol/server";
-import { schemas, Conflict } from "./diary.ts";
+import { schemas, Conflict, withoutPortions } from "./diary.ts";
 import { BadGoal } from "./nutrients.ts";
 const slotRule =
   " If the user names a meal or custom slot, match it by name to a slot in get_today and send its id as slotId. If it is ambiguous, ask. Otherwise leave slotId out, and Today picks the slot closest to the time eaten, so set eaten if they ate earlier. Send null only if they ask for no slot. Say which slot it went to.";
@@ -52,20 +52,6 @@ const descriptions = {
   log_saved:
     "Log a named regular from get_today.saved once, with a unique ID reused only for retries. A regular with items becomes one entry per item, all or nothing. logged lists them. Set slotId from get_today if the user names a slot, or if the regular has no slotId and its name says one, such as a usual breakfast. Otherwise leave it out, and Today uses the regular's own slot, or the one closest to the time eaten, so set eaten if they ate earlier. Send null only if they ask for no slot. Say which slot it went to. Does not change the regular.",
 };
-// The app's amount, unit and reference repeat what the serving text and totals say.
-const words = ({ portion, ...food }) => food;
-function forChat({ portions, ...value }) {
-  for (const list of [
-    "entries",
-    "logged",
-    "saved",
-    "pantry",
-    "frequent",
-    "items",
-  ])
-    if (value[list]) value[list] = value[list].map(words);
-  return value;
-}
 const appOnly = {
   log_meal: { favorite: true, portion: true },
   update_meal: { favorite: true, portion: true },
@@ -124,7 +110,7 @@ export function server(diary, write, requestId = "") {
       },
       async (args) => {
         try {
-          const value = forChat(await diary.apply(action, args));
+          const value = withoutPortions(await diary.apply(action, args));
           const result =
             action === "get_today"
               ? {

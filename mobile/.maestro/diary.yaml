@@ -31,11 +31,12 @@ appId: com.alexanderjthomas.today
 - inputText: "Eggs on toast"
 - tapOn: "Quick add"
 - waitForAnimationToEnd
+# Centered, because Maestro can't tell that the buttons below cover a field.
 - scrollUntilVisible:
     element:
       id: "Calories · kcal"
     direction: DOWN
-    centerElement: false
+    centerElement: true
 - tapOn:
     id: "Calories · kcal"
 - inputText: "360"
@@ -46,7 +47,7 @@ appId: com.alexanderjthomas.today
     element:
       id: "Protein · g"
     direction: DOWN
-    centerElement: false
+    centerElement: true
 - tapOn:
     id: "Protein · g"
 - inputText: "18"

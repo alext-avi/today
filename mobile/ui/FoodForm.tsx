@@ -217,15 +217,22 @@ export function FoodForm({
     (k) => all || tracked.includes(k) || nutrients[k] !== undefined,
   );
   function changeUnit(unit: Unit) {
-    const before = String(usual(measure!.unit)),
-      after = String(usual(unit));
-    const moved = (v: string) => (v === before ? after : v);
+    const { amount, per, unit: before } = measure!;
+    const known = [draft.calories, ...Object.values(nutrients)].some((v) =>
+      v.trim(),
+    );
+    const next = String(usual(unit));
+    // From pieces to weight, earlier numbers mean something else. Start both again, but
+    // keep an amount that was typed first.
     change({
-      measure: {
-        unit,
-        amount: moved(measure!.amount),
-        per: moved(measure!.per),
-      },
+      measure:
+        usual(before) === usual(unit)
+          ? { unit, amount, per }
+          : {
+              unit,
+              amount: known || amount === per ? next : amount,
+              per: next,
+            },
     });
   }
   const fields = [
@@ -267,11 +274,11 @@ export function FoodForm({
       {slot}
       {measure ? (
         <>
+          {fresh && <UnitPicker unit={measure.unit} change={changeUnit} />}
           <Stepper
             measure={measure}
             change={(amount) => change({ measure: { ...measure, amount } })}
           />
-          {fresh && <UnitPicker unit={measure.unit} change={changeUnit} />}
         </>
       ) : (
         <>

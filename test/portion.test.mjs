@@ -150,6 +150,21 @@ test("a client that sends only text and totals keeps a portion that still fits a
   await d.apply("log_meal", { ...food(eggs), id });
   const { portion, ...plain } = food(eggs);
   let revision = 1;
+  for (const [action, list] of [
+    ["save_meal", "saved"],
+    ["save_pantry", "pantry"],
+  ]) {
+    const save = async (food) => {
+      const more = action === "save_pantry" && { available: !!food.portion };
+      const day = await d.apply(action, { ...food, ...more, name: "Eggs" });
+      return day[list][0].portion;
+    };
+    const big = food(eggs, 3);
+    assert.deepEqual(await save(big), big.portion);
+    const { portion: _, ...text } = big;
+    assert.deepEqual(await save(text), big.portion, action);
+    assert.equal(await save({ ...text, calories: 1 }), undefined, action);
+  }
   const edit = async (changes) =>
     (
       await d.apply("update_meal", {
@@ -233,6 +248,11 @@ test("chat apps get and send the text and totals only", async () => {
     assert.ok(!reply.isError, name);
     assert.doesNotMatch(reply.content[0].text, /"portions?":/, name);
   }
+  // A changed amount reaches them as new text and totals.
+  await d.apply("update_meal", { ...food(eggs, 2.5), id, revision: 1 });
+  const { structuredContent: seen } = await tools.get_today.handler({});
+  assert.equal(seen.calories, 175 + 140 + 140);
+  assert.equal(seen.entries.find((e) => e.id === id).serving, "2.5 eggs");
   for (const name of ["log_meal", "update_meal", "save_meal", "save_pantry"])
     assert.ok(!("portion" in tools[name].inputSchema.shape), name);
 });

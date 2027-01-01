@@ -225,15 +225,37 @@ type Meal = Omit<
   nutrients: string | null;
   portion: string | null;
 };
-// A stored portion, unless a client that doesn't know about it has changed the food.
-function current(
-  raw: unknown,
-  food: { serving: string; calories: number; nutrients: Values },
-): { portion?: Portion } {
+// A stored food. Leaves the portion out if a client that doesn't know about it has
+// changed the food.
+function current<
+  T extends {
+    serving: string;
+    calories: number;
+    protein?: number;
+    nutrients?: unknown;
+    portion?: unknown;
+  },
+>({ portion: raw, ...row }: T) {
+  const food = decode(row);
   const { data } = portion.safeParse(
     typeof raw === "string" ? JSON.parse(raw) : raw,
   );
-  return data && describes(data, food) ? { portion: data } : {};
+  return {
+    ...food,
+    ...(data && describes(data, food) ? { portion: data } : {}),
+  };
+}
+// Chat apps and meal chat read the same from the serving text and totals.
+export function withoutPortions<T extends object>(value: T): T {
+  const { portions, ...rest } = value as Record<string, unknown>;
+  for (const [key, list] of Object.entries(rest))
+    if (Array.isArray(list))
+      rest[key] = list.map((item) => {
+        if (!item || typeof item !== "object") return item;
+        const { portion, ...food } = item;
+        return food;
+      });
+  return rest as T;
 }
 function checkPortion(item: z.infer<typeof food>) {
   if (
@@ -273,13 +295,11 @@ function library(rows: Record<string, unknown>[], pantry: boolean) {
       const raw = JSON.parse(String(r.food));
       const { portion: measured, ...rest } = raw;
       const parsed = schema.parse({ ...rest, name: r.name });
-      const food = decode(parsed);
       const list = pantry || !raw.items ? null : items.parse(raw.items);
       const slot = pantry ? undefined : slotId.safeParse(raw.slotId).data;
       return [
         {
-          ...food,
-          ...current(measured, food),
+          ...current({ ...parsed, portion: measured }),
           // Keep nested foods valid inputs for save_items and log_items.
           // Only the outer legacy portion needs a protein placeholder.
           ...(list ? { items: list } : {}),
@@ -574,15 +594,11 @@ export function diary(
       ]);
     const stamp = localStamps();
     const entries = (meals.results as (Meal & { zone: string | null })[]).map(
-      ({ zone: logged, portion, ...m }) => {
-        const food = decode(m);
-        return {
-          ...food,
-          ...current(portion, food),
-          eaten: stamp(m.eaten, logged ?? zone),
-          estimated: !!m.estimated,
-        };
-      },
+      ({ zone: logged, ...m }) => ({
+        ...current(m),
+        eaten: stamp(m.eaten, logged ?? zone),
+        estimated: !!m.estimated,
+      }),
     );
     const totals = summary(goals.results, targetRows.results, entries);
     const { calories, protein, targets } = totals;
@@ -650,16 +666,10 @@ export function diary(
             ? { ...item, slotId }
             : item,
       ),
-      frequent: (frequent.results as Omit<Meal, "eaten">[]).map(
-        ({ portion, ...m }) => {
-          const food = decode(m);
-          return {
-            ...food,
-            ...current(portion, food),
-            estimated: !!m.estimated,
-          };
-        },
-      ),
+      frequent: (frequent.results as Omit<Meal, "eaten">[]).map((m) => ({
+        ...current(m),
+        estimated: !!m.estimated,
+      })),
       // Tells the app that it may send one.
       portions: true,
     };
@@ -872,11 +882,7 @@ export function diary(
         // slot, and leave replacing the foods to save_items.
         const regular = action === "save_meal";
         const saved = await sql(
-          `INSERT OR REPLACE INTO ${table}(user_id,name,food) SELECT ?1,?2,${
-            regular
-              ? `json_patch(?3,coalesce((SELECT ${item.portion ? storedSlot : storedExtras} FROM regulars WHERE user_id=?1 AND name=?2),'{}'))`
-              : "?3"
-          } WHERE ((SELECT count(*) FROM ${table} WHERE user_id=?1)<100 OR EXISTS(SELECT 1 FROM ${table} WHERE user_id=?1 AND name=?2))${
+          `INSERT OR REPLACE INTO ${table}(user_id,name,food) SELECT ?1,?2,json_patch(?3,coalesce((SELECT ${item.portion ? storedSlot : storedExtras} FROM ${table} WHERE user_id=?1 AND name=?2),'{}')) WHERE ((SELECT count(*) FROM ${table} WHERE user_id=?1)<100 OR EXISTS(SELECT 1 FROM ${table} WHERE user_id=?1 AND name=?2))${
             regular
               ? ` AND NOT EXISTS(SELECT 1 FROM regulars WHERE user_id=?1 AND name=?2 AND ${hasItems})`
               : ""
