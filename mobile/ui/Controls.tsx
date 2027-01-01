@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Alert, View, Text, Pressable, TextInput, Switch } from "react-native";
 import { SymbolView } from "expo-symbols";
 import { preview } from "../diary";
@@ -7,6 +7,8 @@ export type Icon = React.ComponentProps<typeof SymbolView>["name"];
 const drawn: Record<string, string> = {
   "chevron.left": "‹",
   "chevron.right": "›",
+  "chevron.up": "⌃",
+  "chevron.down": "⌄",
   xmark: "×",
   "sun.max.fill": "☀",
 };
@@ -132,6 +134,80 @@ export function Toggle({
         onValueChange={change}
         trackColor={{ true: green }}
       />
+    </View>
+  );
+}
+// One line that shows the choice, and opens the others below it.
+export function Select<T extends string | null>({
+  label,
+  value,
+  options,
+  change,
+  locked = false,
+}: {
+  label: string;
+  value: T;
+  options: { id: T; name: string }[];
+  change: (id: T) => void;
+  locked?: boolean;
+}) {
+  const { s, green, soft, ink, dim } = useTheme();
+  const [open, setOpen] = useState(false);
+  const chosen = options.find((o) => o.id === value)?.name ?? "";
+  return (
+    <View style={{ gap: 8 }}>
+      <Pressable
+        testID={label}
+        accessibilityRole="button"
+        accessibilityLabel={label + ", " + chosen}
+        accessibilityState={{ expanded: open, disabled: locked }}
+        aria-expanded={open}
+        disabled={locked}
+        onPress={() => setOpen(!open)}
+        style={[s.input, s.row]}
+      >
+        <Text style={s.small}>{label}</Text>
+        <View style={{ flexDirection: "row", flexShrink: 1, gap: 8 }}>
+          <Text style={[s.bold, { flexShrink: 1, color: locked ? dim : ink }]}>
+            {chosen}
+          </Text>
+          {icon(open ? "chevron.up" : "chevron.down", dim, 14)}
+        </View>
+      </Pressable>
+      {open && !locked && (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {options.map(({ id, name }) => {
+            const selected = id === value;
+            return (
+              <Pressable
+                key={id ?? "none"}
+                accessibilityLabel={name}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: selected }}
+                aria-checked={selected}
+                onPress={() => {
+                  change(id);
+                  setOpen(false);
+                }}
+                style={{
+                  minHeight: 44,
+                  maxWidth: "100%",
+                  borderRadius: 16,
+                  justifyContent: "center",
+                  paddingHorizontal: 13,
+                  paddingVertical: 8,
+                  backgroundColor: selected ? green : soft,
+                }}
+              >
+                <Text style={[s.bold, { color: selected ? "white" : ink }]}>
+                  {selected ? "✓ " : ""}
+                  {name}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
     </View>
   );
 }

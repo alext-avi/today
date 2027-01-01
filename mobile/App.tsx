@@ -4,8 +4,15 @@ import {
   numeric,
   validAmount,
   type Draft,
-  type Amounts,
 } from "./ui/Targets";
+import {
+  FoodForm,
+  oneServing,
+  result,
+  validCalories,
+  type Draft as FoodDraft,
+} from "./ui/FoodForm";
+import { readServing } from "./portion";
 import {
   catalog,
   keys,
@@ -78,7 +85,11 @@ import {
   endpoint,
   preview,
 } from "./diary";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { ThemeProvider, ThemePicker, useTheme } from "./ui/Theme";
 import { Button, Toggle, Field, confirm, icon } from "./ui/Controls";
 import { SettingsMenu, pages, type Page } from "./ui/Settings";
@@ -91,7 +102,13 @@ const time = (iso: string, zone: string) => {
     { hour: "numeric", minute: "2-digit", timeZone: utc ? zone : "UTC" },
   );
 };
-const onePortion = "1 serving";
+const noFood: FoodDraft = {
+  description: "",
+  text: "",
+  measure: oneServing,
+  calories: "",
+  nutrients: {},
+};
 const errorText = (e: unknown) =>
   e instanceof TypeError && /fetch|network/i.test(e.message)
     ? "Connection lost. Check your diary or retry this entry when you’re back online."
@@ -109,6 +126,7 @@ export default function App() {
   );
 }
 function Dashboard() {
+  const insets = useSafeAreaInsets();
   const { s, ink, dim, green, card, soft, dark, amber, mint, stack } =
     useTheme();
   const [loaded, fontError] = useFonts({
@@ -169,10 +187,10 @@ function Dashboard() {
   openPanel.current = panel;
   const [slotId, setSlotId] = useState<string | null>(null);
   const [edit, setEdit] = useState<Entry>(),
-    [desc, setDesc] = useState(""),
-    [portion, setPortion] = useState(""),
+    [draft, setDraft] = useState(noFood),
+    // Nothing was known about the food when the form opened.
+    [fresh, setFresh] = useState(true),
     [cal, setCal] = useState(""),
-    [amounts, setAmounts] = useState<Amounts>({}),
     [list, setList] = useState<Draft[]>([]),
     [mode, setMode] = useState<Direction>("max"),
     [est, setEst] = useState(true),
@@ -195,8 +213,14 @@ function Dashboard() {
   const [editDay, setEditDay] = useState("");
   const blank =
     !edit &&
-    portion === onePortion &&
-    ![desc, cal, favorite, ...Object.values(amounts)].some((v) => v.trim());
+    draft.measure?.amount === oneServing.amount &&
+    draft.measure.unit === oneServing.unit &&
+    ![
+      draft.description,
+      draft.calories,
+      favorite,
+      ...Object.values(draft.nutrients),
+    ].some((v) => v.trim());
   useEffect(() => {
     if (!blank) setStarted((at) => at ?? new Date());
   }, [blank]);
@@ -646,15 +670,28 @@ function Dashboard() {
     setEditDay(data?.day ?? "");
     setStarted(food && new Date());
     requestId.current = Crypto.randomUUID();
-    setDesc(food?.description || "");
-    setPortion(food?.serving || onePortion);
-    setCal(food ? String(food.calories) : "");
-    const map =
-      food?.nutrients ??
-      (food?.protein != null ? { protein: food.protein } : {});
-    setAmounts(
-      Object.fromEntries(Object.entries(map).map(([k, v]) => [k, String(v)])),
-    );
+    setFresh(!food);
+    if (!food) setDraft(noFood);
+    else {
+      const nutrients =
+        food.nutrients ??
+        (food.protein != null ? { protein: food.protein } : {});
+      const portion = food.portion ?? readServing({ ...food, nutrients });
+      const values = portion?.reference ?? { ...food, nutrients };
+      setDraft({
+        description: food.description,
+        text: food.serving,
+        measure: portion && {
+          amount: String(portion.amount),
+          unit: portion.unit,
+          per: String(portion.reference.amount),
+        },
+        calories: String(values.calories),
+        nutrients: Object.fromEntries(
+          Object.entries(values.nutrients).map(([k, v]) => [k, String(v)]),
+        ),
+      });
+    }
     setEst(food?.estimated ?? true);
     setFavorite("");
     setError("");
@@ -702,30 +739,20 @@ function Dashboard() {
     setError("");
     setPanel("goals");
   }
-  const nutrients = () => ({
-    calories: Number(cal),
-    nutrients: Object.fromEntries(
-      Object.entries(amounts)
-        .filter(([, v]) => v.trim())
-        .map(([k, v]) => [k, numeric(v)]),
-    ),
-  });
   const chosen = list.filter((t) => t.amount.trim() !== "");
-  const validCal = /^\d+$/.test(cal.trim()) && Number(cal) <= 50000;
-  const valid =
-    validCal &&
-    Object.values(amounts).every((v) => !v.trim() || validAmount(v));
+  const validCal = validCalories(cal);
+  const total = result(draft);
+  const complete = typeof total !== "string" && !!draft.description.trim();
   const tracked: Nutrient[] = data?.targets?.map((t) => t.key) ?? ["protein"];
-  const fieldsFor = keys.filter(
-    (k) => tracked.includes(k) || amounts[k] !== undefined,
-  );
   function save() {
+    if (typeof total === "string") return;
+    const { portion, ...values } = total;
     void run(async () => {
       const food = {
-        description: desc.trim(),
-        serving: portion.trim(),
-        ...nutrients(),
+        description: draft.description.trim(),
+        ...values,
         estimated: est,
+        ...(data?.portions && { portion }),
       };
       if (panel === "template") {
         await refresh(key, isPantry ? "save_pantry" : "save_meal", {
@@ -869,31 +896,43 @@ function Dashboard() {
       set={setCal}
     />
   );
-  const fieldNodes = [
-    calField,
-    ...fieldsFor.map((k) => (
-      <Field
-        key={k}
-        label={catalog[k].join(" · ")}
-        numeric
-        value={amounts[k] ?? ""}
-        set={(v) => setAmounts((old) => ({ ...old, [k]: v }))}
-      />
-    )),
-  ];
-  const fields = (
+  const foodForm = (slot?: React.ReactNode) => (
     <>
-      {Array.from({ length: Math.ceil((fieldsFor.length + 1) / 2) }, (_, i) => (
-        <View style={s.group} key={i}>
-          {fieldNodes.slice(i * 2, i * 2 + 2)}
-        </View>
-      ))}
-      {fieldsFor.length > 0 && (
-        <Text style={s.small}>
-          Leave unknown nutrients blank. Enter 0 only if known.
-        </Text>
-      )}
+      <FoodForm
+        // Opens again for each food.
+        key={requestId.current}
+        draft={draft}
+        change={(changes) => setDraft((now) => ({ ...now, ...changes }))}
+        tracked={tracked}
+        estimated={est}
+        fresh={fresh}
+        slot={slot}
+      />
+      <Toggle text="Estimated values" value={est} change={setEst} />
     </>
+  );
+  // Stays above the keyboard, with any problem beside the button that caused it.
+  const footer = (text: string, disabled: boolean) => (
+    <View
+      style={{
+        paddingHorizontal: 20,
+        paddingTop: 10,
+        paddingBottom: Math.max(insets.bottom, 10),
+        gap: 10,
+      }}
+    >
+      {warning}
+      <View style={s.row}>
+        <Button muted text="Cancel" press={closePanel} />
+        <View style={{ flex: 1 }}>
+          <Button
+            text={text}
+            press={save}
+            disabled={busy || !complete || disabled}
+          />
+        </View>
+      </View>
+    </View>
   );
   // iOS has no live regions.
   useEffect(() => {
@@ -1186,7 +1225,7 @@ function Dashboard() {
                   ? page.title
                   : panel === "add"
                     ? edit
-                      ? "Edit meal"
+                      ? "Edit food"
                       : "Quick add"
                     : panel === "chat"
                       ? "Meal chat"
@@ -1211,7 +1250,7 @@ function Dashboard() {
                 {icon("xmark", ink)}
               </Pressable>
             </View>
-            {warning}
+            {panel !== "add" && panel !== "template" && warning}
             {panel === "slots" && data?.slots && (
               <MealSlots
                 slots={data.slots}
@@ -1292,6 +1331,10 @@ function Dashboard() {
                               ...idea,
                               description: description.slice(0, 160),
                               serving: serving.slice(0, 160),
+                              portion:
+                                parts.length === 1
+                                  ? parts[0].portion
+                                  : undefined,
                             })
                           }
                         />
@@ -1404,10 +1447,7 @@ function Dashboard() {
                 ) : (
                   <Field label="Name" value={favorite} set={setFavorite} />
                 )}
-                <Field label="Food" value={desc} set={setDesc} />
-                <Field label="Portion" value={portion} set={setPortion} />
-                {fields}
-                <Toggle text="Estimated values" value={est} change={setEst} />
+                {foodForm()}
                 {isPantry && (
                   <Toggle
                     text="In stock"
@@ -1415,23 +1455,6 @@ function Dashboard() {
                     change={setAvailable}
                   />
                 )}
-                <Button
-                  text={isPantry ? "Save pantry item" : "Save regular meal"}
-                  press={save}
-                  disabled={
-                    busy ||
-                    !valid ||
-                    !desc.trim() ||
-                    !portion.trim() ||
-                    !favorite.trim() ||
-                    (!originalName &&
-                      !!library?.some(
-                        (f) =>
-                          f.name.toLowerCase() ===
-                          favorite.trim().toLowerCase(),
-                      ))
-                  }
-                />
                 {!!originalName && (
                   <Button
                     muted
@@ -1463,15 +1486,13 @@ function Dashboard() {
                     )}
                   </ScrollView>
                 )}
-                <SlotPicker
-                  slots={data?.slots ?? []}
-                  value={slotId}
-                  change={pickSlot}
-                />
-                <Field label="Food" value={desc} set={setDesc} />
-                <Field label="Portion" value={portion} set={setPortion} />
-                {fields}
-                <Toggle text="Estimated values" value={est} change={setEst} />
+                {foodForm(
+                  <SlotPicker
+                    slots={data?.slots ?? []}
+                    value={slotId}
+                    change={pickSlot}
+                  />,
+                )}
                 <Field
                   label="Save as a favorite · optional"
                   value={favorite}
@@ -1482,45 +1503,24 @@ function Dashboard() {
                     Use a new name. Edit existing favorites in Regulars.
                   </Text>
                 )}
-                <Button
-                  text={edit ? "Save changes" : "Log meal"}
-                  disabled={
-                    busy ||
-                    !valid ||
-                    !desc.trim() ||
-                    !portion.trim() ||
-                    (!!edit && !!late)
-                  }
-                  press={save}
-                />
                 {edit && (
                   <Button
                     muted
-                    text="Remove meal"
+                    text="Delete item"
                     disabled={busy || !!late}
                     press={() =>
-                      preview
-                        ? window.confirm("Remove this meal?") &&
-                          run(() =>
+                      confirm(
+                        "Delete this item?",
+                        edit.description,
+                        "Delete",
+                        () =>
+                          void run(() =>
                             refresh(key, "remove_meal", {
                               id: edit.id,
                               revision: edit.revision,
                             }),
-                          )
-                        : Alert.alert("Remove this meal?", edit.description, [
-                            { text: "Cancel" },
-                            {
-                              text: "Remove",
-                              style: "destructive",
-                              onPress: () =>
-                                run(() =>
-                                  refresh(key, "remove_meal", {
-                                    id: edit.id,
-                                    revision: edit.revision,
-                                  }),
-                                ),
-                            },
-                          ])
+                          ),
+                      )
                     }
                   />
                 )}
@@ -1747,6 +1747,18 @@ function Dashboard() {
               </>
             )}
           </ScrollView>
+          {panel === "add" &&
+            footer(edit ? "Save changes" : "Log meal", !!edit && !!late)}
+          {panel === "template" &&
+            footer(
+              isPantry ? "Save pantry item" : "Save regular meal",
+              !favorite.trim() ||
+                (!originalName &&
+                  !!library?.some(
+                    (f) =>
+                      f.name.toLowerCase() === favorite.trim().toLowerCase(),
+                  )),
+            )}
         </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>

@@ -52,6 +52,26 @@ const descriptions = {
   log_saved:
     "Log a named regular from get_today.saved once, with a unique ID reused only for retries. A regular with items becomes one entry per item, all or nothing. logged lists them. Set slotId from get_today if the user names a slot, or if the regular has no slotId and its name says one, such as a usual breakfast. Otherwise leave it out, and Today uses the regular's own slot, or the one closest to the time eaten, so set eaten if they ate earlier. Send null only if they ask for no slot. Say which slot it went to. Does not change the regular.",
 };
+// The app's amount, unit and reference repeat what the serving text and totals say.
+const words = ({ portion, ...food }) => food;
+function forChat({ portions, ...value }) {
+  for (const list of [
+    "entries",
+    "logged",
+    "saved",
+    "pantry",
+    "frequent",
+    "items",
+  ])
+    if (value[list]) value[list] = value[list].map(words);
+  return value;
+}
+const appOnly = {
+  log_meal: { favorite: true, portion: true },
+  update_meal: { favorite: true, portion: true },
+  save_meal: { portion: true },
+  save_pantry: { portion: true },
+};
 export function server(diary, write, requestId = "") {
   const mcp = new McpServer(
     { name: "today-nutrition", version: "1.1.0" },
@@ -77,10 +97,9 @@ export function server(diary, write, requestId = "") {
           ].includes(action)
             ? " Check get_today.catalog and targets. Supply nutrients using canonical units, mark estimated values, omit unknowns rather than guessing zero. When replacing, preserve known values unless correcting."
             : ""),
-        inputSchema:
-          action === "log_meal" || action === "update_meal"
-            ? inputSchema.omit({ favorite: true })
-            : inputSchema,
+        inputSchema: appOnly[action]
+          ? inputSchema.omit(appOnly[action])
+          : inputSchema,
         annotations: {
           readOnlyHint: read,
           destructiveHint: [
@@ -105,7 +124,7 @@ export function server(diary, write, requestId = "") {
       },
       async (args) => {
         try {
-          const value = await diary.apply(action, args);
+          const value = forChat(await diary.apply(action, args));
           const result =
             action === "get_today"
               ? {

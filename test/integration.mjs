@@ -418,6 +418,38 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   };
   const { id, ...portion } = food;
   const name = "Toast " + id;
+  {
+    // The app sends an amount and its reference. Bob's, as Ann is near her rate limit.
+    const eggs = (amount, calories, protein) => ({
+      description: "Eggs",
+      serving: amount + " eggs",
+      calories,
+      nutrients: { protein },
+      estimated: false,
+      portion: {
+        unit: "egg",
+        amount,
+        reference: { amount: 2, calories: 140, nutrients: { protein: 12 } },
+      },
+    });
+    const id = randomUUID();
+    const post = (action, body, status) =>
+      read("/v1/" + action, json(body, bobAuth), status);
+    const before = await read("/v1/today", { headers: bobAuth });
+    assert.equal(before.portions, true);
+    await post("log_meal", { ...eggs(2, 140, 12), id });
+    await post("update_meal", { ...eggs(3, 140, 12), id, revision: 1 }, 400);
+    const after = await post("update_meal", {
+      ...eggs(2.5, 175, 15),
+      id,
+      revision: 1,
+    });
+    assert.equal(after.calories, before.calories + 175);
+    const own = (day) => day.entries.find((e) => e.id === id);
+    assert.deepEqual(own(after).portion, eggs(2.5, 175, 15).portion);
+    await post("remove_meal", { id, revision: 2 });
+    console.log("Amount changes over the app route passed");
+  }
   await call("save_pantry", { name, ...portion, available: true });
   assert.ok(Array.isArray((await call("suggest_pantry")).suggestions));
   await call("remove_pantry", { name });

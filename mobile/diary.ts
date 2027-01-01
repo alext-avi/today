@@ -20,6 +20,7 @@ import {
   type Activity,
   type Reading,
 } from "./activity";
+import type { Portion } from "./portion";
 import { exportChanges, exportsInTurn } from "./health";
 import { Platform } from "react-native";
 import { requireOptionalNativeModule } from "expo-modules-core";
@@ -34,6 +35,8 @@ export type Food = {
   calories: number;
   protein: number;
   estimated: boolean;
+  // Left out when only the text is known.
+  portion?: Portion;
 };
 export type MealSlot = {
   id: string;
@@ -49,7 +52,7 @@ export type MealSlot = {
 // Several foods saved under one name. The outer portion is their total.
 export type Regular = Food & {
   name: string;
-  items?: Omit<Food, "protein">[];
+  items?: Omit<Food, "protein" | "portion">[];
   slotId?: string | null;
 };
 export type Entry = Food & {
@@ -92,6 +95,8 @@ export type Today = {
   frequent: Food[];
   chatEnabled: boolean;
   pushAvailable?: boolean;
+  // The server takes structured portions. One from before them refuses the field.
+  portions?: boolean;
 };
 export type Message = { role: "user" | "assistant"; content: string };
 export type EventRow = {
@@ -422,8 +427,20 @@ export function cachedToday(raw: string | null): Today | null {
         new Set(d.targets.map((t: Target) => t.key)).size !== d.targets.length)
     )
       return null;
+    const above = (n: unknown) => Number.isFinite(n) && (n as number) > 0;
+    const validPortion = (p?: Portion) =>
+      p === undefined ||
+      (!!p &&
+        above(p.amount) &&
+        text(p.unit) &&
+        !!p.reference &&
+        above(p.reference.amount) &&
+        Number.isFinite(p.reference.calories) &&
+        !!p.reference.nutrients &&
+        validMap(p.reference.nutrients));
     const item = (v: Omit<Food, "protein">) =>
       v &&
+      validPortion(v.portion) &&
       Number.isFinite(v.calories) &&
       validMap(v.nutrients) &&
       text(v.description) &&

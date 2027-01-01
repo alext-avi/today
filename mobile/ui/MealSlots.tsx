@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type MealSlot, native, alertsEnabled } from "../diary";
 import { useTheme } from "./Theme";
-import { Button, Field, Toggle } from "./Controls";
+import { Button, Field, Select, Toggle } from "./Controls";
 
 export function SlotPicker({
   slots,
@@ -15,42 +15,15 @@ export function SlotPicker({
   locked?: boolean;
   change: (id: string | null) => void;
 }) {
-  const { s, green, soft, ink } = useTheme();
   if (!slots.length) return null;
   return (
-    <View style={{ gap: 8 }}>
-      <Text style={s.small}>Meal slot · optional</Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {[{ id: null, name: "No slot" }, ...slots].map(({ id, name }) => {
-          const selected = id === value;
-          return (
-            <Pressable
-              key={id ?? "none"}
-              accessibilityLabel={name}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: selected }}
-              aria-checked={selected}
-              disabled={locked}
-              onPress={() => change(id)}
-              style={{
-                minHeight: 44,
-                maxWidth: "100%",
-                borderRadius: 16,
-                justifyContent: "center",
-                paddingHorizontal: 13,
-                paddingVertical: 8,
-                backgroundColor: selected ? green : soft,
-              }}
-            >
-              <Text style={[s.bold, { color: selected ? "white" : ink }]}>
-                {selected ? "✓ " : ""}
-                {name}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-    </View>
+    <Select
+      label="Meal"
+      value={value}
+      options={[{ id: null, name: "No slot" }, ...slots]}
+      change={change}
+      locked={locked}
+    />
   );
 }
 

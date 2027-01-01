@@ -1,0 +1,238 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { database, person } from "./database.mjs";
+import { voice } from "../worker/voice.ts";
+import { server } from "../worker/mcp.mjs";
+import {
+  readServing,
+  scaled,
+  servingText,
+  stepped,
+} from "../mobile/portion.ts";
+
+const zone = "America/New_York";
+const now = new Date("2026-12-28T17:00:00Z");
+const eggs = {
+  amount: 2,
+  unit: "egg",
+  reference: { amount: 2, calories: 140, nutrients: { protein: 12, sugar: 0 } },
+};
+const chicken = {
+  amount: 100,
+  unit: "g",
+  reference: { amount: 100, calories: 165, nutrients: { protein: 31 } },
+};
+// What the app sends.
+const food = (portion, amount = portion.amount) => {
+  const p = { ...portion, amount };
+  return {
+    description: "Food",
+    serving: servingText(p),
+    ...scaled(p),
+    estimated: false,
+    portion: p,
+  };
+};
+const id = "portion-001";
+const setup = () => {
+  const db = database();
+  return { db, d: person(db, zone, now) };
+};
+
+test("an amount scales from its reference without drift, and unknown stays unknown", () => {
+  assert.deepEqual(scaled({ ...eggs, amount: 1.5 }), {
+    calories: 105,
+    nutrients: { protein: 9, sugar: 0 },
+  });
+  assert.deepEqual(scaled({ ...eggs, amount: 2.5 }), {
+    calories: 175,
+    nutrients: { protein: 15, sugar: 0 },
+  });
+  assert.deepEqual(scaled({ ...chicken, amount: 170 }), {
+    calories: 281,
+    nutrients: { protein: 52.7 },
+  });
+  assert.equal(servingText({ amount: 167, unit: "g" }), "167 g");
+  assert.equal(servingText({ amount: 0.5, unit: "cup" }), "0.5 cup");
+  assert.equal(servingText({ amount: 1.5, unit: "egg" }), "1.5 eggs");
+});
+
+test("steps are half a piece or 5 g, keep a typed amount, and never reach zero", () => {
+  assert.equal(stepped(2, "egg", -1), 1.5);
+  assert.equal(stepped(0.5, "egg", -1), null);
+  assert.equal(stepped(1.25, "cup", 1), 1.75);
+  assert.equal(stepped(77, "g", 1), 82);
+  assert.equal(stepped(5, "mL", -1), null);
+  assert.equal(stepped(0.3, "oz", 1), 0.8);
+});
+
+test("only text that is exactly an amount and a known unit is read", () => {
+  const read = (serving) => {
+    const p = readServing({ serving, calories: 10, nutrients: {} });
+    return p && [p.amount, p.unit];
+  };
+  assert.deepEqual(read("2 eggs"), [2, "egg"]);
+  assert.deepEqual(read("170g"), [170, "g"]);
+  assert.deepEqual(read("1.5 Cups"), [1.5, "cup"]);
+  assert.deepEqual(read("250 ml"), [250, "mL"]);
+  for (const text of [
+    "1 bowl",
+    "2 eggs, 1 slice",
+    "1/2 cup",
+    "2 large eggs",
+    "0 g",
+    "1,000 g",
+    "2",
+    "g",
+    "as described",
+  ])
+    assert.equal(read(text), null, text);
+});
+
+test("a changed amount moves the day, the widget and the Health feed, for that meal only", async () => {
+  const { d } = setup();
+  await d.apply("log_meal", { ...food(chicken), id: "portion-other" });
+  const logged = await d.apply("log_meal", { ...food(eggs), id });
+  assert.deepEqual(logged.logged[0].portion, eggs);
+  // A retry adds nothing, and the same id with another amount is refused.
+  assert.equal(
+    (await d.apply("log_meal", { ...food(eggs), id })).entries.length,
+    2,
+  );
+  await assert.rejects(d.apply("log_meal", { ...food(eggs, 3), id }));
+  let revision = 1;
+  for (const amount of [1.5, 0.333, 7, 2.5])
+    await d.apply("update_meal", {
+      ...food(eggs, amount),
+      id,
+      revision: revision++,
+    });
+  const day = await d.today();
+  const entry = day.entries.find((e) => e.id === id);
+  assert.equal(entry.serving, "2.5 eggs");
+  assert.deepEqual(entry.portion, { ...eggs, amount: 2.5 });
+  assert.equal(day.calories, 165 + 175);
+  const widget = await d.totals(true);
+  assert.equal(widget.calories, 340);
+  assert.ok(!JSON.stringify(widget).includes("portion"));
+  const feed = await d.changes(0);
+  assert.equal(feed.length, 2);
+  const change = feed.find((m) => m.id === id);
+  assert.deepEqual(
+    [change.calories, change.nutrients, change.revision],
+    [175, { protein: 15, sugar: 0 }, 5],
+  );
+  assert.equal(day.entries.find((e) => e.id !== id).revision, 1);
+});
+
+test("a portion that doesn't match its food is refused", async () => {
+  const { d } = setup();
+  for (const wrong of [
+    { calories: 141 },
+    { serving: "3 eggs" },
+    { nutrients: { protein: 12 } },
+    { nutrients: { protein: 12, sugar: 0, fiber: 1 } },
+    { portion: { ...eggs, amount: 0 } },
+    { portion: { ...eggs, unit: "bowl" } },
+  ]) {
+    const bad = { ...food(eggs), ...wrong };
+    await assert.rejects(d.apply("log_meal", { ...bad, id }));
+    for (const action of ["save_meal", "save_pantry"])
+      await assert.rejects(
+        d.apply(action, { ...bad, name: "Eggs", available: true }),
+      );
+  }
+  assert.equal((await d.today()).entries.length, 0);
+});
+
+test("a client that sends only text and totals keeps a portion that still fits and hides one that doesn't", async () => {
+  const { d } = setup();
+  await d.apply("log_meal", { ...food(eggs), id });
+  const { portion, ...plain } = food(eggs);
+  let revision = 1;
+  const edit = async (changes) =>
+    (
+      await d.apply("update_meal", {
+        ...plain,
+        ...changes,
+        id,
+        revision: revision++,
+      })
+    ).entries[0];
+  const renamed = await edit({ description: "Fried eggs" });
+  assert.deepEqual(renamed.portion, portion);
+  const corrected = await edit({ calories: 180 });
+  assert.equal(corrected.calories, 180);
+  assert.equal(corrected.portion, undefined);
+  assert.equal((await edit({ serving: "1 bowl" })).portion, undefined);
+});
+
+test("a regular keeps its portion, logs it and leaves earlier meals alone", async () => {
+  const { db, d } = setup();
+  const saved = async () => (await d.today()).saved[0];
+  await d.apply("log_meal", { ...food(eggs), id, favorite: "Eggs" });
+  assert.deepEqual((await saved()).portion, eggs);
+  const known = (amount, nutrients) => ({
+    ...eggs,
+    amount,
+    reference: { ...eggs.reference, nutrients },
+  });
+  // A replaced reference doesn't keep a nutrient that was cleared.
+  await d.apply("save_meal", {
+    ...food(known(3, { protein: 12 })),
+    name: "Eggs",
+  });
+  assert.deepEqual((await saved()).portion, known(3, { protein: 12 }));
+  const day = await d.apply("log_saved", { name: "Eggs", id: "portion-002" });
+  assert.deepEqual(
+    day.entries.map((e) => [e.serving, e.calories, e.portion.amount]),
+    [
+      ["2 eggs", 140, 2],
+      ["3 eggs", 210, 3],
+    ],
+  );
+  // Siri renames a regular by sending the whole food, without the portion.
+  const siri = voice(db, d);
+  const { favorites, day: on } = await siri("voice_menu", {});
+  assert.equal(favorites[0].food.portion, undefined);
+  const replace = (from, food) =>
+    siri("voice_favorite", {
+      action: "replace",
+      saved: { name: from.name, version: from.version },
+      name: "My eggs",
+      food,
+      day: on,
+    });
+  await replace(favorites[0], favorites[0].food);
+  assert.deepEqual((await saved()).portion, known(3, { protein: 12 }));
+  const [renamed] = (await siri("voice_menu", {})).favorites;
+  await replace(renamed, { ...renamed.food, calories: 99 });
+  assert.equal((await saved()).calories, 99);
+  assert.equal((await saved()).portion, undefined);
+});
+
+test("chat apps get and send the text and totals only", async () => {
+  const { d } = setup();
+  await d.apply("log_meal", { ...food(eggs), id, favorite: "Eggs" });
+  await d.apply("log_meal", { ...food(eggs), id: "portion-002" });
+  await d.apply("save_pantry", {
+    ...food(eggs),
+    name: "Eggs",
+    available: true,
+  });
+  const day = await d.today();
+  for (const list of [day.entries, day.saved, day.pantry, day.frequent])
+    assert.deepEqual(list[0].portion, eggs);
+  const tools = server(d, true)._registeredTools;
+  for (const [name, args] of [
+    ["get_today", {}],
+    ["suggest_pantry", {}],
+    ["log_saved", { name: "Eggs", id: "portion-003" }],
+  ]) {
+    const reply = await tools[name].handler(args);
+    assert.ok(!reply.isError, name);
+    assert.doesNotMatch(reply.content[0].text, /"portions?":/, name);
+  }
+  for (const name of ["log_meal", "update_meal", "save_meal", "save_pantry"])
+    assert.ok(!("portion" in tools[name].inputSchema.shape), name);
+});

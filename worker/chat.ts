@@ -90,6 +90,12 @@ export async function chat(
 const output = z.object({
   reply: z.string().max(2000),
   meal: schemas.log_meal
-    .omit({ id: true, eaten: true, favorite: true, slotId: true })
+    .omit({
+      id: true,
+      eaten: true,
+      favorite: true,
+      slotId: true,
+      portion: true,
+    })
     .nullish(),
 });
