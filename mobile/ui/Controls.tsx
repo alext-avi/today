@@ -57,6 +57,8 @@ export function Button({
   return (
     <Pressable
       accessibilityRole={checked === undefined ? "button" : "radio"}
+      // Without the name of the chevron.
+      accessibilityLabel={text}
       accessibilityState={{ disabled, checked, expanded }}
       aria-checked={checked}
       aria-expanded={expanded}
