@@ -217,9 +217,8 @@ export async function authorize(
     }
     if (!handle) return stopPage("failed");
     const why =
-      / different browser /.test(err.description) ||
-      (/ not started in this browser/.test(err.description) &&
-        (await waiting(env, handle)))
+      / not started in this browser/.test(err.description) &&
+      (await waiting(env, handle))
         ? "browser"
         : "expired";
     trace.operation += "_" + why;

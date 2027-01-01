@@ -187,13 +187,15 @@ export function SignIn({
         key={String(joining)}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
+        // Pulled down, the art would part from the green behind the clock.
+        bounces={false}
       >
         <Ready short={joining} />
         <View style={s.page}>
           <Text
             accessibilityRole="header"
             // Any larger, and "Welcome" breaks in the middle.
-            maxFontSizeMultiplier={Math.min(2, (width - 40) / 165)}
+            maxFontSizeMultiplier={Math.min(2, (width - 40) / 170)}
             style={s.h}
           >
             {joining

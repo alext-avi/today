@@ -78,6 +78,8 @@ export function Button({
       ]}
     >
       <Text
+        // Any larger, and the longest word breaks on a phone.
+        maxFontSizeMultiplier={plain ? 2.5 : undefined}
         style={[
           s.bold,
           {
