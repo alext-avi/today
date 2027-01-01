@@ -61,11 +61,11 @@ final class Link: NSObject, ObservableObject, WCSessionDelegate {
         ["refresh": true], replyHandler: { self.receive($0) },
         errorHandler: { _ in
           noteOutcome("watch", "connection", 503)
-          DispatchQueue.main.async { self.notice = "Open nack on iPhone to refresh." }
+          DispatchQueue.main.async { self.notice = "Open nackly on iPhone to refresh." }
         })
     } else {
       noteOutcome("watch", "connection", 204)
-      notice = "Open nack on iPhone to refresh."
+      notice = "Open nackly on iPhone to refresh."
     }
   }
 }
@@ -85,7 +85,7 @@ struct TargetTitle: View {
       TimelineView(.everyMinute) { ctx in
         ScrollView {
           VStack(alignment: .leading, spacing: 14) {
-            Text("nack").font(.headline).foregroundStyle(palette.protein)
+            Text("nackly").font(.headline).foregroundStyle(palette.protein)
             if let s = link.summary, s.valid(ctx.date), s.goals != nil {
               ForEach(s.metrics, id: \.key) { t in
                 let pace = s.marker(t, ctx.date)
@@ -102,9 +102,9 @@ struct TargetTitle: View {
                   .white.opacity(0.76))
               }
             } else if link.summary?.needsGoals(ctx.date, refreshNotice: link.notice) == true {
-              Text("Open nack on iPhone to set your goals.").font(.caption)
+              Text("Open nackly on iPhone to set your goals.").font(.caption)
             } else if link.notice.isEmpty {
-              Text("Open nack on iPhone to sync your goals.").font(.caption)
+              Text("Open nackly on iPhone to sync your goals.").font(.caption)
             }
             if !link.notice.isEmpty {
               Text(link.notice).font(.caption2)

@@ -448,7 +448,7 @@ struct SummaryStore {
 }
 
 // The app icon's n and cursor, from scripts/icon.swift, cropped to the drawing.
-struct NackMark: View {
+struct NacklyMark: View {
   let cursor: Color
   var body: some View {
     Canvas { ctx, size in

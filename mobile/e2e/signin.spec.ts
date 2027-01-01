@@ -45,7 +45,7 @@ for (const colorScheme of ["light", "dark"] as const)
     await go();
     await expect(page.getByRole("alert")).toHaveText(/no diary for this/);
 
-    await page.getByText("New to nack? Use an invite").click();
+    await page.getByText("New to nackly? Use an invite").click();
     await expect(page.getByText("Start your diary")).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(page.getByText(/It works once/)).toBeVisible();
@@ -79,7 +79,7 @@ for (const colorScheme of ["light", "dark"] as const)
     await back.click();
     await go();
     await expect(page.getByRole("alert")).toHaveText(/From the server/);
-    await page.getByText("New to nack? Use an invite").click();
+    await page.getByText("New to nackly? Use an invite").click();
     await expect(box).toHaveValue("ABCD-EFGH-JKMN-PQ29");
     const code = "ABCD-EFGH-JKMN-PQ29";
     expect(sent).toEqual([undefined, undefined, code, code, undefined]);
@@ -99,7 +99,7 @@ for (const [colorScheme, palettes] of [
     page,
   }, info) => {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-    const art = page.getByRole("img", { name: "nack", exact: true });
+    const art = page.getByRole("img", { name: "nackly", exact: true });
     for (const [name, { green, amber }] of Object.entries(palettes)) {
       await page.addInitScript(
         (n) => localStorage.setItem("appearance", n),
@@ -108,7 +108,7 @@ for (const [colorScheme, palettes] of [
       await signedOut(page);
       for (const screen of ["Welcome back", "Start your diary"]) {
         if (screen !== "Welcome back")
-          await page.getByText("New to nack? Use an invite").click();
+          await page.getByText("New to nackly? Use an invite").click();
         await expect(page.getByText(screen)).toBeVisible();
         await expect(art).toHaveCount(1);
         await expect(art).toHaveCSS("background-color", rgb(green));
@@ -143,7 +143,7 @@ test("the cursor blinks twice, and not at all with Reduce Motion", async ({
     await page.clock.pauseAt(
       (await page.evaluate(() => Date.now())) + 60 * 1000,
     );
-    await page.getByText("New to nack? Use an invite").click();
+    await page.getByText("New to nackly? Use an invite").click();
     await expect(page.getByText("Start your diary")).toBeVisible();
     const cursor = page.getByTestId("cursor");
     const seen: string[] = [];

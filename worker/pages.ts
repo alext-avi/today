@@ -32,8 +32,8 @@ const icons = {
 };
 const icon = (name: keyof typeof icons) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[name]}"/></svg>`;
-const nack =
-  '<svg class="nack" viewBox="0 0 100 100" aria-hidden="true"><path d="M21 33Q21 28 26 28H27Q31.5 28 32.4 32.2C35.4 28.9 39.4 27 44 27C54.5 27 61 34 61 45V67Q61 73 55 73Q49 73 49 67V47C49 41.2 46 38 41.3 38C36.4 38 33 41.6 33 47V67Q33 73 27 73Q21 73 21 67Z"/><rect x="72" y="17" width="7" height="62" rx="2.5"/></svg>';
+const nackly =
+  '<svg class="nackly" viewBox="0 0 100 100" aria-hidden="true"><path d="M21 33Q21 28 26 28H27Q31.5 28 32.4 32.2C35.4 28.9 39.4 27 44 27C54.5 27 61 34 61 45V67Q61 73 55 73Q49 73 49 67V47C49 41.2 46 38 41.3 38C36.4 38 33 41.6 33 47V67Q33 73 27 73Q21 73 21 67Z"/><rect x="72" y="17" width="7" height="62" rx="2.5"/></svg>';
 const style = `:root{color-scheme:light dark;--bg:#eef6fb;--card:#fff;--ink:#14354e;--dim:#4b6476;--line:#c5dae8;--soft:#dcecf7;--accent:#13567a;--apple:#000;--on:#fff}
 @media(prefers-color-scheme:dark){:root{--bg:#000;--card:#0c141e;--ink:#eaf5ff;--dim:#abc2d8;--line:#354e66;--soft:#142a40;--accent:#59bdff;--apple:#fff;--on:#000}}
 *{box-sizing:border-box}
@@ -46,7 +46,7 @@ svg{width:1.25em;height:1.25em;flex:none;fill:none;stroke:currentColor;stroke-wi
 .apps{display:flex;align-items:center;justify-content:center;gap:.75rem;margin-bottom:1.25rem}
 .apps span{display:grid;place-items:center;width:3.5rem;height:3.5rem;border:1px solid var(--line);border-radius:1rem;background:var(--card);font-size:1.5rem}
 .apps i{width:2.5rem;border-top:2px dashed var(--accent)}
-.apps .nack{width:100%;height:100%;border-radius:.95rem;background:#13567a;fill:#fff;stroke:none}.nack rect{fill:#ffd081}
+.apps .nackly{width:100%;height:100%;border-radius:.95rem;background:#13567a;fill:#fff;stroke:none}.nackly rect{fill:#ffd081}
 .connect{text-align:center}
 ul{display:flex;flex-wrap:wrap;justify-content:center;gap:.5rem;list-style:none;margin:1rem 0;padding:0}
 li{display:flex;align-items:center;gap:.4rem;background:var(--soft);border-radius:2rem;padding:.3rem .75rem;font-size:.9375rem}
@@ -99,15 +99,15 @@ export function consentPage(
     "Pantry",
   ] as const;
   return page(
-    "Connect nack",
-    `<div class="connect"><div class="apps"><span>${icon(local ? "terminal" : "chat")}</span><i></i><span>${nack}</span></div>
-<h1><bdi>${client}</bdi> wants to use nack</h1>
+    "Connect nackly",
+    `<div class="connect"><div class="apps"><span>${icon(local ? "terminal" : "chat")}</span><i></i><span>${nackly}</span></div>
+<h1><bdi>${client}</bdi> wants to use nackly</h1>
 <ul>${labels.map((label) => `<li>${icon(label)}${label}</li>`).join("")}</ul>
 <p>${ask.write ? "It can see and change all of these. That includes adding, editing and removing meals." : "It can see all of these. It can’t change anything."}</p>
 <div class="back"><span>Sends you back to</span>${address(ask.redirectUri)}</div>
 <form method="post" action="/authorize"><input type="hidden" name="handle" value="${escape(ask.handle)}"><input type="hidden" name="client" value="${client}"><button name="decision" value="allow">${icon("apple")}Continue with Apple</button><button class="quiet" name="decision" value="deny">Cancel</button></form>
 <p class="dim">10 minutes, in this browser. Disconnect in Settings.</p>
-<p class="dim">Use the same Apple Account as in nack on your iPhone. No diary yet? Start in the nack app first.</p></div>`,
+<p class="dim">Use the same Apple Account as in nackly on your iPhone. No diary yet? Start in the nackly app first.</p></div>`,
     headers,
     200,
   );
@@ -119,14 +119,14 @@ const stops = {
     "hourglass",
     "One moment",
     (app: string) =>
-      `nack is still getting to know ${app}. This page tries again by itself.`,
+      `nackly is still getting to know ${app}. This page tries again by itself.`,
   ],
   unknown: [
     400,
     "alert",
-    "nack doesn’t know this app",
+    "nackly doesn’t know this app",
     (app: string) =>
-      `Start again from ${app}. If that doesn’t help, remove nack there and add it again. It may still be called Today.`,
+      `Start again from ${app}. If that doesn’t help, remove nackly there and add it again. It may still be called Today.`,
   ],
   browser: [
     400,
@@ -148,7 +148,7 @@ const stops = {
     "phone",
     "Start on your iPhone first",
     () =>
-      "There’s no diary for this Apple Account yet. Create one in the nack app, then connect again.",
+      "There’s no diary for this Apple Account yet. Create one in the nackly app, then connect again.",
   ],
   hour: [
     429,

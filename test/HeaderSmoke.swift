@@ -287,7 +287,7 @@ import Foundation
     precondition(selected.id == kept.id && h.choices(kept) == old.choices(selected))
     precondition(h.choices(kept) == header(s).choices(kept))
     precondition(Header.spoken("Hello!", details: "Pace", privateData: false) == "Hello! Pace")
-    precondition(Header.spoken(long, details: "Pace", privateData: true) == "nack")
+    precondition(Header.spoken(long, details: "Pace", privateData: true) == "nackly")
     precondition(Header.spoken(nil, details: "Pace", privateData: false) == "Pace")
     struct Legacy: Decodable {
       let day, zone, asOf: String

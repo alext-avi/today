@@ -342,7 +342,7 @@ function Dashboard() {
     }
     if (lock.current) {
       if (reportToSetup)
-        throw Error("nack is refreshing. Try again in a moment.");
+        throw Error("nackly is refreshing. Try again in a moment.");
       return;
     }
     lock.current = true;
@@ -386,7 +386,7 @@ function Dashboard() {
     setPanel(null);
     if (!(await forgetDevice()))
       throw Error(
-        "You’re signed out, but the widget may still show old totals. Remove your nack widgets to clear them.",
+        "You’re signed out, but the widget may still show old totals. Remove your nackly widgets to clear them.",
       );
   }
   function enter(session: Session) {
@@ -585,7 +585,7 @@ function Dashboard() {
       if (await withdrawn(session)) {
         await api(k, "sign_out", {}).catch(() => {});
         throw new SignedOut(
-          "nack no longer has access to your Apple Account. Sign in again.",
+          "nackly no longer has access to your Apple Account. Sign in again.",
         );
       }
       await refresh(k, "today", undefined, r === "1", w === "1");
@@ -821,7 +821,7 @@ function Dashboard() {
           // The choice is saved already. Don't report it as a failed change.
           if (!setup || e instanceof SignedOut) throw e;
           noteHealth(
-            "Your choice is saved, but your diary couldn’t refresh. nack will try again.",
+            "Your choice is saved, but your diary couldn’t refresh. nackly will try again.",
           );
         }
       },
@@ -967,7 +967,7 @@ function Dashboard() {
                 timeZone: data?.zone,
               })}
             </Text>
-            <Text style={s.h}>{preview ? "nack · Demo" : "nack"}</Text>
+            <Text style={s.h}>{preview ? "nackly · Demo" : "nackly"}</Text>
           </View>
           <Pressable
             accessibilityLabel="Settings"
@@ -1663,9 +1663,9 @@ function Dashboard() {
                       }}
                     />
                     <Text style={s.small}>
-                      Say “Log a meal in nack” or “Manage a favorite in nack.”
-                      When Apple Intelligence is unavailable or off, Siri asks
-                      for calories. Review estimates before saving.
+                      Say “Log a meal in nackly” or “Manage a favorite in
+                      nackly.” When Apple Intelligence is unavailable or off,
+                      Siri asks for calories. Review estimates before saving.
                     </Text>
                   </>
                 )}

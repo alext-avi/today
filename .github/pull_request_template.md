@@ -1,6 +1,6 @@
 For #
 
-<!-- What changed for the person using nack, in a few sentences. -->
+<!-- What changed for the person using nackly, in a few sentences. -->
 
 ## Approach
 

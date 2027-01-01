@@ -158,13 +158,13 @@ struct TodayView: View {
     // Without goals, the widget asks for them. If that is old news, say so.
     let since = (ready ?? entry.summary.flatMap { $0.valid(entry.date) ? $0 : nil })?.staleSince(
       entry.date)
-    var spoken = pace?.spoken ?? "nack"
-    if hidden > 0 { spoken += ". \(hidden) more pinned in nack" }
+    var spoken = pace?.spoken ?? "nackly"
+    if hidden > 0 { spoken += ". \(hidden) more pinned in nackly" }
     if let since { spoken += ". As of " + since.formatted(date: .omitted, time: .shortened) }
     let secure = redacted.contains(.privacy)
     func row(_ line: String?) -> some View {
       HStack(spacing: 4) {
-        NackMark(cursor: palette.calories).frame(height: min(mark, 18))
+        NacklyMark(cursor: palette.calories).frame(height: min(mark, 18))
         if let line { Text(verbatim: line).fontWeight(.medium).fixedSize() }
         Spacer(minLength: 0)
         if let since { Text("as of \(since, style: .time)").minimumScaleFactor(0.5) }
@@ -208,9 +208,9 @@ struct TodayView: View {
           }
         }
       } else if entry.summary?.needsGoals(entry.date) == true {
-        Text("Open nack to set your goals.").font(.subheadline)
+        Text("Open nackly to set your goals.").font(.subheadline)
       } else {
-        Text("Open nack to refresh your goals.").font(.subheadline)
+        Text("Open nackly to refresh your goals.").font(.subheadline)
       }
     }
   }
@@ -231,7 +231,7 @@ struct TodayWidget: Widget {
   }
   private var configuration: some WidgetConfiguration {
     StaticConfiguration(kind: "TodayWidget", provider: Provider()) { TodayView(entry: $0) }
-      .configurationDisplayName("nack").description("Calories and pinned daily targets.")
+      .configurationDisplayName("nackly").description("Calories and pinned daily targets.")
       .supportedFamilies([.systemSmall, .systemMedium])
   }
 }

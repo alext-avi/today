@@ -1,7 +1,7 @@
 module.exports = {
   type: "watch",
   name: "TodayWatch",
-  displayName: "nack",
+  displayName: "nackly",
   bundleIdentifier: ".watchkitapp",
   icon: "../../icon.png",
   deploymentTarget: "10.0",

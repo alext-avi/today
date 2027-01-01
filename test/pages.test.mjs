@@ -23,7 +23,7 @@ test("the connect page names exactly the access it gives", async () => {
     for (const part of [
       /Diary.*Meals.*Goals.*Slots.*Favorites.*Pantry/s,
       /10 minutes, in this browser\. Disconnect in Settings\./,
-      /same Apple Account as in nack.*Start in the nack app first/,
+      /same Apple Account as in nackly.*Start in the nackly app first/,
     ])
       assert.match(text, part);
   assert.match(write, /see and change all of these.*adding, editing and rem/);
@@ -84,7 +84,7 @@ test("a stopped sign-in says why, what to do next and where it leads", async () 
     [
       "unknown",
       400,
-      /doesn’t know this app.*remove nack there.*still be called Today/,
+      /doesn’t know this app.*remove nackly there.*still be called Today/,
     ],
     ["browser", 400, /Finish where you started.*Go back there/],
     ["expired", 400, /link has expired.*work once.*isn’t connected yet/],

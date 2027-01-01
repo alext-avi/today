@@ -245,7 +245,7 @@ export function SignIn({
               text={
                 joining
                   ? "I already have a diary"
-                  : "New to nack? Use an invite"
+                  : "New to nackly? Use an invite"
               }
               press={() => show(!joining)}
             />

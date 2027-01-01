@@ -1,5 +1,5 @@
 // Run from the repo root on macOS to draw the app icon: the n and the cursor of the word
-// nack, as on the connect page (worker/pages.ts). The drawing is 100 units wide.
+// nackly, as on the connect page (worker/pages.ts). The drawing is 100 units wide.
 import CoreGraphics
 import Foundation
 import ImageIO

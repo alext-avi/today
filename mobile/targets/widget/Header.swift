@@ -20,7 +20,7 @@ struct Header {
   private(set) var pairs: [Subject] = []
   private let seed: String
   static func spoken(_ line: String?, details: String, privateData: Bool) -> String {
-    guard !privateData else { return "nack" }
+    guard !privateData else { return "nackly" }
     guard let line else { return details }
     return line + (line.last?.isPunctuation == true ? " " : ". ") + details
   }

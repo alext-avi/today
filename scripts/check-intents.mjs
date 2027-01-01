@@ -27,7 +27,7 @@ for (const intent of [
   );
   assert.ok(!watch.actions[intent], "Unexpected Watch action " + intent);
 }
-// People see nack everywhere. Siri still accepts the app's earlier name.
+// People see nackly everywhere. Siri still accepts the app's earlier name.
 const info = (part = "") =>
   JSON.parse(
     execFileSync("plutil", [
@@ -42,7 +42,7 @@ for (const part of [
   watchApp,
   watchApp + "/PlugIns/TodayComplications.appex",
 ])
-  assert.equal(info(part).CFBundleDisplayName, "nack", part || "the app");
+  assert.equal(info(part).CFBundleDisplayName, "nackly", part || "the app");
 for (const part of ["", watchApp])
   assert.deepEqual(info(part).INAlternativeAppNames, [
     { INAlternativeAppName: "Today" },

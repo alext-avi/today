@@ -669,7 +669,7 @@ const routes = {
         const api = new OAuthResourceServer({
           resourceMetadata: {
             resource,
-            resource_name: "nack",
+            resource_name: "nackly",
             authorization_servers: [env.ORIGIN],
           },
           requiredScopes: ["diary:read"],

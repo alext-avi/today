@@ -92,7 +92,7 @@ struct GoalsWidget: Widget {
     {
       TodayView(entry: $0.today, chosen: $0.chosen)
     }
-    .configurationDisplayName("nack goals")
+    .configurationDisplayName("nackly goals")
     .description("Calories and the pinned goals you choose.")
     .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
   }

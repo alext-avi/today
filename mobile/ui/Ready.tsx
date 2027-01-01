@@ -41,7 +41,7 @@ export function Ready({ short }: { short: boolean }) {
     <View
       accessible
       accessibilityRole="image"
-      accessibilityLabel="nack"
+      accessibilityLabel="nackly"
       style={{ height, overflow: "hidden", backgroundColor: green }}
     >
       <Image source={require("../assets/word.png")} style={box} />
@@ -54,11 +54,11 @@ export function Ready({ short }: { short: boolean }) {
         testID="cursor"
         style={{
           position: "absolute",
-          left: 325.2 * scale,
-          top: word + 14.6 * scale,
-          width: 10.1 * scale,
-          height: 89.3 * scale,
-          borderRadius: 3.6 * scale,
+          left: 326.7 * scale,
+          top: word + 23.6 * scale,
+          width: 8 * scale,
+          height: 70.7 * scale,
+          borderRadius: 2.9 * scale,
           backgroundColor: amber,
           opacity: lit ? 1 : 0,
         }}

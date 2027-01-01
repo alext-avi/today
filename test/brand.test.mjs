@@ -21,7 +21,7 @@ const kept = [
   /"name": "Today"|"INAlternativeAppName": "Today"/g,
 ];
 
-test("people see nack, and never the app's earlier name", () => {
+test("people see nackly, and never an earlier name", () => {
   const missed = [
     "mobile/app.json",
     "mobile/App.tsx",
@@ -39,7 +39,7 @@ test("people see nack, and never the app's earlier name", () => {
       // In \nToday the n would hide the start of the word.
       .map((line) => line.replaceAll("\\n", " "))
       .map((line) => kept.reduce((l, k) => l.replace(k, ""), line))
-      .filter((line) => /\bToday\b/.test(line))
+      .filter((line) => /\b(Today|nack)\b/.test(line))
       // Two places help people find what they added under the old name.
       .filter(
         (line) =>
@@ -54,7 +54,7 @@ test("an update keeps the identifiers that phones and chat apps rely on", () => 
   const { expo } = JSON.parse(read("mobile/app.json"));
   // The Xcode project, its targets and every build script use this name.
   assert.equal(expo.name, "Today");
-  assert.equal(expo.ios.infoPlist.CFBundleDisplayName, "nack");
+  assert.equal(expo.ios.infoPlist.CFBundleDisplayName, "nackly");
   assert.deepEqual(expo.ios.infoPlist.INAlternativeAppNames, [
     { INAlternativeAppName: "Today" },
   ]);
@@ -74,12 +74,12 @@ test("an update keeps the identifiers that phones and chat apps rely on", () => 
   ]);
 });
 
-test("chat apps show nack for the server they already know", async () => {
+test("chat apps show nackly for the server they already know", async () => {
   const [local, remote] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "1" });
   await server({}, false).connect(remote);
   await client.connect(local);
   const { name, title } = client.getServerVersion();
-  assert.deepEqual([name, title], ["today-nutrition", "nack"]);
+  assert.deepEqual([name, title], ["today-nutrition", "nackly"]);
   await client.close();
 });

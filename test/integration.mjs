@@ -277,7 +277,7 @@ async function connect(
 }
 assert.equal(
   (await read("/.well-known/oauth-protected-resource/mcp")).resource_name,
-  "nack",
+  "nackly",
 );
 const stranger = "stranger-" + randomUUID();
 const refused = await connect(stranger);

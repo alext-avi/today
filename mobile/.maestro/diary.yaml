@@ -1,7 +1,7 @@
 appId: com.alexanderjthomas.today
 ---
 - launchApp
-- tapOn: "New to nack? Use an invite"
+- tapOn: "New to nackly? Use an invite"
 - assertVisible: "Start your diary"
 - tapOn: "I already have a diary"
 - assertVisible: "Welcome back"
@@ -29,7 +29,7 @@ appId: com.alexanderjthomas.today
 - tapOn: "Copy address"
 - assertVisible: "Copied"
 - tapOn: "Close setup"
-- assertVisible: "nack"
+- assertVisible: "nackly"
 - assertVisible: "2,200"
 - tapOn: ".*Quick add"
 - tapOn:

@@ -261,7 +261,7 @@ export function Account({
               if (e instanceof SignedOut) throw e;
               return confirm(
                 "Sign out without a connection?",
-                "nack couldn’t be reached. This iPhone will be cleared, but its access stays active until you revoke it from another iPhone or it goes unused for 180 days.",
+                "nackly couldn’t be reached. This iPhone will be cleared, but its access stays active until you revoke it from another iPhone or it goes unused for 180 days.",
                 "Sign out",
                 () => void run(leave, true),
               );
