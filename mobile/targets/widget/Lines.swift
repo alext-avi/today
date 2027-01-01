@@ -1,6 +1,60 @@
-// Approved copy from #94. Keep it in the extension, including for offline timelines.
+// Widget copy for #94 and #112. Keep it in the extension, including for offline timelines.
 let widgetLines = #"""
 {
+ "pairs": {
+  "met": {
+   "behind": {
+    "long": [
+     "{goal} nailed. {goal2}, you’re up.",
+     "{goal} in the bag. {goal2} on deck.",
+     "{goal} goal met. How about {goal2}?",
+     "High five for {goal}! Next up, {goal2}.",
+     "{goal} done. Your move, {goal2}.",
+     "That’s {goal} sorted. {goal2} next?",
+     "{goal} goal hit. Cue {goal2}.",
+     "{goal} gets a check. {goal2} gets a nudge.",
+     "Nice work on {goal}. A little {goal2}?",
+     "{goal} conquered. Over to you, {goal2}.",
+     "{goal} goal down. {goal2} still in play.",
+     "Crushed {goal}. Any {goal2} in the wings?"
+    ]
+   },
+   "met": {
+    "long": [
+     "{goal} and {goal2}? Double flex.",
+     "{goal} and {goal2}. Both nailed.",
+     "Two for two on {goal} and {goal2}!",
+     "{goal} met. {goal2} met. Mic drop.",
+     "High fives for {goal} and {goal2}!",
+     "{goal} and {goal2} goals? Done and done.",
+     "{goal} and {goal2}. Take a bow.",
+     "You hit {goal} and {goal2}. Hell yes.",
+     "{goal} and {goal2} both get a check.",
+     "Look who nailed {goal} and {goal2}.",
+     "{goal} and {goal2} goals in the bag.",
+     "{goal} and {goal2} met. Cue confetti!"
+    ]
+   }
+  },
+  "over": {
+   "met": {
+    "long": [
+     "Over on {goal}. Still nailed {goal2}.",
+     "{goal} over. {goal2} goal in the bag.",
+     "Over on {goal}. Nice work on {goal2}.",
+     "{goal} over. {goal2} met. Both count.",
+     "Over on {goal}. That {goal2} win stands.",
+     "{goal} over. High five for {goal2}.",
+     "Over on {goal}. You still hit {goal2}.",
+     "{goal} over. {goal2} gets a gold star.",
+     "Over on {goal}. Big win on {goal2}.",
+     "{goal} over. {goal2} goal? Crushed.",
+     "Over on {goal}. Cheers to hitting {goal2}.",
+     "{goal} over. Take the win on {goal2}."
+    ]
+   }
+  }
+ },
  "goalToReach": {
   "behind": {
    "morning": {
@@ -40,7 +94,7 @@ let widgetLines = #"""
      "More {goal} anytime you want",
      "Time left to top up {goal}",
      "No hurry this afternoon",
-     "Still room left in your day",
+     "A little more {goal} could help",
      "Room to add some {goal}",
      "Room today for more {goal}",
      "Still time for {goal} this afternoon"
@@ -48,7 +102,7 @@ let widgetLines = #"""
     "short": [
      "Day still open",
      "Still lots of day",
-     "Room left today",
+     "Still in play",
      "Time still ahead",
      "No pressure here",
      "Every bit counts",
@@ -871,7 +925,7 @@ let widgetLines = #"""
      "Nothing to rush this morning"
     ],
     "short": [
-     "A fresh page",
+     "One step at a time",
      "A new day ahead",
      "Day's still young",
      "No rush at all",
@@ -950,50 +1004,50 @@ let widgetLines = #"""
     "Your diary is here when you are",
     "Log something whenever it suits you",
     "Morning! Stop by whenever you like",
-    "Today's page is open",
-    "A new page, all yours",
+    "Good morning! What’s cooking?",
+    "Give today’s log an opening line?",
     "Hello! Ready to log when you are",
     "Good morning! Log anytime you like",
-    "The diary is open, no rush",
-    "A new morning, a new page"
+    "The diary’s awake. You?",
+    "Today’s log starts with one bite"
    ],
    "short": [
     "Good morning, you",
-    "A new page",
+    "What’s cooking?",
     "Morning! Hi there",
     "A brand-new day",
     "Hello, day",
-    "Page one",
+    "Log bite one?",
     "Ready anytime",
-    "A brand-new page",
+    "New log today",
     "Here to help",
-    "The page is open",
+    "First on deck?",
     "Say hi anytime"
    ]
   },
   "afternoon": {
    "long": [
-    "Good afternoon! Your diary is open",
+    "Today’s log is blank. Jump in anywhere.",
     "Nothing logged yet, no rush at all",
-    "Your page is here whenever you like",
+    "First log of the day? I’m listening.",
     "Log now, later or whenever suits you",
     "Hello! Your diary is right here",
-    "Hello! Today's page is here for you",
+    "Ready for today’s first log?",
     "Anything to log? Whenever you like",
-    "Your diary is open all afternoon",
+    "What’s the tastiest thing so far?",
     "Your diary is here all day long",
-    "Afternoon! The page is all yours",
-    "Today's page is ready when you are"
+    "Start with the bite you remember",
+    "First log? Start with a favorite."
    ],
    "short": [
     "Here anytime",
     "Hi there, friend",
-    "Diary's open",
+    "What’d you eat?",
     "Log when you like",
-    "A quiet page",
+    "Bites so far?",
     "Ready if you are",
     "Hi! No rush",
-    "Page is open",
+    "No entries yet",
     "Say hello anytime",
     "All quiet here",
     "Hello to you"
@@ -1001,16 +1055,16 @@ let widgetLines = #"""
   },
   "evening": {
    "long": [
-    "Good evening! Your diary is open",
+    "What was good today? Start there.",
     "Good evening! Log whenever you like",
-    "Evening! Your page is right here",
+    "Today’s highlight reel, food edition?",
     "Log something tonight if you like",
     "Your diary is here this evening",
-    "Today's page is here this evening",
-    "Room on the page, if you want it",
+    "Today’s log is blank. No biggie.",
+    "First entry in pajamas? Absolutely.",
     "Evening! Add anything you like",
-    "The page is open all evening",
-    "Hello! Your page is open tonight",
+    "Log the meal you’d eat again?",
+    "Evening! What was on the menu?",
     "Hello! Here if you want to log"
    ],
    "short": [
@@ -1021,8 +1075,8 @@ let widgetLines = #"""
     "Diary's here",
     "Add notes tonight",
     "A quiet diary",
-    "Open anytime",
-    "Tonight's page",
+    "Quick recap?",
+    "Best dish?",
     "Evening! Hi there",
     "Log if you like"
    ]
@@ -1031,86 +1085,86 @@ let widgetLines = #"""
  "slotMissing": {
   "morning": {
    "long": [
-    "{slot} is open if you want to log it",
-    "Anything to log for {slot}?",
-    "Room for {slot} on today's page",
-    "Log {slot} whenever you like",
-    "{slot} has a spot in your diary",
-    "Nothing under {slot} yet, no rush",
-    "{slot} can be logged anytime",
-    "Want to add {slot}? Anytime is fine",
-    "Log {slot} now or later",
-    "Your {slot} spot is open",
-    "Log {slot} whenever it suits you"
+    "{slot} roll call! Anything to log?",
+    "{slot} check-in. Anything to log?",
+    "{slot} in the log? Not yet",
+    "Got a minute to log {slot}?",
+    "{slot} called. Want to log it?",
+    "Morning! Log {slot}?",
+    "{slot} hasn’t made the log yet",
+    "Morning! Log anything for {slot}?",
+    "{slot} didn’t log itself. Rude.",
+    "Put {slot} in the log?",
+    "Log {slot} over coffee?"
    ],
    "short": [
-    "Anything to add?",
-    "Room on the page",
+    "Meal log, anyone?",
+    "Log a bite?",
     "Want to log?",
-    "Space to log",
-    "Diary's ready",
+    "Meal log?",
+    "Check the log?",
     "Care to log?",
-    "A spot is open",
-    "Log at any point",
-    "Open spot, no rush",
+    "Log a meal now?",
+    "Log a meal?",
+    "One quick log?",
     "Anything to log?",
-    "No rush to log"
+    "Meal log time?"
    ]
   },
   "afternoon": {
    "long": [
-    "Log {slot} anytime you like",
-    "{slot} has a place on today's page",
-    "A spot for {slot}, whenever suits you",
-    "Anything to note for {slot}?",
-    "Afternoon! Want to log {slot}?",
-    "{slot} is open in your diary",
-    "{slot} is ready whenever you are",
-    "Add {slot} whenever you like",
-    "Room to note {slot}, no hurry",
-    "{slot} can go in anytime today",
-    "Your diary has room for {slot}"
+    "{slot} has entered the chat. Log it?",
+    "Got a {slot} log update?",
+    "Log {slot} in a flash?",
+    "Anything to log under {slot}?",
+    "{slot} check! Log anything?",
+    "{slot} hasn’t joined the log yet",
+    "Log {slot}? I’m all ears.",
+    "Log {slot} while it’s fresh?",
+    "{slot} is a mystery. Log it?",
+    "Want to log {slot} real quick?",
+    "Add {slot} to the log?"
    ],
    "short": [
-    "Your page is open",
-    "Log at your pace",
+    "Meal to log now?",
+    "Meal log check",
     "Something to log?",
-    "Here for logging",
+    "Log a quick bite?",
     "Ready to log?",
-    "The page is here",
-    "Drop in anytime",
-    "Room to jot",
-    "Pop in anytime",
-    "Add notes anytime",
-    "There's room here"
+    "Log anything?",
+    "Any bites to log?",
+    "Meal to log?",
+    "Got bites to log?",
+    "Meal log break?",
+    "Log break?"
    ]
   },
   "evening": {
    "long": [
-    "Evening! {slot} can still be logged",
-    "Log {slot} tonight, or leave it be",
-    "{slot} is open, no rush tonight",
-    "Anything to add under {slot}?",
-    "{slot} has its own spot tonight",
-    "{slot} is on tonight's page",
-    "Want to note {slot} this evening?",
-    "Tonight's a fine time to log {slot}",
-    "Add {slot} tonight if you like",
-    "Your page has a spot for {slot}",
-    "Log {slot} now or later tonight"
+    "Log a {slot} recap?",
+    "Log {slot} in your pajamas?",
+    "Anything to log for {slot} tonight?",
+    "No log for {slot} yet",
+    "Quick {slot} log tonight?",
+    "{slot} didn’t make the log. Yet.",
+    "Want to log {slot} tonight?",
+    "{slot} log check, night edition",
+    "Log {slot} before you call it a day?",
+    "Still want to log {slot}?",
+    "{slot} plot twist? Log it."
    ],
    "short": [
-    "Anything to note?",
-    "Open this evening",
+    "Evening log?",
+    "A bite to log?",
     "Log tonight?",
-    "Log when it suits",
+    "Meals to log?",
     "Log now or later",
-    "Notes welcome",
-    "Something to add?",
-    "Log as you like",
-    "Your page is here",
-    "Open for notes",
-    "Here to log?"
+    "Log catch-up?",
+    "Log a recap?",
+    "Log any bites?",
+    "Bite to log?",
+    "Quick meal log?",
+    "Log in PJs?"
    ]
   }
  }
