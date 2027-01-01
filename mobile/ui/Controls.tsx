@@ -114,7 +114,7 @@ export function Field({
         accessibilityLabel={label}
         value={value}
         editable={!locked}
-        onChangeText={set}
+        onChangeText={locked ? undefined : set}
         onBlur={done}
         keyboardType={numeric ? "decimal-pad" : "default"}
         secureTextEntry={secure}

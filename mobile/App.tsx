@@ -770,6 +770,8 @@ function Dashboard() {
     if (typeof total === "string") return;
     const { portion, ...values } = total;
     portions.current ??= !!data?.portions;
+    // On iPhone, a locked field that has the keyboard still takes typing.
+    Keyboard.dismiss();
     setSent(requestId.current);
     void run(async () => {
       const food = {

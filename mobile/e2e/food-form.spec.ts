@@ -304,7 +304,16 @@ test("a favorite keeps its reference, and changing it leaves the diary alone", a
   await button(page, "Regulars").click();
   await own.getByRole("button", { name: "Edit" }).click();
   await field(page, "Amount in servings").fill("2");
+  let answer = () => {};
+  const waited = new Promise<void>((r) => (answer = r));
+  await page.route("**/v1/save_meal", async (r) => {
+    await waited;
+    await r.continue();
+  });
   await button(page, "Save regular meal").click();
+  await expect(button(page, "Increase amount")).toBeDisabled();
+  await expect(field(page, "Amount in servings")).not.toBeEditable();
+  answer();
   await expect(page.getByText(/2 servings/)).toBeVisible();
   const day = await read(page);
   expect(

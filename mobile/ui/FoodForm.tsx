@@ -150,7 +150,7 @@ function Stepper({
           accessibilityLabel={"Amount in " + unitName(unit, 2)}
           value={amount}
           editable={!locked}
-          onChangeText={change}
+          onChangeText={locked ? undefined : change}
           selectTextOnFocus
           keyboardType="decimal-pad"
           maxFontSizeMultiplier={2}
