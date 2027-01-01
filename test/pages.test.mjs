@@ -103,9 +103,9 @@ test("a stopped sign-in says why, what to do next and where it leads", async () 
   const href = '/authorize?a=1&b="';
   const next = stopPage("early", {
     next: { href, text: "Try now" },
-    reload: { href, after: 25 },
+    reload: { href, after: 35 },
   });
-  assert.equal(next.headers.get("refresh"), "25;url=" + href);
+  assert.equal(next.headers.get("refresh"), "35;url=" + href);
   assert.match(
     await next.text(),
     /href="\/authorize\?a=1&#38;b=&#34;">Try now/,

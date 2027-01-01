@@ -28,16 +28,17 @@ const granted = (scope: string[]) =>
     : ["diary:read", "diary:write", "offline_access"];
 // A client may ask before its registration reaches this copy of KV, which can take a
 // minute. Opening the page again is safe: nothing is stored until the client is known.
+// Each opening uses up one of the network's tries for this hour, so there are only two.
 function unknownClient(url: URL) {
-  const tries = ["1", "2", "3"].indexOf(url.searchParams.get("today_try")!) + 1;
+  const tries = ["1", "2"].indexOf(url.searchParams.get("today_try")!) + 1;
   const here = url.pathname + url.search;
-  if (tries === 3)
+  if (tries === 2)
     return stopPage("unknown", { next: { href: here, text: "Try now" } });
   url.searchParams.set("today_try", String(tries + 1));
   // Only the page's own reloads count, so an impatient tap doesn't use them up.
   return stopPage("early", {
     next: { href: here, text: "Try now" },
-    reload: { href: url.pathname + url.search, after: 25 },
+    reload: { href: url.pathname + url.search, after: 35 },
   });
 }
 // The browser's cookie ends when the sign-in does, so a missing one can mean either
@@ -67,7 +68,7 @@ export async function authorize(
       client,
       headers,
       next: { href, text: "Go back now" },
-      reload: { href, after: 4 },
+      reload: { href, after: 2 },
     });
   };
   async function finish(auth: AuthRequest, headers: Headers, userId: string) {

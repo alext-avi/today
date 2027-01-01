@@ -280,7 +280,7 @@ const token = await connect(sub);
   const { client_id } = await newClient();
   const refusal = (response, state) => {
     const [seconds, href] = response.headers.get("refresh").split(";url=");
-    assert.equal(seconds, "4");
+    assert.equal(seconds, "2");
     const back = new URL(href);
     assert.equal(back.origin + back.pathname, redirect_uri);
     assert.equal(back.searchParams.get("error"), "access_denied");
@@ -312,9 +312,19 @@ const token = await connect(sub);
   // Another site can't answer for the person.
   const forged = second.form({ origin: "https://evil.example" });
   await request("/authorize", forged, 403);
-  // A registration that hasn't arrived: three tries by itself, then it stops.
-  let path = "/authorize?client_id=not-here-yet&state=a+b";
-  for (const n of [1, 2, 3]) {
+  // A registration that hasn't arrived: two more tries by itself, then it stops.
+  const asked = new URLSearchParams({
+    response_type: "code",
+    redirect_uri,
+    client_id: "not-here-yet",
+    state: "a b",
+    resource,
+    code_challenge_method: "S256",
+    code_challenge: "a".repeat(43),
+    scope: "diary:read offline_access",
+  });
+  let path = "/authorize?" + asked;
+  for (const n of ["1", "2"]) {
     const early = await request(path, {}, 400);
     assert.deepEqual(early.headers.getSetCookie(), []);
     // The button repeats this try instead of using up the next.
@@ -322,12 +332,14 @@ const token = await connect(sub);
     assert.match(html, /One moment/);
     assert.ok(html.includes(`href="${path.replaceAll("&", "&#38;")}"`));
     const [seconds, next] = early.headers.get("refresh").split(";url=");
-    // All three together outlast the minute a registration can take.
-    assert.ok(seconds * 3 > 60);
+    // Both together outlast the minute a registration can take.
+    assert.ok(seconds * 2 > 60);
     path = next;
-    const asked = new URL(path, base).searchParams;
-    assert.equal(asked.get("today_try"), String(n));
-    assert.equal(asked.get("state"), "a b");
+    // Everything the client asked for is still there.
+    const again = new URL(path, base).searchParams;
+    assert.equal(again.get("today_try"), n);
+    again.delete("today_try");
+    assert.deepEqual([...again], [...asked]);
   }
   const last = await request(path, {}, 400);
   assert.equal(last.headers.get("refresh"), null);

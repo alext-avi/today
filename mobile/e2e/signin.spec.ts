@@ -250,3 +250,37 @@ test("the connect page works by keyboard, with Continue first", async ({
     await page.waitForLoadState();
   }
 });
+test("the browser tries an early page again and goes back after a cancel, by itself", async ({
+  page,
+}) => {
+  const answers = [
+    () =>
+      stopPage("early", { reload: { href: "/authorize?a=1&b=2", after: 1 } }),
+    () => ask(true),
+    () =>
+      stopPage("cancelled", { reload: { href: "/back?a=1&b=2", after: 1 } }),
+  ];
+  const opened: string[] = [];
+  await page.route(/\/(authorize|back)/, async (route) => {
+    const { pathname, search } = new URL(route.request().url());
+    opened.push(route.request().method() + " " + pathname + search);
+    const made =
+      pathname === "/back" ? new Response("Back.") : answers.shift()!();
+    await route.fulfill({
+      status: made.status,
+      headers: Object.fromEntries(made.headers),
+      body: await made.text(),
+    });
+  });
+  await page.goto("/authorize?a=1");
+  await expect(page.getByText("One moment")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByText("Nothing was connected")).toBeVisible();
+  await expect(page.getByText("Back.")).toBeVisible();
+  expect(opened).toEqual([
+    "GET /authorize?a=1",
+    "GET /authorize?a=1&b=2",
+    "POST /authorize",
+    "GET /back?a=1&b=2",
+  ]);
+});
