@@ -190,8 +190,8 @@ async function ask(client_id, scope, verifier = randomUUID()) {
     code_challenge: hash(verifier).digest("base64url"),
     scope,
   });
-  // The retry count of an early page stays in the address.
-  const page = await request("/authorize?" + qs + "&today_try=1");
+  // As after an early page's last try, whose count stays in the address.
+  const page = await request("/authorize?" + qs + "&today_try=2");
   const html = await page.text();
   const handle = html.match(/name="handle" value="([^"]+)"/)?.[1];
   const client = html.match(/name="client" value="([^"]+)"/)?.[1];

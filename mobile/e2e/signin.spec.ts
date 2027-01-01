@@ -255,10 +255,10 @@ test("the browser tries an early page again and goes back after a cancel, by its
 }) => {
   const answers = [
     () =>
-      stopPage("early", { reload: { href: "/authorize?a=1&b=2", after: 1 } }),
+      stopPage("early", { reload: { href: "/authorize?a=1&b=2", after: 3 } }),
     () => ask(true),
     () =>
-      stopPage("cancelled", { reload: { href: "/back?a=1&b=2", after: 1 } }),
+      stopPage("cancelled", { reload: { href: "/back?a=1&b=2", after: 3 } }),
   ];
   const opened: string[] = [];
   await page.route(/\/(authorize|back)/, async (route) => {
