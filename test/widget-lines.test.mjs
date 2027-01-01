@@ -58,3 +58,17 @@ test("the widget keeps the 825 single and group lines distinct", () => {
   }
   assert.equal(seen.size, 861);
 });
+
+test("only the Home Screen widgets leave out the plus after a total", () => {
+  const amounts = (path) =>
+    readFileSync(
+      new URL(`../mobile/targets/${path}`, import.meta.url),
+      "utf8",
+    ).match(/\bt\.amounts(\(.*?\))?/g);
+  assert.deepEqual(amounts("widget/Widget.swift"), [
+    "t.amounts(plus: false)",
+    "t.amounts(plus: false)",
+  ]);
+  assert.deepEqual(amounts("watch/TodayWatch.swift"), ["t.amounts"]);
+  assert.deepEqual(amounts("watchface/Complications.swift"), ["t.amounts"]);
+});

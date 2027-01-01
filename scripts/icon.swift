@@ -1,33 +1,38 @@
-// Run from the repo root on macOS to regenerate the original sunrise mark.
+// Run from the repo root on macOS to draw the app icon: the n and the cursor of the word
+// nackly, as on the connect page (worker/pages.ts). The drawing is 100 units wide.
 import CoreGraphics
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-let ctx = CGContext(data:nil,width:1024,height:1024,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.noneSkipLast.rawValue)!
-let gradient = CGGradient(colorsSpace:CGColorSpaceCreateDeviceRGB(),colors:[CGColor(red:0.045,green:0.18,blue:0.15,alpha:1),CGColor(red:0.105,green:0.37,blue:0.30,alpha:1)] as CFArray,locations:[0,1])!
-ctx.drawLinearGradient(gradient,start:.zero,end:CGPoint(x:0,y:1024),options:[])
-let gold=CGColor(red:1,green:0.75,blue:0.37,alpha:1)
-let mint=CGColor(red:0.55,green:0.91,blue:0.75,alpha:1)
-ctx.setLineCap(.round)
-ctx.setStrokeColor(gold)
-ctx.setLineWidth(51)
-for i in 0...6 {
- let angle=Double(i) * Double.pi/6
- ctx.move(to:CGPoint(x:512+277*cos(angle),y:451+277*sin(angle)))
- ctx.addLine(to:CGPoint(x:512+341*cos(angle),y:451+341*sin(angle)))
- ctx.strokePath()
-}
-ctx.setFillColor(gold)
-ctx.addArc(center:CGPoint(x:512,y:451),radius:204,startAngle:0,endAngle:.pi,clockwise:false)
+let ctx = CGContext(data:nil,width:1024,height:1024,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGImageAlphaInfo.noneSkipLast.rawValue)!
+func color(_ hex:Int) -> CGColor { CGColor(srgbRed:Double(hex>>16)/255,green:Double(hex>>8&255)/255,blue:Double(hex&255)/255,alpha:1) }
+func at(_ x:Double,_ y:Double) -> CGPoint { CGPoint(x:x,y:y) }
+ctx.translateBy(x:0,y:1024)
+ctx.scaleBy(x:10.24,y:-10.24)
+ctx.setFillColor(color(0x13567a))
+ctx.fill(CGRect(x:0,y:0,width:100,height:100))
+ctx.setFillColor(color(0xffffff))
+ctx.move(to:at(21,33))
+ctx.addQuadCurve(to:at(26,28),control:at(21,28))
+ctx.addLine(to:at(27,28))
+ctx.addQuadCurve(to:at(32.4,32.2),control:at(31.5,28))
+ctx.addCurve(to:at(44,27),control1:at(35.4,28.9),control2:at(39.4,27))
+ctx.addCurve(to:at(61,45),control1:at(54.5,27),control2:at(61,34))
+ctx.addLine(to:at(61,67))
+ctx.addQuadCurve(to:at(55,73),control:at(61,73))
+ctx.addQuadCurve(to:at(49,67),control:at(49,73))
+ctx.addLine(to:at(49,47))
+ctx.addCurve(to:at(41.3,38),control1:at(49,41.2),control2:at(46,38))
+ctx.addCurve(to:at(33,47),control1:at(36.4,38),control2:at(33,41.6))
+ctx.addLine(to:at(33,67))
+ctx.addQuadCurve(to:at(27,73),control:at(33,73))
+ctx.addQuadCurve(to:at(21,67),control:at(21,73))
+ctx.closePath()
 ctx.fillPath()
-ctx.setStrokeColor(mint)
-ctx.setLineWidth(67)
-for (y,w) in [(355,322),(226,185)] {
- ctx.move(to:CGPoint(x:512-w,y:y))
- ctx.addLine(to:CGPoint(x:512+w,y:y))
- ctx.strokePath()
-}
+ctx.setFillColor(color(0xffd081))
+ctx.addPath(CGPath(roundedRect:CGRect(x:72,y:17,width:7,height:62),cornerWidth:2.5,cornerHeight:2.5,transform:nil))
+ctx.fillPath()
 let url=URL(fileURLWithPath:"mobile/icon.png")
 let dest=CGImageDestinationCreateWithURL(url as CFURL,UTType.png.identifier as CFString,1,nil)!
 CGImageDestinationAddImage(dest,ctx.makeImage()!,nil)

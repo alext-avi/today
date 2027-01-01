@@ -45,12 +45,12 @@ struct Face: View {
           PaceBar(s, t, marker: pace, palette: palette)
           Text(t.amounts).font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
         } else {
-          Text("Pick a target in Today")
+          Text("Pick a target in nackly")
         }
       } else if item.summary?.needsGoals(item.date) == true {
-        Text("Set goals in Today")
+        Text("Set goals in nackly")
       } else {
-        Text("Open Today to sync")
+        Text("Open nackly to sync")
       }
     }.privacySensitive().containerBackground(.black, for: .widget)
   }

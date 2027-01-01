@@ -19,7 +19,7 @@ private func report(_ key: NutrientKey) async -> String {
   #endif
   guard let s = live ?? store.cached(), s.valid(Date()) else {
     noteOutcome(source, "target", 503)
-    return "Open Today to refresh your goals."
+    return "Open nackly to refresh your goals."
   }
   noteOutcome(source, "target", live == nil ? 304 : 200)
   let prefix = live == nil ? "From your last sync. " : ""
@@ -82,14 +82,14 @@ struct CheckTargetIntent: AppIntent {
     let action = amount == nil ? "remove_target" : "set_target"
     guard let base = defaults?.string(forKey: "endpoint"),
       let url = URL(string: base + "/v1/" + action)
-    else { return "Open Today to connect." }
+    else { return "Open nackly to connect." }
     #if targetEnvironment(simulator)
       let demo = ["http://127.0.0.1:4187", "http://127.0.0.1:4189"].contains(base)
     #else
       let demo = false
     #endif
-    guard demo || url.scheme == "https" else { return "Check your Today connection." }
-    guard let owner, targetsCredential() == owner else { return "Open Today to connect." }
+    guard demo || url.scheme == "https" else { return "Check your nackly connection." }
+    guard let owner, targetsCredential() == owner else { return "Open nackly to connect." }
     do {
       var req = URLRequest(url: url, timeoutInterval: 10)
       req.httpMethod = "POST"
@@ -111,7 +111,7 @@ struct CheckTargetIntent: AppIntent {
         guard code == 200, defaults?.string(forKey: "endpoint") == base,
           targetsCredential() == owner
         else {
-          return "Couldn’t confirm the change. Check Today."
+          return "Couldn’t confirm the change. Check nackly."
         }
         let summary = try JSONDecoder().decode(Summary.self, from: body)
           .keepingReminders(from: SummaryStore().cached())
@@ -126,7 +126,7 @@ struct CheckTargetIntent: AppIntent {
       return reply
     } catch {
       noteOutcome("siri", "target", 503)
-      return "Couldn’t confirm the change. Check Today."
+      return "Couldn’t confirm the change. Check nackly."
     }
   }
   @available(iOS 16.0, *)

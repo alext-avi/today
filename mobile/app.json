@@ -6,6 +6,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
+    "android": { "package": "com.alexanderjthomas.today.preview" },
     "ios": {
       "bundleIdentifier": "com.alexanderjthomas.today",
       "supportsTablet": false,
@@ -32,9 +33,12 @@
       "infoPlist": {
         "UIBackgroundModes": ["fetch"],
         "BGTaskSchedulerPermittedIdentifiers": ["today.export"],
+        "CFBundleDisplayName": "nackly",
+        "CFBundleName": "nackly",
+        "INAlternativeAppNames": [{ "INAlternativeAppName": "Today" }],
         "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
         "NSHealthShareUsageDescription": "Show today's active energy and, if you choose, use it and your workouts to add to your calories for the day.",
-        "NSHealthUpdateUsageDescription": "Save calories and known nutrients from your Today diary to Apple Health."
+        "NSHealthUpdateUsageDescription": "Save calories and known nutrients from your nackly diary to Apple Health."
       }
     },
     "plugins": [

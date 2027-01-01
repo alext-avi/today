@@ -1,0 +1,58 @@
+appId: host.exp.exponent
+---
+# Run only against a freshly seeded Today_Preview AVD session.
+- assertVisible: "nackly · Demo"
+- assertVisible: "1,250"
+- takeScreenshot: android-diary
+- tapOn: ".*Quick add"
+- tapOn:
+    id: "Food"
+- inputText: "Test oats"
+- hideKeyboard
+- tapOn:
+    id: "Calories · kcal"
+- inputText: "100"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "Protein · g"
+    direction: DOWN
+- tapOn:
+    id: "Protein · g"
+- inputText: "5"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Log meal"
+    direction: DOWN
+- takeScreenshot: android-add
+- tapOn: "Log meal"
+- assertVisible: "1,150"
+- scrollUntilVisible:
+    element:
+      id: "meal-Test oats"
+    direction: DOWN
+- tapOn:
+    id: "meal-Test oats"
+- tapOn:
+    id: "Calories · kcal"
+- eraseText
+- inputText: "125"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Save changes"
+    direction: DOWN
+- tapOn: "Save changes"
+- assertVisible: "1,125"
+- scrollUntilVisible:
+    element:
+      id: "meal-Test oats"
+    direction: DOWN
+- tapOn:
+    id: "meal-Test oats"
+- scrollUntilVisible:
+    element: "Remove meal"
+    direction: DOWN
+- tapOn: "Remove meal"
+- tapOn: "(?i)remove"
+- assertVisible: "1,250"
+- assertVisible: "3 logged"

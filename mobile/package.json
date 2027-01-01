@@ -4,6 +4,8 @@
   "main": "expo/AppEntry",
   "scripts": {
     "start": "expo start",
+    "android:preview": "node ../scripts/build.mjs android bash ../scripts/android-preview.sh",
+    "test:android": "node ../scripts/build.mjs native bash ../scripts/test-android-preview.sh",
     "ios": "node ../scripts/build.mjs ios expo run:ios",
     "check": "tsc --noEmit",
     "preview": "node ../scripts/build.mjs preview bash -c 'expo export -p web --output-dir \"$TODAY_ARTIFACTS/dist\" && node --experimental-strip-types ../scripts/preview.mjs'",
@@ -30,6 +32,7 @@
     "expo-linear-gradient": "~55.0.18",
     "expo-secure-store": "~55.0.18",
     "expo-symbols": "~55.0.9",
+    "expo-system-ui": "~55.0.22",
     "react": "19.2.0",
     "react-dom": "^19.2.0",
     "react-native": "0.83.10",

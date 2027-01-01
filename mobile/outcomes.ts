@@ -16,9 +16,11 @@ export type Report = Outcome | Receipt;
 
 export class ResponseError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
