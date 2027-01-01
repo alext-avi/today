@@ -40,6 +40,7 @@ type Env = PushEnv &
   ChatEnv & {
     OAUTH_KV: KVNamespace;
     OPERATOR_KEY: string;
+    OTHER_ORIGIN?: string;
     USER_LIMIT?: RateLimit;
     IP_LIMIT?: RateLimit;
   };
@@ -261,6 +262,10 @@ const routes = {
   ): Promise<Response> {
     const url = new URL(request.url),
       path = url.pathname;
+    // During a move to a new address the Worker answers on both. Each acts as a server
+    // of its own: issuer, tokens, Apple's return address and origin checks.
+    if (url.origin === env.OTHER_ORIGIN && url.protocol === "https:")
+      env = { ...env, ORIGIN: url.origin };
     if (url.origin !== env.ORIGIN) return json({ error: "Invalid host" }, 421);
     if (path === "/health")
       return json({ service: "today", ready: ready(env) });
