@@ -37,6 +37,7 @@ import {
   AppState,
   Alert,
   ActivityIndicator,
+  useWindowDimensions,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import {
@@ -109,6 +110,7 @@ export default function App() {
 }
 function Dashboard() {
   const { s, ink, dim, green, card, soft, dark, amber, stack } = useTheme();
+  const { width } = useWindowDimensions();
   const [loaded, fontError] = useFonts({
     Manrope_500Medium,
     Manrope_700Bold,
@@ -967,7 +969,13 @@ function Dashboard() {
                 timeZone: data?.zone,
               })}
             </Text>
-            <Text style={s.h}>{preview ? "nackly · Demo" : "nackly"}</Text>
+            <Text
+              // Any larger, and "nackly" breaks in the middle.
+              maxFontSizeMultiplier={(width - 98) / 122}
+              style={s.h}
+            >
+              {preview ? "nackly · Demo" : "nackly"}
+            </Text>
           </View>
           <Pressable
             accessibilityLabel="Settings"
