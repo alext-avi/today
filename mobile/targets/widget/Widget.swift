@@ -180,7 +180,8 @@ struct TodayView: View {
 
   private func lines(_ rows: [DailyTarget], count: Int) -> [String] {
     guard !redacted.contains(.privacy), let ready,
-      let header = Header(ready, date: entry.date, rows: rows, widget: widgetKey(family, chosen)),
+      let header = Header(ready, date: entry.date, rows: rows, widget: widgetKey(family, chosen),
+        selected: chosen ?? []),
       let subject = header.pick(keeping: count < entry.preferred.count ? entry.preferred[count] : nil)
     else { return [] }
     return header.choices(subject)
