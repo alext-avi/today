@@ -1079,7 +1079,7 @@ let widgetLines = #"""
     "Ready to log?",
     "The page is here",
     "Drop in anytime",
-    "Room to jot",
+    "Meal to log?",
     "Pop in anytime",
     "Add notes anytime",
     "There's room here"
