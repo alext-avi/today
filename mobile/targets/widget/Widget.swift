@@ -154,11 +154,10 @@ struct TodayView: View {
   }
   // The pace is only spoken. The bars show it.
   private func header(_ hidden: Int, lines: [String]) -> some View {
-    let pace = ready?.pace(entry.date)
     // Without goals, the widget asks for them. If that is old news, say so.
     let since = (ready ?? entry.summary.flatMap { $0.valid(entry.date) ? $0 : nil })?.staleSince(
       entry.date)
-    var spoken = pace?.spoken ?? "nackly"
+    var spoken = ready?.pace(entry.date) ?? "nackly"
     if hidden > 0 { spoken += ". \(hidden) more pinned in nackly" }
     if let since { spoken += ". As of " + since.formatted(date: .omitted, time: .shortened) }
     let secure = redacted.contains(.privacy)
