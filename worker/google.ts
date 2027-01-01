@@ -1,7 +1,7 @@
 import { createRemoteJWKSet, errors, jwtVerify } from "jose";
 import { Denied } from "./apple.ts";
 
-type GoogleEnv = {
+export type GoogleEnv = {
   GOOGLE_SIGN_IN_ENABLED?: string;
   GOOGLE_CLIENT_ID?: string;
 };
@@ -21,7 +21,7 @@ const denied = () =>
 
 // The caller must supply a server-issued challenge and consume it exactly once
 // before creating a session. No profile or email claim identifies a diary.
-export async function verifyGoogle(
+export async function verifiedGoogle(
   env: GoogleEnv,
   token: string,
   nonce: string,
@@ -44,7 +44,10 @@ export async function verifyGoogle(
       payload.sub.length > 255
     )
       throw denied();
-    return payload.sub;
+    return {
+      sub: payload.sub,
+      email: payload.email_verified === true ? payload.email : undefined,
+    };
   } catch (error) {
     if (error instanceof Denied) throw error;
     if (

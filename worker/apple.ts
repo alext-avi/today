@@ -69,7 +69,7 @@ async function appleKeys(env: AppleEnv, fresh = false) {
 }
 export const nonceFor = (raw: string) =>
   createHash("sha256").update(raw).digest("hex");
-export async function verifyIdentity(
+export async function verifiedApple(
   env: AppleEnv,
   token: string,
   audience: string,
@@ -96,7 +96,23 @@ export async function verifyIdentity(
   }
   if (nonce !== null && claims.nonce !== nonce)
     throw new Denied("Apple could not confirm this sign-in. Try again.");
-  return claims.sub!;
+  if (typeof claims.sub !== "string" || claims.sub.startsWith("!unlinked:"))
+    throw new Denied("Apple could not confirm this sign-in. Try again.");
+  return {
+    sub: claims.sub,
+    email:
+      (claims.email_verified === true || claims.email_verified === "true") &&
+      claims.is_private_email !== true &&
+      claims.is_private_email !== "true"
+        ? claims.email
+        : undefined,
+  };
+}
+
+export async function verifyIdentity(
+  ...args: Parameters<typeof verifiedApple>
+) {
+  return (await verifiedApple(...args)).sub;
 }
 async function clientSecret(env: AppleEnv, client: string) {
   const key = await importPKCS8(

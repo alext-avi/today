@@ -24,11 +24,14 @@ import {
   CONNECTION_LIFE,
   flushRevocations,
   invites,
+  googleChallenge,
+  googleSession,
   signIn,
   oldHashes,
   unsealed,
   type AccountEnv,
 } from "./accounts.ts";
+import { googleReady } from "./google.ts";
 import { appleReady, Denied } from "./apple.ts";
 import { authenticate, bearer, matches, strong } from "./credentials.ts";
 import { server } from "./mcp.mjs";
@@ -62,6 +65,8 @@ const ready = (env: Env) =>
   appleReady(env);
 // Paths that cost a write or a call to Apple before anyone is identified.
 const guarded = [
+  "/v1/google/challenge",
+  "/v1/google/session",
   "/v1/session",
   "/authorize",
   "/apple/callback",
@@ -333,6 +338,18 @@ const routes = {
           return json({ ok: true });
         }
         return json({ error: "Not found" }, 404);
+      }
+      if (path === "/v1/google/challenge" || path === "/v1/google/session") {
+        if (!googleReady(env))
+          return json({ error: "Google sign-in is unavailable." }, 404);
+        if (request.method !== "POST")
+          return json({ error: "Invalid method" }, 405);
+        if (path === "/v1/google/challenge") {
+          z.strictObject({}).parse(await readJson(request, 128));
+          if (!(await within(env, path, from, 60))) throw new TooMany();
+          return json(await googleChallenge(env));
+        }
+        return json(await googleSession(env, await readJson(request, 16000)));
       }
       if (path === "/v1/session") {
         if (request.method !== "POST")
@@ -711,6 +728,11 @@ const routes = {
       if (e instanceof Denied)
         return json({ error: e.message, code: e.code }, e.status);
       if (e instanceof Conflict) return json({ error: e.message }, 409);
+      if (
+        path.startsWith("/v1/google/") &&
+        (e instanceof z.ZodError || e instanceof SyntaxError)
+      )
+        return json({ error: "Check your sign-in and try again." }, 400);
       if (e instanceof z.ZodError || e instanceof SyntaxError)
         return json(
           {
