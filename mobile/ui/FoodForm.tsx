@@ -225,7 +225,12 @@ export function FoodForm({
     const next = String(usual(unit));
     // Nutrition for an egg says nothing about a cup, so ask for it again. From pieces to
     // weight, start both amounts again too, but keep an amount that was typed first.
-    if (known) setEditing(true);
+    if (known) {
+      setEditing(true);
+      AccessibilityInfo.announceForAccessibility(
+        "Nutrition cleared. Enter it for the new unit.",
+      );
+    }
     change({
       calories: "",
       nutrients: {},
