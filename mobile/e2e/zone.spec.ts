@@ -142,6 +142,8 @@ test("a meal shows the time where it was logged", async ({ browser }) => {
   });
   await page.goto("/");
   // "Updated" can show the same time, so look only at the meal.
-  await expect(page.getByTestId("meal-Soup")).toContainText("12:34 PM");
+  await expect(
+    page.getByTestId("meal-Soup").getByText(/12:34 PM/),
+  ).toBeVisible();
   await context.close();
 });
