@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { asShown } from "../mobile/activity.ts";
 import { Conflict, diary, schemas, storedSlot } from "./diary.ts";
 import { decode, values } from "./nutrients.ts";
 
@@ -105,6 +106,7 @@ export function voice(db: D1Database, store: ReturnType<typeof diary>) {
           ...("name" in cmd ? { favorite: cmd.name } : {}),
         });
       }
+      if (!("entries" in result)) throw new Error();
       // A replay acknowledges the original request even after reattribution. One
       // food still in the slot is enough to confirm it.
       const { logged = [] } = result as {
@@ -113,8 +115,8 @@ export function voice(db: D1Database, store: ReturnType<typeof diary>) {
       const inSlot =
         !!cmd.slotId && logged.some((e) => e.slotId === cmd.slotId);
       return {
-        ...(await store.totals()),
-        hasEntries: true,
+        ...asShown(result),
+        hasEntries: result.entries.length > 0,
         confirmedSlotId: inSlot ? cmd.slotId : null,
       };
     }

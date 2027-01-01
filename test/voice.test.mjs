@@ -230,3 +230,21 @@ test("voice keeps identical favorite names and meal IDs independent across peopl
   assert.equal((await second.today()).calories, 700);
   assert.equal((await store.today()).calories, 310);
 });
+
+test("Siri totals, logging status and slot confirmation share a snapshot", async () => {
+  const { store, log } = await setup();
+  const apply = store.apply;
+  store.apply = async (...args) => {
+    const result = await apply(...args);
+    await apply("remove_meal", { id: "voice-001", revision: 1 });
+    return result;
+  };
+  const reply = await log({ food, slotId: "lunch" });
+  assert.equal((await store.today()).entries.length, 0);
+  assert.equal(reply.confirmedSlotId, "lunch");
+  assert.equal(reply.hasEntries, true);
+  assert.equal(reply.calories, 310);
+  assert.ok(
+    !("entries" in reply || "slots" in reply || "missingSlots" in reply),
+  );
+});
