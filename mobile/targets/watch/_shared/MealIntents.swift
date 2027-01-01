@@ -87,7 +87,8 @@
 
   @available(iOS 16, *)
   extension AppIntent {
-    fileprivate func confirmed(_ client: VoiceClient, _ request: VoiceRequest, _ prompt: String, slotName: String? = nil)
+    fileprivate func confirmed(_ client: VoiceClient, _ request: VoiceRequest, _ prompt: String,
+      slotName: String? = nil, favoriteFood: VoiceFood? = nil)
       async throws -> String
     {
       if #available(iOS 18.0, *) {
@@ -96,7 +97,7 @@
         try await requestConfirmation(result: .result(dialog: "\(prompt)"))
       }
       try Task.checkCancellation()
-      return try await client.submit(request, slotName: slotName)
+      return try await client.submit(request, slotName: slotName, favoriteFood: favoriteFood)
     }
     fileprivate func logFavorite(
       _ favorite: VoiceFavorite, _ menu: VoiceMenu, _ client: VoiceClient, _ slot: String?
@@ -105,7 +106,8 @@
       let question =
         "Log \(favorite.name): \(favorite.food.spoken)\(slot.map{" for "+$0.name} ?? "")?"
       return try await confirmed(
-        client, .log(day: menu.day, slot: slot?.id, favorite: favorite), question, slotName: slot?.name)
+        client, .log(day: menu.day, slot: slot?.id, favorite: favorite), question,
+        slotName: slot?.name, favoriteFood: favorite.food)
     }
   }
 

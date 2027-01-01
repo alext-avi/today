@@ -150,6 +150,27 @@ import Foundation
     let snapshot = HeaderPlan(dates: [refresh], summary: s, widget: "Today", selected: [],
       capacity: 2, previous: saved)
     precondition(snapshot.picks(at: refresh) == noon)
+    let offline = date.addingTimeInterval(3300)
+    let stale = HeaderPlan(dates: [offline], summary: s, widget: "Today", selected: [],
+      capacity: 2, previous: saved)
+    precondition(stale.picks(at: offline) == noon)
+    // At noon 640 kcal is ahead of a 2000 kcal minimum. Half an hour
+    // later the marker has passed it and the group is no longer on track.
+    func minimum(_ calories: Int) -> Summary {
+      Summary(day: s.day, zone: s.zone, asOf: now, calories: calories, protein: 0,
+        goals: Goals(calories: 2000, protein: 0, calorieDirection: "min"), targets: [met])
+    }
+    let passing = date.addingTimeInterval(1800)
+    let restored = date.addingTimeInterval(2400)
+    let example = (0..<100).map { String($0) }.first {
+      header(minimum(640), 1, $0).pick(keeping: nil)?.id == "all"
+    }!
+    let progress = HeaderPlan(dates: [date, passing], summary: minimum(640),
+      widget: example, selected: [], capacity: 1, previous: nil)
+    precondition(progress.picks(at: date)[1] != progress.picks(at: passing)[1])
+    let resumed = HeaderPlan(dates: [restored], summary: minimum(800),
+      widget: example, selected: [], capacity: 1, previous: progress)
+    precondition(resumed.picks(at: restored)[1] == progress.picks(at: passing)[1])
     var limited = s
     limited.missingSlots = nil
     precondition(limited.keepingReminders(from: s).missingSlots == s.missingSlots)
@@ -158,6 +179,11 @@ import Foundation
       let other = Summary(day: day, zone: zone, asOf: now, calories: 0, protein: 0, goals: nil)
       precondition(other.keepingReminders(from: s).missingSlots == nil)
     }
+    let changed = Summary(day: s.day, zone: s.zone, asOf: now, calories: 200, protein: 12, goals: nil)
+    precondition(changed.keepingReminders(from: s).missingSlots == nil)
+    precondition(changed.keepingReminders(from: s, addedCalories: 200).missingSlots == nil)
+    precondition(changed.keepingReminders(from: s, filling: long, addedCalories: 200,
+      addedProtein: 12).missingSlots == ["Breakfast"])
     limited.missingSlots = []
     precondition(limited.keepingReminders(from: s).missingSlots == [])
     let kept = h.pick(keeping: old.token(selected))!

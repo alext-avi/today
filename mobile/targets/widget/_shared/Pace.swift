@@ -268,8 +268,14 @@ struct Summary: Codable {
   var hasEntries: Bool?
   var missingSlots: [String]?
   // Limited replies omit reminders. An explicit empty list is authoritative.
-  func keepingReminders(from previous: Summary?, filling slot: String? = nil) -> Summary {
-    guard missingSlots == nil, let previous, previous.day == day, previous.zone == zone
+  // Unexpected changes can mean a meal was logged elsewhere, filling a slot.
+  func keepingReminders(
+    from previous: Summary?, filling slot: String? = nil, addedCalories: Int = 0,
+    addedProtein: Double = 0
+  ) -> Summary {
+    guard missingSlots == nil, let previous, previous.day == day, previous.zone == zone,
+      previous.calories == calories - addedCalories,
+      abs(previous.protein + addedProtein - protein) < 0.001
     else { return self }
     var copy = self
     copy.missingSlots = previous.missingSlots?.filter { $0 != slot }

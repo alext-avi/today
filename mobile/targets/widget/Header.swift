@@ -166,7 +166,10 @@ struct HeaderPlan: Codable {
     guard let first = dates.first else { return }
     var rolling = previous?.picks(at: first) ?? []
     for date in dates {
-      guard summary.valid(date), summary.staleSince(date) == nil else { break }
+      guard summary.valid(date), summary.staleSince(date) == nil else {
+        if changes.isEmpty, let previous { self = previous }
+        break
+      }
       let next = Header.winners(summary, at: date, widget: widget, selected: selected,
         capacity: capacity, previous: rolling)
       if changes.isEmpty || next != rolling {
