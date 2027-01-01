@@ -192,9 +192,13 @@ export const native = requireOptionalNativeModule<{
   ) => { remove: () => void };
 }>("TodayNative");
 export const preview = Platform.OS === "web";
-export const endpoint = preview
-  ? "http://127.0.0.1:4187"
-  : (process.env.EXPO_PUBLIC_SERVER || "").replace(/\/$/, "");
+// Android is a local demo only. adb reverse connects the emulator to the Mac.
+export const androidDemo = Platform.OS === "android";
+export const endpoint = androidDemo
+  ? "http://127.0.0.1:4190"
+  : preview
+    ? "http://127.0.0.1:4187"
+    : (process.env.EXPO_PUBLIC_SERVER || "").replace(/\/$/, "");
 export function day(zone: string, at = new Date()) {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: zone,

@@ -76,6 +76,7 @@ import {
   exportWhenAsked,
   stopExports,
   endpoint,
+  androidDemo,
   preview,
 } from "./diary";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -399,7 +400,7 @@ function Dashboard() {
         throw e;
       }
       setKey(session.token);
-      setWelcome(session.created === true);
+      setWelcome(!androidDemo && session.created === true);
       await refresh(session.token);
     });
   }
@@ -846,7 +847,7 @@ function Dashboard() {
     });
   }
   // Siri and Apple Health need the iPhone app.
-  const health = !preview || !!native;
+  const health = !androidDemo && (!preview || !!native);
   const warning =
     error || notice ? (
       <Text accessibilityRole="alert" style={s.warn}>
@@ -910,7 +911,9 @@ function Dashboard() {
           contentContainerStyle={[s.page, { paddingTop: 80 }]}
         >
           {icon(dark ? "moon.fill" : "sun.max.fill", dark ? mint : green, 48)}
-          <Text style={s.h}>{preview ? "Today · Demo" : "Today"}</Text>
+          <Text style={s.h}>
+            {androidDemo || preview ? "Today · Demo" : "Today"}
+          </Text>
           <Text style={s.body}>
             Your calories and nutrients, one day at a time.
           </Text>
@@ -976,7 +979,9 @@ function Dashboard() {
                 timeZone: data?.zone,
               })}
             </Text>
-            <Text style={s.h}>{preview ? "Today · Demo" : "Today"}</Text>
+            <Text style={s.h}>
+              {androidDemo || preview ? "Today · Demo" : "Today"}
+            </Text>
           </View>
           <Pressable
             accessibilityLabel="Settings"
@@ -1529,22 +1534,30 @@ function Dashboard() {
             {panel === "settings" && (
               <>
                 <SettingsMenu
-                  hidden={health ? [] : ["activity"]}
+                  hidden={
+                    androidDemo
+                      ? ["activity", "account", "connections"]
+                      : health
+                        ? []
+                        : ["activity"]
+                  }
                   disabled={saving ? ["goals"] : []}
                   open={go}
                 />
                 <View style={s.group}>
-                  <View style={s.fill}>
-                    <Button
-                      muted
-                      text="Review setup"
-                      disabled={busy}
-                      press={() => {
-                        closePanel();
-                        setWelcome(true);
-                      }}
-                    />
-                  </View>
+                  {!androidDemo && (
+                    <View style={s.fill}>
+                      <Button
+                        muted
+                        text="Review setup"
+                        disabled={busy}
+                        press={() => {
+                          closePanel();
+                          setWelcome(true);
+                        }}
+                      />
+                    </View>
+                  )}
                   <View style={s.fill}>
                     <Button muted text="Diagnostics" press={inspect} />
                   </View>

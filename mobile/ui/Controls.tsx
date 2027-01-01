@@ -1,9 +1,22 @@
 import React from "react";
 import { Alert, View, Text, Pressable, TextInput, Switch } from "react-native";
-import { SymbolView } from "expo-symbols";
-import { preview } from "../diary";
+import { SymbolView, type AndroidSymbol } from "expo-symbols";
+import { androidDemo, preview } from "../diary";
 import { useTheme } from "./Theme";
 export type Icon = React.ComponentProps<typeof SymbolView>["name"];
+const material: Record<string, AndroidSymbol> = {
+  "chevron.left": "chevron_left",
+  "chevron.right": "chevron_right",
+  "chevron.up": "expand_less",
+  "chevron.down": "expand_more",
+  xmark: "close",
+  "slider.horizontal.3": "tune",
+  "flame.fill": "local_fire_department",
+  "sun.max.fill": "light_mode",
+  "moon.fill": "dark_mode",
+  "mic.fill": "palette",
+  target: "target",
+};
 const drawn: Record<string, string> = {
   "chevron.left": "‹",
   "chevron.right": "›",
@@ -14,7 +27,15 @@ export const icon = (name: Icon, color: string, size = 20) =>
   preview ? (
     <Text style={{ color, fontSize: size }}>{drawn[String(name)] ?? "⚙"}</Text>
   ) : (
-    <SymbolView name={name} tintColor={color} size={size} />
+    <SymbolView
+      name={
+        androidDemo && typeof name === "string"
+          ? { android: material[name] }
+          : name
+      }
+      tintColor={color}
+      size={size}
+    />
   );
 export function confirm(
   title: string,

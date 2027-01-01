@@ -11,7 +11,11 @@ import { account } from "../worker/accounts.ts";
 import { asShown } from "../mobile/activity.ts";
 import { Conflict, diary, schemas } from "../worker/diary.ts";
 const persistent = process.argv.includes("--simulator");
-const port = persistent ? 4189 : 4187;
+const port = persistent
+  ? 4189
+  : process.argv.includes("--android")
+    ? 4190
+    : 4187;
 const host = "127.0.0.1:" + port;
 const db = database(
   persistent ? new URL("../today-preview.sqlite", import.meta.url) : ":memory:",
