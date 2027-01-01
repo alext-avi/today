@@ -32,6 +32,13 @@ test("the widget keeps the 825 single and group lines distinct", () => {
   assert.ok(!seen.has("Room to jot"));
   assert.ok(lines.slotMissing.afternoon.short.includes("Meal to log?"));
 
+  for (const slot of Object.values(lines.slotMissing)) {
+    for (const text of [...slot.long, ...slot.short]) {
+      assert.doesNotMatch(text, /\b(room|page|space)\b/i);
+    }
+    assert.ok(slot.short.every((text) => !text.includes("{slot}")));
+    assert.ok(slot.long.every((text) => text.includes("{slot}")));
+  }
   // A pair names both goals. A narrower widget can then fall back to a
   // visible single goal without implying which hidden goal it refers to.
   for (const [first, second] of [
@@ -40,11 +47,12 @@ test("the widget keeps the 825 single and group lines distinct", () => {
     ["over", "met"],
   ]) {
     const pair = lines.pairs[first][second];
+    assert.equal(pair.long.length, 12);
     for (const text of pair.long) {
       assert.deepEqual(text.match(/\{[^}]*\}/g)?.sort(), ["{goal2}", "{goal}"]);
       assert.ok(!seen.has(text));
       seen.add(text);
     }
   }
-  assert.equal(seen.size, 828);
+  assert.equal(seen.size, 861);
 });

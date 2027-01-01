@@ -29,7 +29,7 @@ struct Header {
     hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening"
   }
 
-  init?(_ s: Summary, date: Date, rows: [DailyTarget], widget: String) {
+  init?(_ s: Summary, date: Date, rows: [DailyTarget], widget: String, selected: [String] = []) {
     guard s.goals != nil, s.valid(date), s.staleSince(date) == nil,
       !rows.isEmpty, TimeZone(identifier: s.zone) != nil
     else { return nil }
@@ -67,7 +67,8 @@ struct Header {
     let pinned = s.metrics.filter(\.pinned)
     // A paired line names both goals, so it can refer to a pinned goal
     // below the fold. Only single-goal lines can have an unnamed fallback.
-    let eligible = pinned.compactMap(subject).sorted { $0.id < $1.id }
+    let pool = selected.isEmpty ? pinned : s.shown(selected, limit: pinned.count).rows
+    let eligible = pool.compactMap(subject).sorted { $0.id < $1.id }
     for rule in MessageCatalog.shared?.pairs ?? [] {
       for first in eligible where first.state == rule.first {
         for second in eligible where second.state == rule.second && first.id != second.id {
@@ -109,7 +110,7 @@ struct Header {
   ) -> [String] {
     (0...capacity).map { count in
       let rows = s.shown(selected, limit: count).rows
-      guard let h = Header(s, date: date, rows: rows, widget: widget),
+      guard let h = Header(s, date: date, rows: rows, widget: widget, selected: selected),
         let winner = h.pick(keeping: count < previous.count ? previous[count] : nil)
       else { return "" }
       return h.token(winner)
@@ -169,7 +170,7 @@ struct Header {
     // Never reuse a vague short line about a goal the widget cannot show.
     if let partner = subject.partner, !subjects.isEmpty {
       let fallback = subjects.first { $0.id == subject.id || $0.id == partner.id }
-        ?? subjects[Int(draw("fallback") % UInt64(subjects.count))]
+        ?? subjects[0] // Calories come first, independent of reminders.
       return choices + self.choices(fallback)
     }
     return choices

@@ -40,31 +40,63 @@ import Foundation
     precondition(group(day([])) == "onTrack")
     // A template binds its roles by state, independent of target order.
     let pairDay = day([met, behind])
-    let matched = (0..<128).compactMap { i -> String? in
+    let matched = (0..<256).compactMap { i -> String? in
       let h = header(pairDay, 5, "two-\(i)")
       return h.pick(keeping: nil).flatMap { h.choices($0).first }
     }
     precondition(matched.contains("Fiber nailed. Protein, you’re up."))
+    precondition(Set(matched.filter { $0.localizedCaseInsensitiveContains("fiber") && $0.localizedCaseInsensitiveContains("protein") }).count == 12)
     let pairHeader = header(pairDay)
     let pair = pairHeader.pairs.first!
     let keptPair = pairHeader.token(pair)
     let swapped = header(day([goal("fiber", 10), goal("protein", 100)]))
-    precondition(swapped.choices(swapped.pairs.first!).first == "Protein nailed. Fiber, you’re up.")
+    precondition(swapped.pairs.first?.id == "protein" && swapped.pairs.first?.partner?.id == "fiber")
     precondition(swapped.pick(keeping: keptPair)?.identity != pair.identity)
     let extra = header(day([goal("iron", 100), behind, met]))
     precondition(extra.pick(keeping: keptPair)?.identity == pair.identity)
     precondition(extra.pairs.count == 3)
     precondition(extra.pairs.allSatisfy { $0.partner?.id != $0.id })
     precondition(extra.pairs.filter { $0.partner?.state == "met" }.count == 1)
+    let custom = Header(pairDay, date: date, rows: pairDay.shown(["protein"], limit: 1).rows,
+      widget: "custom", selected: ["protein"])!
+    precondition(custom.pairs.isEmpty)
+    let customTokens = Header.winners(pairDay, at: date, widget: "custom", selected: ["protein"],
+      capacity: 1, previous: [keptPair, keptPair])
+    precondition(customTokens[1] == custom.token(custom.pick(keeping: nil)!))
     let hidden = header(pairDay, 0)
-    precondition(hidden.choices(hidden.pairs[0]).first == "Fiber nailed. Protein, you’re up.")
+    precondition(hidden.choices(hidden.pairs[0]).first == pairHeader.choices(pair).first)
     precondition(hidden.choices(hidden.pairs[0]).dropFirst().allSatisfy {
       !($0.lowercased().contains("fiber") || $0.lowercased().contains("protein"))
     })
+    let visible = header(pairDay, 1)
+    precondition(Array(visible.choices(visible.pairs[0]).dropFirst()) ==
+      visible.choices(visible.subjects.first { $0.id == "fiber" }!))
+    var due = pairDay
+    due.hasEntries = true
+    due.missingSlots = ["Lunch"]
+    var many = day([met, behind, goal("iron", 100), goal("fat", 100), goal("sugar", 10)])
+    many.hasEntries = true
+    many.missingSlots = ["Lunch"]
+    var wins = Set<String>()
+    for index in 0..<256 {
+      let widget = "draw-\(index)"
+      let before = header(pairDay, 0, widget)
+      let after = header(due, 0, widget)
+      precondition(before.choices(before.pairs[0]) == after.choices(after.pairs[0]))
+      let crowded = header(many, 0, widget)
+      let winner = crowded.pick(keeping: nil)!
+      wins.insert(winner.identity)
+      // The same number of visible single subjects, regardless of pair count.
+      precondition((winner.partner != nil) == (after.pick(keeping: nil)?.partner != nil))
+    }
+    precondition(wins.contains("slot"))
+    precondition(Set(header(many, 0).pairs.map(\.identity)).isSubset(of: wins))
     let over = header(day([met], calories: 2100))
-    precondition(over.choices(over.pairs[0]).first == "Over on calories. Still nailed fiber.")
+    let overLine = over.choices(over.pairs[0])[0].lowercased()
+    precondition(overLine.contains("calories") && overLine.contains("fiber") && overLine.contains("over"))
     let vitamins = header(day([goal("vitaminD", 100), goal("iron", 0)]))
-    precondition(vitamins.choices(vitamins.pairs[0]).first == "Vitamin D nailed. Iron, you’re up.")
+    let vitaminLine = vitamins.choices(vitamins.pairs[0])[0]
+    precondition(vitaminLine.contains("itamin D") && vitaminLine.lowercased().contains("iron"))
     precondition(header(day([met, goal("iron", 0, pinned: false)])).pairs.isEmpty)
     precondition(header(day([met, goal("iron", 0, unknown: 1)])).pairs.isEmpty)
     var emptyDay = pairDay
