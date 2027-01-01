@@ -667,7 +667,11 @@ const routes = {
         path.startsWith("/.well-known/oauth-protected-resource")
       ) {
         const api = new OAuthResourceServer({
-          resourceMetadata: { resource, authorization_servers: [env.ORIGIN] },
+          resourceMetadata: {
+            resource,
+            resource_name: "nack",
+            authorization_servers: [env.ORIGIN],
+          },
           requiredScopes: ["diary:read"],
           // KV can keep accepting a revoked grant for a minute or more, so the
           // connection must also exist in D1 on every request.

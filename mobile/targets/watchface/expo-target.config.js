@@ -1,7 +1,7 @@
 module.exports = {
   type: "watch-widget",
   name: "TodayComplications",
-  displayName: "Today",
+  displayName: "nack",
   bundleIdentifier: ".watchkitapp.complications",
   deploymentTarget: "10.0",
   frameworks: ["SwiftUI", "WidgetKit"],

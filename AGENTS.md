@@ -1,4 +1,6 @@
-# Today: agent guide
+# nack: agent guide
+
+nack was called Today. People see only nack. Stable names keep `today`: bundle, App Group and widget identifiers, `X-Today-*` headers, stored keys, tool names, the repository, and the Xcode project and its targets. `test/brand.test.mjs` checks both.
 
 A calorie and nutrient diary for several people on one deployment. One Cloudflare Worker serves a private REST API to the iPhone app and a remote MCP server to Claude and ChatGPT, both backed by one D1 database. Native Swift extensions add a widget, an Apple Watch app with complications, Siri shortcuts and HealthKit export. README.md is the user guide. This file covers what an agent needs to change the code safely.
 

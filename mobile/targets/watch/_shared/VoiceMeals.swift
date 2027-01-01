@@ -23,15 +23,15 @@ enum MealVoiceError: LocalizedError {
   case connect, changed, uncertain, offline, amount, slot, missing, several
   var errorDescription: String? {
     switch self {
-    case .connect: return "Unlock your iPhone and open Today to connect."
-    case .changed: return "Check the date and favorite in Today before trying again."
-    case .uncertain: return "I couldn't verify that change. Check Today before trying again."
-    case .offline: return "I couldn't reach Today. Check your connection."
+    case .connect: return "Unlock your iPhone and open nack to connect."
+    case .changed: return "Check the date and favorite in nack before trying again."
+    case .uncertain: return "I couldn't verify that change. Check nack before trying again."
+    case .offline: return "I couldn't reach nack. Check your connection."
     case .amount: return "Check the portion, calories and protein, then try again."
-    case .slot: return "I couldn't match that meal slot. Check your slot names in Today."
+    case .slot: return "I couldn't match that meal slot. Check your slot names in nack."
     case .several:
       return "That favorite has several foods. Change them from Claude or ChatGPT."
-    case .missing: return "I couldn't find that favorite. Ask to list your favorites in Today."
+    case .missing: return "I couldn't find that favorite. Ask to list your favorites in nack."
     }
   }
 }

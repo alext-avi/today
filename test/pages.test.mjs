@@ -23,7 +23,7 @@ test("the connect page names exactly the access it gives", async () => {
     for (const part of [
       /Diary.*Meals.*Goals.*Slots.*Favorites.*Pantry/s,
       /10 minutes, in this browser\. Disconnect in Settings\./,
-      /same Apple Account as in Today.*Start in the Today app first/,
+      /same Apple Account as in nack.*Start in the nack app first/,
     ])
       assert.match(text, part);
   assert.match(write, /see and change all of these.*adding, editing and rem/);
@@ -81,7 +81,7 @@ test("a client's name can't add markup or push the address away", async () => {
 test("a stopped sign-in says why, what to do next and where it leads", async () => {
   for (const [why, status, words] of [
     ["early", 400, /One moment.*your chat app\. This page tries again/],
-    ["unknown", 400, /doesn’t know this app.*remove Today there/],
+    ["unknown", 400, /doesn’t know this app.*remove nack there/],
     ["browser", 400, /Finish where you started.*Go back there/],
     ["expired", 400, /link has expired.*work once.*isn’t connected yet/],
     ["account", 403, /Start on your iPhone first.*Create one/],

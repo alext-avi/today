@@ -99,15 +99,15 @@ export function consentPage(
     "Pantry",
   ] as const;
   return page(
-    "Connect Today",
+    "Connect nack",
     `<div class="connect"><div class="apps"><span>${icon(local ? "terminal" : "chat")}</span><i></i><span>${nack}</span></div>
-<h1><bdi>${client}</bdi> wants to use Today</h1>
+<h1><bdi>${client}</bdi> wants to use nack</h1>
 <ul>${labels.map((label) => `<li>${icon(label)}${label}</li>`).join("")}</ul>
 <p>${ask.write ? "It can see and change all of these. That includes adding, editing and removing meals." : "It can see all of these. It can’t change anything."}</p>
 <div class="back"><span>Sends you back to</span>${address(ask.redirectUri)}</div>
 <form method="post" action="/authorize"><input type="hidden" name="handle" value="${escape(ask.handle)}"><input type="hidden" name="client" value="${client}"><button name="decision" value="allow">${icon("apple")}Continue with Apple</button><button class="quiet" name="decision" value="deny">Cancel</button></form>
 <p class="dim">10 minutes, in this browser. Disconnect in Settings.</p>
-<p class="dim">Use the same Apple Account as in Today on your iPhone. No diary yet? Start in the Today app first.</p></div>`,
+<p class="dim">Use the same Apple Account as in nack on your iPhone. No diary yet? Start in the nack app first.</p></div>`,
     headers,
     200,
   );
@@ -119,14 +119,14 @@ const stops = {
     "hourglass",
     "One moment",
     (app: string) =>
-      `Today is still getting to know ${app}. This page tries again by itself.`,
+      `nack is still getting to know ${app}. This page tries again by itself.`,
   ],
   unknown: [
     400,
     "alert",
-    "Today doesn’t know this app",
+    "nack doesn’t know this app",
     (app: string) =>
-      `Start again from ${app}. If that doesn’t help, remove Today there and add it again.`,
+      `Start again from ${app}. If that doesn’t help, remove nack there and add it again.`,
   ],
   browser: [
     400,
@@ -148,7 +148,7 @@ const stops = {
     "phone",
     "Start on your iPhone first",
     () =>
-      "There’s no diary for this Apple Account yet. Create one in the Today app, then connect again.",
+      "There’s no diary for this Apple Account yet. Create one in the nack app, then connect again.",
   ],
   hour: [
     429,

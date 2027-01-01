@@ -187,7 +187,7 @@ for (const [name, reading, text] of [
     await expect(parts(page, text)).toBeVisible();
     if (reading === null) {
       await button(page, "Missing a workout?").click();
-      await expect(page.getByText(/iOS doesn’t tell Today/)).toBeVisible();
+      await expect(page.getByText(/iOS doesn’t tell nack/)).toBeVisible();
       await page.screenshot({
         path: info.outputPath("activity-no-data.png"),
         fullPage: true,
@@ -466,7 +466,7 @@ test("activity that was read but not sent isn't called missing", async ({
   await turnOn(page);
   await sent;
   const problem = page.getByText(
-    "Couldn’t update your activity. Today will try again.",
+    "Couldn’t update your activity. nack will try again.",
   );
   await expect(button(page, "Stop counting activity")).toBeVisible();
   await expect(problem).toHaveCount(0);

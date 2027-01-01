@@ -92,21 +92,20 @@ export const unknown: Connections = {
   healthExport: null,
 };
 export function watchText(watch: Connections["watch"]) {
-  if (watch === "installed") return "✓ Today is installed on your Apple Watch";
-  if (watch === "paired")
-    return "Watch paired. Today isn’t installed on it yet";
+  if (watch === "installed") return "✓ nack is installed on your Apple Watch";
+  if (watch === "paired") return "Watch paired. nack isn’t installed on it yet";
   if (watch === "none") return "No Apple Watch is paired with this iPhone";
   return "Couldn’t check your Apple Watch";
 }
 export function widgetText(count: number | null) {
   if (count === null) return "Couldn’t check your widgets";
-  if (!count) return "No Today widget on this iPhone yet";
-  return `✓ ${count} Today widget${count === 1 ? "" : "s"} on this iPhone`;
+  if (!count) return "No nack widget on this iPhone yet";
+  return `✓ ${count} nack widget${count === 1 ? "" : "s"} on this iPhone`;
 }
 export function exportText(access: Connections["healthExport"]) {
-  if (access === "allowed") return "✓ Health lets Today save calories";
+  if (access === "allowed") return "✓ Health lets nack save calories";
   if (access === "denied")
-    return "Health is blocking Today. Allow it in the Health app under Sharing";
+    return "Health is blocking nack. Allow it in the Health app under Sharing";
   if (access === "undecided") return "Health hasn’t asked for permission yet";
   return "Couldn’t check Health permission";
 }
@@ -170,11 +169,11 @@ export const chatApps = [
     name: "ChatGPT",
     steps: [
       "On a computer, open chatgpt.com/plugins and sign in.",
-      "Choose +, then Add custom MCP server. Name it Today, paste the address and choose OAuth if it asks how to sign in.",
+      "Choose +, then Add custom MCP server. Name it nack, paste the address and choose OAuth if it asks how to sign in.",
       "Tick “I understand and want to continue,” then choose Create as a plugin. When asked, choose Continue with Apple and use the same Apple Account as in this app.",
-      "Install the plugin. In a new chat, type @ and pick Today.",
+      "Install the plugin. In a new chat, type @ and pick nack.",
     ],
-    note: "Missing meal or nutrient tools? Open Today in Plugins, select Refresh, then start a new chat. OpenAI offers this on the web only, for Business, Enterprise and Edu plans. On Business, an admin or owner has to add it. On the others, an admin may need to allow it.",
+    note: "Missing meal or nutrient tools? Open nack in Plugins (it’s called Today if you added it before the new name), select Refresh, then start a new chat. OpenAI offers this on the web only, for Business, Enterprise and Edu plans. On Business, an admin or owner has to add it. On the others, an admin may need to allow it.",
   },
 ];
 export const sampleMeal =
@@ -185,15 +184,15 @@ export const phrases = [
   {
     title: "Log food",
     say: [
-      "Log a meal in Today",
-      "Log a favorite in Today",
-      "Save a favorite in Today",
+      "Log a meal in nack",
+      "Log a favorite in nack",
+      "Save a favorite in nack",
     ],
   },
   {
     title: "Check progress",
-    say: ["Check my calorie pace in Today", "Check my protein pace in Today"],
+    say: ["Check my calorie pace in nack", "Check my protein pace in nack"],
   },
-  { title: "Change a goal", say: ["Set a target in Today"] },
+  { title: "Change a goal", say: ["Set a target in nack"] },
 ];
 export const complications = ["Calorie pace", "Protein pace", "Daily target"];

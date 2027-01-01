@@ -1,7 +1,7 @@
 module.exports = {
   type: "widget",
   name: "TodayWidget",
-  displayName: "Today",
+  displayName: "nack",
   deploymentTarget: "17.0",
   frameworks: ["WidgetKit", "SwiftUI"],
   entitlements: {

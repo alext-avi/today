@@ -47,7 +47,7 @@ export type Health = {
 };
 // The native error has no readable text.
 const healthError =
-  "Couldn’t change this. Check your connection and Today’s access in the Health app, then try again.";
+  "Couldn’t change this. Check your connection and nack’s access in the Health app, then try again.";
 const steps = [
   "Goals",
   "Activity",
@@ -223,7 +223,7 @@ export function Welcome({
   // The activity step has its own yes and no.
   const asking = step === 1 && !!health && !!today?.goals && !today.activity;
   const title = [
-    profile?.name ? `Welcome, ${profile.name}` : "Welcome to Today",
+    profile?.name ? `Welcome, ${profile.name}` : "Welcome to nack",
     "Count your activity",
     "Connect Claude or ChatGPT",
     "Ask Siri",
@@ -244,7 +244,7 @@ export function Welcome({
             : widgetText(links.widgets);
   // iOS has no live regions. Say the new screen, and its status when it changes.
   // The greeting gains a name late, which isn't a new screen.
-  const spoken = step === 0 ? "Welcome to Today" : title;
+  const spoken = step === 0 ? "Welcome to nack" : title;
   useEffect(() => {
     if (Platform.OS === "ios")
       AccessibilityInfo.announceForAccessibility(`${spoken}. ${status}`);
@@ -401,12 +401,12 @@ export function Welcome({
             <>
               <Status text={status} />
               <Text style={s.body}>
-                Choose one service below. Add Today on its website to log meals
+                Choose one service below. Add nack on its website to log meals
                 by chat. Reconnect with Apple after 30 days.
               </Text>
               <Button muted text="Skip chat setup" press={() => go(3)} />
               <View style={s.box}>
-                <Text style={s.bold}>Your Today address</Text>
+                <Text style={s.bold}>Your nack address</Text>
                 <Text style={s.body} selectable testID="mcp-address">
                   {address}
                 </Text>
@@ -455,7 +455,7 @@ export function Welcome({
                 </Text>
                 <Text style={s.small}>
                   Replace the example with what you actually ate. Allow the chat
-                  app to use Today if it asks, then close setup to see your
+                  app to use nack if it asks, then close setup to see your
                   diary.
                 </Text>
               </View>
@@ -480,7 +480,7 @@ export function Welcome({
               ))}
               <Text style={s.small}>
                 Unlock your iPhone if Siri asks. On Apple Watch, Siri only
-                checks progress. Today can’t tell whether you’ve tried a phrase,
+                checks progress. nack can’t tell whether you’ve tried a phrase,
                 so try one when you’re ready.
               </Text>
             </>
@@ -494,22 +494,22 @@ export function Welcome({
               </Text>
               <View style={s.box}>
                 <Step n={1}>
-                  In the Watch app on your iPhone, find Today under Available
+                  In the Watch app on your iPhone, find nack under Available
                   Apps and tap Install. It may already be there if your Watch
                   installs apps automatically.
                 </Step>
-                <Step n={2}>Open Today on your iPhone once to sync.</Step>
+                <Step n={2}>Open nack on your iPhone once to sync.</Step>
                 <Step n={3}>
                   On your Watch, touch and hold the watch face, tap Edit and
                   swipe to Complications. Tap a rectangular slot and choose
-                  Today.
+                  nack.
                 </Step>
                 <Step n={4}>
                   {`Pick ${complications[0]}, ${complications[1]} or ${complications[2]}.`}
                 </Step>
               </View>
               <Text style={s.small}>
-                Not every watch face has a rectangular slot. Today can’t see
+                Not every watch face has a rectangular slot. nack can’t see
                 which complications you’ve added.
               </Text>
             </>
@@ -527,7 +527,7 @@ export function Welcome({
                   instead.
                 </Step>
                 <Step n={3}>
-                  Search for Today, choose the small or medium size and tap Add
+                  Search for nack, choose the small or medium size and tap Add
                   Widget.
                 </Step>
               </View>

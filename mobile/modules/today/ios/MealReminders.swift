@@ -66,7 +66,7 @@ enum MealReminders {
             calendar.isDate(date, inSameDayAs: day), date > now else { continue }
           let id = prefix + slot.id + "." + stamp
           let content = UNMutableNotificationContent()
-          content.title = "Today"
+          content.title = "nack"
           content.body = "Have you logged \(slot.name) yet?"
           content.sound = .default
           var components = calendar.dateComponents([.year,.month,.day,.hour,.minute], from: date)

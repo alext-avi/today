@@ -252,7 +252,7 @@ test("one person can't crowd out or break another's reminders", async () => {
 
 test("remote alerts never identify a departing account's meal or slot", () => {
   const payload = reminderPayload("2026-12-27", "private-lunch");
-  assert.equal(payload.aps.alert.body, "Open Today to check your diary.");
+  assert.equal(payload.aps.alert.body, "Open nack to check your diary.");
   assert.doesNotMatch(
     JSON.stringify(payload),
     /private-lunch|2026-12-27|logged/,

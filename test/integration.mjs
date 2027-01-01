@@ -270,6 +270,10 @@ async function connect(
   assert.ok(token.access_token);
   return { ...token, client_id };
 }
+assert.equal(
+  (await read("/.well-known/oauth-protected-resource/mcp")).resource_name,
+  "nack",
+);
 const stranger = "stranger-" + randomUUID();
 const refused = await connect(stranger);
 assert.equal(refused.response.status, 403);

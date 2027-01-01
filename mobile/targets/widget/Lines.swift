@@ -1071,7 +1071,7 @@ let widgetLines = #"""
     "Good evening! Hi",
     "Here this evening",
     "Your diary's here",
-    "Hello from Today",
+    "Hello from nack",
     "Diary's here",
     "Add notes tonight",
     "A quiet diary",

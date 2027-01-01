@@ -151,9 +151,9 @@ test("status text separates a failed check from a missing connection", () => {
   assert.equal(new Set(all).size, 4);
   assert.match(all[0], /couldn’t check/i);
   assert.match(widgetText(null), /couldn’t check/i);
-  assert.match(widgetText(0), /no today widget/i);
-  assert.match(widgetText(1), /1 today widget /i);
-  assert.match(widgetText(3), /3 today widgets /i);
+  assert.match(widgetText(0), /no nack widget/i);
+  assert.match(widgetText(1), /1 nack widget /i);
+  assert.match(widgetText(3), /3 nack widgets /i);
   assert.equal(
     new Set([null, "undecided", "denied", "allowed"].map(exportText)).size,
     4,
@@ -206,8 +206,8 @@ test("chat status tells connected apps, keys and failed checks apart", () => {
 test("every phrase and complication shown exists in the native targets", () => {
   const shortcuts = source("watch/_shared/Shortcuts.swift");
   for (const p of phrases.flatMap((g) => g.say)) {
-    assert.match(p, / in Today$/);
-    const swift = '"' + p.replace(/Today$/, "\\(.applicationName)") + '"';
+    assert.match(p, / in nack$/);
+    const swift = '"' + p.replace(/nack$/, "\\(.applicationName)") + '"';
     assert.ok(shortcuts.includes(swift), p);
   }
   const face = source("watchface/Complications.swift");
