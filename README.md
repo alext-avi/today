@@ -111,7 +111,7 @@ The read-only suggest_pantry tool ranks single portions and pairs by the fractio
 
 ### Home Screen widget headers
 
-Today and Today goals show a short line beside the sunrise when there’s room. It changes in the morning, at noon and at 5 p.m. in your diary’s time zone. The widget keeps its choice while it still applies. You might see a greeting before your first entry, a note about a visible goal, or a reminder for the most recently overdue empty meal slot. A line about all goals includes calories and every pinned goal, even those hidden behind a count.
+Today and Today goals show a short line beside the sunrise when there’s room. It changes in the morning, at noon and at 5 p.m. in your diary’s time zone. The widget keeps its choice while it still applies. You might see a greeting before your first entry, a note about a visible goal, or a reminder for the most recently overdue empty meal slot. A line about all goals includes calories and every pinned goal, even those that don’t fit. A minimum still at zero counts as behind for these messages, even before you’ve logged any calories.
 
 The widget tries shorter wording before leaving the space empty. It skips the line when goals or current totals are missing, when “as of” appears, or when iOS hides private information. VoiceOver reads a visible line before the pace.
 
@@ -158,7 +158,7 @@ In Settings → Goals choose Minimum or Maximum for calories and enter whole kca
 
 In the widgets and on the Watch, each goal shows its name, the amounts and a bar with a white pace marker. A check means a minimum is met. An exclamation mark means a maximum is passed. The app shows what's left above the same bar, and says “over” instead of the exclamation mark. In the widgets and on the Watch, VoiceOver also reads what isn't written, such as “Behind, 59 g left”. In the widgets it reads any visible greeting first, then the pace of one metric, such as “Protein pace, 13 grams behind”. That pace follows protein if that is pinned, otherwise calories. Calories follow your waking hours. Nutrients follow the share of your calorie budget eaten so far: at 1,000 of 2,000 kcal, 60 g of a 140 g protein goal is 10 g behind. Maximums read as under pace, over pace or over limit. When some foods have unknown amounts, a minimum reads “up to 10 grams behind” or “at least 5 grams ahead”, and a maximum reads “10 grams under, 1 unknown”.
 
-A number such as +2 at the top of a widget counts the goals that don't fit. With larger text, fewer fit. Settings → Goals names the pinned nutrients that neither size of the Today widget has room for. Removing a target keeps the logged amounts.
+VoiceOver announces how many pinned goals don't fit in the widget. With larger text, fewer fit. Settings → Goals names the pinned nutrients that neither size of the Today widget has room for. Removing a target keeps the logged amounts.
 
 Use grams for protein, carbohydrate, fat, saturated fat, fiber, sugar and added sugar. Sodium, potassium, calcium and iron use mg. Vitamin D uses µg. The app, widgets, Watch and Siri show grams as whole numbers, and chat apps are asked to. The diary keeps what you entered, and editing a meal shows it exactly. Leave a field blank for unknown and use zero for a known zero. A + after a total means at least that much was logged. Known intake can meet a minimum even with missing entries. Missing amounts make headroom uncertain. VoiceOver and Siri call a maximum nearing above the pace marker or at 80% of the limit, and over beyond the limit.
 

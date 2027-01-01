@@ -45,6 +45,8 @@ struct Header {
     }
     func state(_ t: DailyTarget) -> String {
       let value = t.state(s.marker(t, date))
+      // A zero-calorie entry leaves the minimum's pace marker at zero too.
+      if value == "On pace" && t.total == 0 { return "Behind" }
       // "Nearing" can be based on a lower bound. It cannot promise room.
       return value == "Nearing" && t.unknown > 0 ? "Incomplete" : value
     }
@@ -130,8 +132,10 @@ struct Header {
     }
     func fill(_ line: String) -> String {
       if subject.id == "slot" { return line.replacingOccurrences(of: "{slot}", with: subject.name) }
+      guard let start = line.range(of: "{goal}")?.lowerBound else { return line }
+      let prefix = line[..<start].trimmingCharacters(in: .whitespaces)
       let name =
-        line.hasPrefix("{goal}")
+        prefix.isEmpty || ".!?".contains(prefix.last ?? " ")
         ? subject.name.prefix(1).uppercased() + subject.name.dropFirst() : subject.name
       return line.replacingOccurrences(of: "{goal}", with: name)
     }
@@ -141,5 +145,46 @@ struct Header {
         .sorted { $0.0 < $1.0 }.map { fill($0.1) }
     }
     return Array(ranked(lines.long).prefix(1)) + ranked(lines.short)
+  }
+}
+
+// Keep only the times at which the winning subjects change. A snapshot or
+// refresh must resume the entry already on screen, never a future choice.
+struct HeaderPlan: Codable {
+  private struct Change: Codable {
+    let date: Date
+    let picks: [String]
+  }
+  private var changes: [Change] = []
+
+  func picks(at date: Date) -> [String] {
+    changes.last { $0.date <= date }?.picks ?? []
+  }
+
+  init(dates: [Date], summary: Summary, widget: String, selected: [String],
+    capacity: Int, previous: HeaderPlan?) {
+    guard let first = dates.first else { return }
+    var rolling = previous?.picks(at: first) ?? []
+    for date in dates {
+      guard summary.valid(date), summary.staleSince(date) == nil else { break }
+      let next = Header.winners(summary, at: date, widget: widget, selected: selected,
+        capacity: capacity, previous: rolling)
+      if changes.isEmpty || next != rolling {
+        changes.append(Change(date: date, picks: next))
+      }
+      rolling = next
+    }
+  }
+
+  static func dates(from now: Date, calendar: Calendar, until midnight: Date) -> [Date] {
+    var dates = (Array(stride(from: 0, through: 60, by: 5)) + [90, 120, 150, 180, 210, 240]).map {
+      now.addingTimeInterval(Double($0) * 60)
+    }
+    // Do not leave a morning greeting on screen after noon.
+    for hour in [12, 17] {
+      if let boundary = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: now),
+        boundary > now, boundary <= now.addingTimeInterval(4 * 3600) { dates.append(boundary) }
+    }
+    return Set(dates).sorted().filter { $0 < midnight }
   }
 }

@@ -267,6 +267,15 @@ struct Summary: Codable {
   var targets: [DailyTarget]? = nil
   var hasEntries: Bool?
   var missingSlots: [String]?
+  // Limited replies omit reminders. An explicit empty list is authoritative.
+  func keepingReminders(from previous: Summary?, filling slot: String? = nil) -> Summary {
+    guard missingSlots == nil, let previous, previous.day == day, previous.zone == zone
+    else { return self }
+    var copy = self
+    copy.missingSlots = previous.missingSlots?.filter { $0 != slot }
+    return copy
+  }
+
   // The Watch never needs reminder names, even when the widget fetched this snapshot.
   var watchJSON: String {
     var copy = self

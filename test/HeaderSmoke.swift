@@ -61,7 +61,16 @@ import Foundation
             !["under", "left", "room"].contains(where: line.lowercased().contains)
           })
     }
-    for hour in [11, 12, 17] {
+    var water = day([goal("protein", 0)], calories: 0)
+    water.hasEntries = true
+    precondition(group(water) == "toGo")
+    precondition(header(water).subjects.first { $0.id == "protein" }?.state == "behind")
+    let catalog = try JSONSerialization.jsonObject(with: Data(widgetLines.utf8))
+    func lines(_ path: [String]) -> [String: [String]] {
+      path.reduce(catalog) { ($0 as! [String: Any])[$1]! } as! [String: [String]]
+    }
+    var periods = Set<String>()
+    for (hour, period) in [(11, "morning"), (12, "afternoon"), (17, "evening")] {
       let instant = date.addingTimeInterval(Double(hour - 12) * 3600)
       let current = Summary(
         day: "2026-12-28", zone: "America/New_York",
@@ -69,20 +78,52 @@ import Foundation
         protein: 0,
         goals: Goals(calories: 2000, protein: 0), hasEntries: true)
       let h = Header(current, date: instant, rows: current.metrics, widget: "test")!
-      for state in ["met", "onTrack", "toGo"] {
-        precondition(h.choices(.init(id: "all", state: state)).count == 12)
+      periods.insert(h.token(h.subjects[0]))
+      func check(_ id: String, _ state: String, _ path: [String], special: Bool = false) {
+        let base = lines(path + [period])
+        let extra = special ? lines(["special", id, state]) : [:]
+        let choices = h.choices(.init(id: id, state: state, name: id == "slot" ? "{slot}" : "{goal}"))
+        precondition((base["long"]! + (extra["long"] ?? [])).contains(choices.first!))
+        precondition(choices.dropFirst().sorted() == (base["short"]! + (extra["short"] ?? [])).sorted())
       }
-      for key in ["slot", "empty"] {
-        precondition(h.choices(.init(id: key, state: key, name: "Lunch")).count == 12)
+      for state in ["met", "onTrack", "toGo"] { check("all", state, ["allGoals", state]) }
+      check("empty", "empty", ["nothingLogged"])
+      check("slot", "slot", ["slotMissing"])
+      for state in ["near", "within", "over"] {
+        check("fat", state, ["limit", state])
+        check("calories", state, ["limit", state], special: true)
       }
-      for id in ["protein", "fiber", "calories"] {
-        for state in id == "calories" ? ["near", "within", "over"] : ["behind", "onPace", "met"] {
-          let choices = h.choices(.init(id: id, state: state, name: id))
-          precondition(
-            choices.count == 17 && choices.dropFirst().contains { $0.lowercased().contains(id) })
+      for state in ["behind", "onPace", "met"] {
+        for id in ["iron", "protein", "fiber"] {
+          check(id, state, ["goalToReach", state], special: id != "iron")
         }
       }
+      if hour == 11 {
+        let greetings = (0..<160).flatMap { i in
+          Header(current, date: instant, rows: current.metrics, widget: String(i))!
+            .choices(.init(id: "iron", state: "behind", name: "iron"))
+        }
+        precondition(greetings.contains("Good morning! Iron can wait"))
+      }
+      let start = instant.addingTimeInterval(-420)
+      let midnight = current.calendar.startOfDay(for: instant).addingTimeInterval(86400)
+      let dates = HeaderPlan.dates(from: start, calendar: current.calendar, until: midnight)
+      precondition(dates == Set(dates).sorted() && dates.first == start)
+      if hour != 11 { precondition(dates.contains(instant)) }
+      precondition(HeaderPlan.dates(from: midnight.addingTimeInterval(-300),
+        calendar: current.calendar, until: midnight).count == 1)
     }
+    precondition(periods.count == 3)
+    let winners = (0..<128).map { i in header(day([met]), 5, String(i)).pick(keeping: nil)!.id }
+    precondition(Set(winners) == Set(header(day([met])).subjects.map(\.id)))
+    let days = (0..<32).map { i -> String in
+      let instant = date.addingTimeInterval(Double(i) * 86400)
+      let stamp = instant.ISO8601Format(.init(includingFractionalSeconds: true))
+      let current = Summary(day: String(stamp.prefix(10)), zone: "UTC", asOf: stamp,
+        calories: 10, protein: 0, goals: Goals(calories: 2000, protein: 0), targets: [met])
+      return Header(current, date: instant, rows: current.metrics, widget: "same")!.pick(keeping: nil)!.id
+    }
+    precondition(Set(days).count > 1)
     var s = day([met], calories: 0)
     let old = header(s)
     precondition(!old.subjects.contains { ["empty", "slot"].contains($0.id) })
@@ -102,6 +143,23 @@ import Foundation
       s, at: date.addingTimeInterval(300), widget: "Today", selected: [], capacity: 2,
       previous: noon)
     precondition(noon == later && noon[1] == old.token(selected))
+    let plan = HeaderPlan(dates: [date], summary: day([met], calories: 0),
+      widget: "Today", selected: [], capacity: 2, previous: nil)
+    let saved = try JSONDecoder().decode(HeaderPlan.self, from: JSONEncoder().encode(plan))
+    let refresh = date.addingTimeInterval(300)
+    let snapshot = HeaderPlan(dates: [refresh], summary: s, widget: "Today", selected: [],
+      capacity: 2, previous: saved)
+    precondition(snapshot.picks(at: refresh) == noon)
+    var limited = s
+    limited.missingSlots = nil
+    precondition(limited.keepingReminders(from: s).missingSlots == s.missingSlots)
+    precondition(limited.keepingReminders(from: s, filling: long).missingSlots == ["Breakfast"])
+    for (day, zone) in [(s.day, "UTC"), ("2026-12-27", s.zone)] {
+      let other = Summary(day: day, zone: zone, asOf: now, calories: 0, protein: 0, goals: nil)
+      precondition(other.keepingReminders(from: s).missingSlots == nil)
+    }
+    limited.missingSlots = []
+    precondition(limited.keepingReminders(from: s).missingSlots == [])
     let kept = h.pick(keeping: old.token(selected))!
     precondition(selected.id == kept.id && h.choices(kept) == old.choices(selected))
     precondition(h.choices(kept) == header(s).choices(kept))

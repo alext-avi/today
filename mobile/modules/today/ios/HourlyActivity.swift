@@ -178,8 +178,10 @@ public final class HourlyActivity: ExpoAppDelegateSubscriber {
       // After a withdrawal, nothing of this phone's is left there.
       (next.day, next.sent, next.at) = (totals == nil ? nil : day, totals, Date())
       self.plan = next
-      guard summary.valid(Date()), let json = try? JSONEncoder().encode(summary),
-        SummaryStore().cached().map({ $0.asOf <= summary.asOf }) ?? true
+      let previous = SummaryStore().cached()
+      let updated = summary.keepingReminders(from: previous)
+      guard summary.valid(Date()), let json = try? JSONEncoder().encode(updated),
+        previous.map({ $0.asOf <= summary.asOf }) ?? true
       else { return }
       UserDefaults(suiteName: group)?.set(String(decoding: json, as: UTF8.self), forKey: "today")
       WidgetCenter.shared.reloadAllTimelines()

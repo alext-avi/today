@@ -33,7 +33,7 @@ function digest({
     day,
     zone,
     hasEntries,
-    missingSlots,
+    hasEntries ? missingSlots?.at(-1) : null,
     calories,
     goals && [
       goals.calories,

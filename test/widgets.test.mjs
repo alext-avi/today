@@ -930,17 +930,32 @@ test("only the widget gets due reminder names and a zero-calorie meal changes it
   assert.ok(!("missingSlots" in (await d.totals())));
   assert.deepEqual((await diary("person-two").totals(true)).missingSlots, []);
   await changed();
-  assert.equal(t.sent.length, 1);
+  assert.equal(t.sent.length, 0);
   await fetch("one", phone);
   t.now += 120000;
   const zero = { ...meal("zero-water", 0), protein: 0, slotId: null };
   const today = await d.apply("log_meal", zero);
   assert.deepEqual(await header(), [true, ["Early", "Late"]]);
   await changed();
-  assert.equal(t.sent.length, 2);
+  assert.equal(t.sent.length, 1);
+  await fetch("one", phone);
+  t.now += 120000;
+  const early = today.slots.find((s) => s.name === "Early");
+  await d.apply("save_slot", {
+    id: early.id,
+    revision: early.revision,
+    name: "Earlier",
+    time: "09:00",
+    remind: true,
+    remindAt: "10:00",
+  });
+  await changed();
+  assert.equal(t.sent.length, 1);
   const slotId = today.slots.find((s) => s.name === "Late").id;
   await d.apply("update_meal", { ...zero, revision: 1, slotId });
-  assert.deepEqual(await header(), [true, ["Early"]]);
+  assert.deepEqual(await header(), [true, ["Earlier"]]);
+  await changed();
+  assert.equal(t.sent.length, 2);
   await d.apply("remove_meal", { id: zero.id, revision: 2 });
-  assert.deepEqual(await header(), [false, ["Early", "Late"]]);
+  assert.deepEqual(await header(), [false, ["Earlier", "Late"]]);
 });

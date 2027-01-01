@@ -616,3 +616,31 @@ test("starting in the background waits until Today is open", async ({
   });
   await expect(page.getByText("/ 1,800")).toBeVisible();
 });
+
+test("widget snapshot includes an overdue empty slot", async ({ page }) => {
+  await phone(page, null);
+  const name = "Overdue breakfast";
+  const response = await page.request.post("/v1/save_slot", {
+    headers,
+    data: { name, time: "00:00", remind: true, remindAt: "00:00" },
+  });
+  expect(response.ok()).toBeTruthy();
+  const { id, revision } = (await response.json()).slots.find(
+    (s: { name: string }) => s.name === name,
+  );
+  try {
+    await page.goto("/");
+    await expect
+      .poll(
+        async () =>
+          JSON.parse((await page.evaluate<string>("saved")) || "{}")
+            .missingSlots,
+      )
+      .toContain(name);
+  } finally {
+    await page.request.post("/v1/remove_slot", {
+      headers,
+      data: { id, revision },
+    });
+  }
+});

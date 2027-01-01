@@ -87,7 +87,7 @@
 
   @available(iOS 16, *)
   extension AppIntent {
-    fileprivate func confirmed(_ client: VoiceClient, _ request: VoiceRequest, _ prompt: String)
+    fileprivate func confirmed(_ client: VoiceClient, _ request: VoiceRequest, _ prompt: String, slotName: String? = nil)
       async throws -> String
     {
       if #available(iOS 18.0, *) {
@@ -96,7 +96,7 @@
         try await requestConfirmation(result: .result(dialog: "\(prompt)"))
       }
       try Task.checkCancellation()
-      return try await client.submit(request)
+      return try await client.submit(request, slotName: slotName)
     }
     fileprivate func logFavorite(
       _ favorite: VoiceFavorite, _ menu: VoiceMenu, _ client: VoiceClient, _ slot: String?
@@ -105,7 +105,7 @@
       let question =
         "Log \(favorite.name): \(favorite.food.spoken)\(slot.map{" for "+$0.name} ?? "")?"
       return try await confirmed(
-        client, .log(day: menu.day, slot: slot?.id, favorite: favorite), question)
+        client, .log(day: menu.day, slot: slot?.id, favorite: favorite), question, slotName: slot?.name)
     }
   }
 
@@ -164,7 +164,7 @@
       let question =
         "Log \(item.spoken)\(slot.map{" for "+$0.name} ?? "")\(saveAs.map{" and save as "+$0} ?? "")?"
       let reply = try await confirmed(
-        client, .log(day: menu.day, slot: slot?.id, food: item, saveAs: saveAs), question)
+        client, .log(day: menu.day, slot: slot?.id, food: item, saveAs: saveAs), question, slotName: slot?.name)
       return .result(dialog: "\(reply)")
     }
   }
