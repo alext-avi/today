@@ -120,6 +120,17 @@ struct SummarySmoke {
     precondition(quantityTotal((0.1 + 0.7) * 10, "g", unknown: 1) == "8+")
     precondition(quantityTotal(0.3, "g", unknown: 1) == "0+")
     precondition(quantityTotal(29.6, "g", unknown: 1) == "29+")
+    // The Home Screen widgets draw no plus. The bar below the row speaks the unknown count.
+    for (total, unknown, row, shared) in [
+      (12, 0, "12 / 30 g", "12 / 30 g"), (12, 1, "12 / 30 g", "12+ / 30 g"),
+      (12.9, 3, "12 / 30 g", "12+ / 30 g"), (0, 1, "0 / 30 g", "0+ / 30 g"),
+    ] as [(Double, Int, String, String)] {
+      let t = DailyTarget(
+        key: "fiber", direction: "min", amount: 30, total: total, unknown: unknown, pinned: true)
+      precondition(t.amounts(plus: false) == row && t.amounts == shared, "\(total), \(unknown)")
+      let spoken = try bar(active, t, marker: 0.7).spoken
+      precondition(spoken.contains(", Incomplete, \(unknown) unknown.") == (unknown > 0), spoken)
+    }
     // With the phone's own decimal sign.
     let (iron, left) = (1.44.formatted(), 16.56.formatted())
     precondition(detail(18, 1.44, "iron") == ("\(iron) / 18 mg", "Within · \(left) mg left"))

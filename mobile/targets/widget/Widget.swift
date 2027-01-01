@@ -199,10 +199,10 @@ struct TodayView: View {
               HStack(spacing: 0) {
                 t.title(redacted).bold()
                 Spacer(minLength: 5)
-                Text(t.amounts)
+                Text(t.amounts(plus: false))
               }
               // As one text, the name and amount shrink together.
-              (t.title(redacted).bold() + Text("  " + t.amounts)).minimumScaleFactor(0.45)
+              (t.title(redacted).bold() + Text("  " + t.amounts(plus: false))).minimumScaleFactor(0.45)
             }.font(.caption).lineLimit(1)
             PaceBar(s, t, marker: marker, palette: palette)
           }
