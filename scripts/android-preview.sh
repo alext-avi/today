@@ -42,5 +42,5 @@ done
 kill -0 "$demo" && kill -0 "$metro" || exit 1
 device reverse tcp:4190 tcp:4190
 device reverse tcp:8097 tcp:8097
-device shell am start -a android.intent.action.VIEW -d exp://127.0.0.1:8097 -p host.exp.exponent
+device shell am start -W -a android.intent.action.VIEW -d exp://127.0.0.1:8097 -p host.exp.exponent
 wait "$metro"

@@ -22,14 +22,6 @@ Run `npm run android:preview --prefix mobile`. The script starts the emulator on
 
 ## Verified Mac setup
 
-The local Pixel 8 profile uses the Android 15 ARM64 standard image and Expo Go 55.0.7. Dismiss Expo Go’s developer tip if shown. For the automated test, start the seeded preview, open the demo diary and run the following from the worktree root with Maestro and JDK 21 installed:
-
-```sh
-export ANDROID_HOME="$HOME/Library/Android/sdk"
-export JAVA_HOME="/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"
-export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
-test "$(adb -s emulator-5580 emu avd name | head -1 | tr -d '\r')" = Today_Preview &&
-  maestro --device emulator-5580 test mobile/.maestro/android-preview.yaml
-```
+The local Pixel 8 profile uses the Android 15 ARM64 standard image and Expo Go 55.0.7. Dismiss Expo Go’s developer tip if shown. For the automated test, start the seeded preview, open the demo diary and run `npm run test:android --prefix mobile` from the worktree root with Maestro and JDK 21 installed. Screenshots and logs follow the existing build catalog.
 
 The test checks the seeded totals, logs Test oats, edits its calories, removes it and verifies the original count and calorie balance.
