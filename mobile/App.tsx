@@ -227,6 +227,7 @@ function Dashboard() {
     !edit &&
     draft.measure?.amount === oneServing.amount &&
     draft.measure.unit === oneServing.unit &&
+    draft.measure.per === oneServing.per &&
     ![
       draft.description,
       draft.calories,
@@ -320,8 +321,8 @@ function Dashboard() {
         { text: "Remove", style: "destructive", onPress: remove },
       ]);
   }
-  // Decided when the form opens, so that a retry is always the same request.
-  const portions = useRef(false);
+  // Decided on the first try to save, so that a retry is the same request.
+  const portions = useRef<boolean>(undefined);
   const requestId = useRef(""),
     [messages, setMessages] = useState<Message[]>([]),
     [message, setMessage] = useState(""),
@@ -684,7 +685,7 @@ function Dashboard() {
     setEditDay(data?.day ?? "");
     setStarted(food && new Date());
     requestId.current = Crypto.randomUUID();
-    portions.current = !!data?.portions;
+    portions.current = undefined;
     setFresh(!food);
     if (!food) setDraft(noFood);
     else {
@@ -762,6 +763,7 @@ function Dashboard() {
   function save() {
     if (typeof total === "string") return;
     const { portion, ...values } = total;
+    portions.current ??= !!data?.portions;
     void run(async () => {
       const food = {
         description: draft.description.trim(),

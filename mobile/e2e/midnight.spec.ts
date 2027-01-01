@@ -137,6 +137,16 @@ test("a meal starts with whatever is typed first", async ({ page }) => {
   await field(page, "Food").fill("Late bread");
   await expect(page.getByText(/You started this meal/)).toBeVisible();
 });
+test("a meal also starts with the amount its nutrition is for", async ({
+  page,
+}) => {
+  const { pass } = await evening(page);
+  await button(page, /Quick add/).click();
+  await field(page, "These values are for · servings").fill("2");
+  await pass();
+  await field(page, "Food").fill("Late soup");
+  await expect(page.getByText(/You started this meal/)).toBeVisible();
+});
 test("the server decides whether a meal was saved on an earlier day", async ({
   page,
 }) => {

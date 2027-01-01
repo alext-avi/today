@@ -197,13 +197,19 @@ test("a lost reply keeps what was typed and logs once, and an older server gets 
   expect(sent[0].portion).toBeTruthy();
   expect(await named(page, "Test toast")).toHaveLength(1);
 
+  // The saved diary still says that the server takes portions. The answer that says
+  // otherwise arrives after the form has opened.
+  let answer = () => {};
+  const opened = new Promise<void>((r) => (answer = r));
   await page.route("**/v1/today", async (r) => {
+    await opened;
     const response = await r.fetch();
     const { portions, ...old } = await response.json();
     await r.fulfill({ response, json: old });
   });
   await page.reload();
   await button(page, /Quick add/).click();
+  answer();
   await field(page, "Food").fill("Test bread");
   await field(page, "Calories · kcal").fill("80");
   await button(page, "Increase amount").click();

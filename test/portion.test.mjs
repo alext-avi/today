@@ -139,7 +139,11 @@ test("a portion that doesn't match its food is refused", async () => {
     await assert.rejects(d.apply("log_meal", { ...bad, id }));
     for (const action of ["save_meal", "save_pantry"])
       await assert.rejects(
-        d.apply(action, { ...bad, name: "Eggs", available: true }),
+        d.apply(action, {
+          ...bad,
+          name: "Eggs",
+          ...(action === "save_pantry" && { available: true }),
+        }),
       );
   }
   assert.equal((await d.today()).entries.length, 0);
