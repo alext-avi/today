@@ -4,8 +4,12 @@
   "main": "expo/AppEntry",
   "scripts": {
     "start": "expo start",
+    "build:android": "node ../scripts/build.mjs android bash ../scripts/build-android.sh",
+    "android:apk": "node ../scripts/build.mjs android bash ../scripts/android-preview.sh --apk",
     "android:preview": "node ../scripts/build.mjs android bash ../scripts/android-preview.sh",
+    "test:android:apk": "node ../scripts/build.mjs native bash ../scripts/test-android-preview.sh --apk",
     "test:android": "node ../scripts/build.mjs native bash ../scripts/test-android-preview.sh",
+    "test:android:release": "node ../scripts/check-android-release.mjs",
     "ios": "node ../scripts/build.mjs ios expo run:ios",
     "check": "tsc --noEmit",
     "preview": "node ../scripts/build.mjs preview bash -c 'expo export -p web --output-dir \"$TODAY_ARTIFACTS/dist\" && node --experimental-strip-types ../scripts/preview.mjs'",

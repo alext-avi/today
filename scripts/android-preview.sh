@@ -1,5 +1,5 @@
 #!/bin/bash
-# Local Expo Go preview on a dedicated Android Virtual Device. No phone targets.
+# Local Android preview on a dedicated Android Virtual Device. No phone targets.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
@@ -19,7 +19,14 @@ for ((i=0;i<120;i++)); do
 done
 if (( i == 120 )); then echo "Timed out booting $avd"; exit 1; fi
 matches || { echo "Expected $avd on $serial"; exit 1; }
-device shell pm path host.exp.exponent | grep -q package: || { echo "Install Expo Go for SDK 55 on $avd first."; exit 1; }
+if [[ "${1:-}" == --apk ]]; then
+  apk=mobile/android/app/build/outputs/apk/debug/app-debug.apk
+  [[ -f "$apk" ]] || { echo "Run npm run build:android --prefix mobile first."; exit 1; }
+  device install -r "$apk"
+elif ! device shell pm path host.exp.exponent | grep -q package:; then
+  echo "Install Expo Go for SDK 55 on $avd first."
+  exit 1
+fi
 cleanup() {
   kill "$demo" ${metro:+"$metro"} 2>/dev/null || true
   if matches; then
@@ -42,5 +49,9 @@ done
 kill -0 "$demo" && kill -0 "$metro" || exit 1
 device reverse tcp:4190 tcp:4190
 device reverse tcp:8097 tcp:8097
-device shell am start -W -a android.intent.action.VIEW -d exp://127.0.0.1:8097 -p host.exp.exponent
+if [[ "${1:-}" == --apk ]]; then
+  device shell am start -W -n com.alexanderjthomas.today.preview/.MainActivity
+else
+  device shell am start -W -a android.intent.action.VIEW -d exp://127.0.0.1:8097 -p host.exp.exponent
+fi
 wait "$metro"

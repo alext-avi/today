@@ -1,3 +1,4 @@
+import { googleLogin } from "./GoogleLogin";
 import React, { useState } from "react";
 import {
   AccessibilityInfo,
@@ -117,7 +118,9 @@ export function SignIn({
           ? joining
             ? { text: "Enter your invite code, then try again.", code: true }
             : {
-                text: "There’s no diary for this Apple Account yet. Use an invite to start one.",
+                text: googleLogin
+                  ? "There’s no diary for this Google account yet. Use an invite to start one."
+                  : "There’s no diary for this Apple Account yet. Use an invite to start one.",
               }
           : {
               text:
@@ -163,6 +166,12 @@ export function SignIn({
           }),
         )
       }
+    />
+  ) : googleLogin ? (
+    <Button
+      text="Sign in with Google"
+      disabled={waiting}
+      press={() => void go(() => googleLogin!(code))}
     />
   ) : TestSignIn && endpoint === "http://localhost:8787" ? (
     <TestSignIn disabled={waiting} go={(get) => void go(get)} />

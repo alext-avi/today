@@ -13,8 +13,14 @@ device=emulator-5580
   echo "Start Today_Preview and open the demo diary first."
   exit 1
 }
+client=host.exp.exponent
+if [[ "${1:-}" == --apk ]]; then client=com.alexanderjthomas.today.preview; fi
+if ! adb -s "$device" shell dumpsys window | grep 'mCurrentFocus=' | grep -F "$client/" >/dev/null; then
+  echo "Open the Today demo in $client first."
+  exit 1
+fi
 flow="$PWD/.maestro/android-preview.yaml"
 out="$TODAY_ARTIFACTS/native/android"
 mkdir -p "$out"
 cd "$out"
-maestro --device "$device" test --test-output-dir "$out" "$flow" 2>&1 | tee maestro.log
+maestro --device "$device" test -e CLIENT="$client" --test-output-dir "$out" "$flow" 2>&1 | tee maestro.log

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Share, Text, View } from "react-native";
 import {
+  android,
   api,
   endpoint,
   preview,
@@ -246,8 +247,9 @@ export function Account({
   const signOut = (
     <>
       <Text style={s.small}>
-        Signing out clears your diary and any saved keys from this iPhone. The
-        keys keep working until you revoke them.
+        Signing out clears your diary and any saved keys from this{" "}
+        {android ? "phone" : "iPhone"}. The keys keep working until you revoke
+        them.
       </Text>
       <Button
         muted
@@ -261,7 +263,9 @@ export function Account({
               if (e instanceof SignedOut) throw e;
               return confirm(
                 "Sign out without a connection?",
-                "nackly couldn’t be reached. This iPhone will be cleared, but its access stays active until you revoke it from another iPhone or it goes unused for 180 days.",
+                android
+                  ? "Signing out clears this phone. Your server session stays active until revoked or expired."
+                  : "nackly couldn’t be reached. This iPhone will be cleared, but its access stays active until you revoke it from another iPhone or it goes unused for 180 days.",
                 "Sign out",
                 () => void run(leave, true),
               );
@@ -310,7 +314,11 @@ export function Account({
       {profile.zone !== deviceZone() && (
         <Button
           muted
-          text="Use this iPhone’s time zone"
+          text={
+            android
+              ? "Use this phone’s time zone"
+              : "Use this iPhone’s time zone"
+          }
           disabled={busy}
           press={() =>
             run(async () => {

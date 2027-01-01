@@ -1,7 +1,7 @@
 import React from "react";
 import { Alert, View, Text, Pressable, TextInput, Switch } from "react-native";
 import { SymbolView, type AndroidSymbol } from "expo-symbols";
-import { androidDemo, preview } from "../diary";
+import { android, preview } from "../diary";
 import { useTheme } from "./Theme";
 export type Icon = React.ComponentProps<typeof SymbolView>["name"];
 const material: Record<string, AndroidSymbol> = {
@@ -31,9 +31,7 @@ export const icon = (name: Icon, color: string, size = 20) =>
   ) : (
     <SymbolView
       name={
-        androidDemo && typeof name === "string"
-          ? { android: material[name] }
-          : name
+        android && typeof name === "string" ? { android: material[name] } : name
       }
       tintColor={color}
       size={size}

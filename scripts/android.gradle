@@ -1,0 +1,8 @@
+// React Native 0.83 pins a resolver that references IBM_SEMERU, removed in Gradle 9.
+beforeSettings { settings ->
+  settings.pluginManagement.resolutionStrategy.eachPlugin {
+    if (requested.id.id == 'org.gradle.toolchains.foojay-resolver-convention' && requested.version == '0.5.0') {
+      useVersion('1.0.0')
+    }
+  }
+}
