@@ -90,6 +90,11 @@ import Foundation
     var wins = Set<String>()
     for index in 0..<256 {
       let widget = "draw-\(index)"
+      let allMet = header(day([met, goal("iron", 100)]), 0, widget)
+      let allOnPace = header(day([met, onPace]), 0, widget)
+      precondition(!allMet.pairs.isEmpty && allOnPace.pairs.isEmpty)
+      precondition((allMet.pick(keeping: nil)?.id == "all") ==
+        (allOnPace.pick(keeping: nil)?.id == "all"))
       let before = header(pairDay, 0, widget)
       let after = header(due, 0, widget)
       precondition(before.choices(before.pairs[0]) == after.choices(after.pairs[0]))
