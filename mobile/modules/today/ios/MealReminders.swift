@@ -79,6 +79,7 @@ enum MealReminders {
     center.removePendingNotificationRequests(withIdentifiers: existing.map(\.identifier).filter { wanted[$0] == nil })
     for request in wanted.values {
       if existing.contains(where: { $0.identifier == request.identifier &&
+        $0.content.title == request.content.title &&
         $0.content.body == request.content.body &&
         ($0.trigger as? UNCalendarNotificationTrigger)?.dateComponents == (request.trigger as? UNCalendarNotificationTrigger)?.dateComponents }) { continue }
       try await center.add(request)

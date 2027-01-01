@@ -11,7 +11,7 @@ nack used to be called Today. Update the app as usual. Your diary, sign-in, perm
 - **Siri:** say “in nack”. The app also lists Today as its other name, so “log a meal in Today” is still meant to work. Your own shortcuts keep the names you gave them.
 - **Claude and ChatGPT:** a connection keeps the name you gave it. Rename it there if you like. The address and the tool names are the same.
 
-In the code, names that an update would break still say `today`: bundle, App Group and widget identifiers, `X-Today-*` headers, stored keys, `get_today`, the server's address, and the Xcode project and its targets. Some names live outside this repository and change only by hand:
+Some names live outside this repository and change only by hand:
 
 - **App Store Connect:** the app's name, which TestFlight shows. Leave the bundle ID alone.
 - **Apple Developer:** the description of the Services ID, which people may see when they sign in on the web. Leave its identifier, domain and return address alone.
@@ -84,7 +84,7 @@ Copy the current `HASH_KEY` to `HASH_KEY_PREVIOUS` and set a new `HASH_KEY`. Eac
 
 ## Connect a client
 
-For Claude Code use `claude mcp add --transport http today https://YOUR-HOST/mcp` then authenticate through /mcp. For ChatGPT, add the same remote MCP URL as a custom plugin with OAuth in a workspace that supports it. Check the client and return address, then choose Continue with Apple and use the same Apple Account as in the app. Create your account on iPhone first.
+For Claude Code use `claude mcp add --transport http nack https://YOUR-HOST/mcp` then authenticate through /mcp. For ChatGPT, add the same remote MCP URL as a custom plugin with OAuth in a workspace that supports it. Check the client and return address, then choose Continue with Apple and use the same Apple Account as in the app. Create your account on iPhone first.
 
 A connection lasts 30 days from sign-in, however often it is used. Then connect the client again.
 
@@ -105,7 +105,7 @@ Personal ChatGPT plugins may require a manual refresh. A local automation can co
 
 Older tool lists keep working. A meal they log without `slotId` gets a slot by the same rules as any other, described under Meal slots. A list that still requires `slotId` can send null instead, which leaves the meal unassigned, so refresh it.
 
-For a client that can't use OAuth, open Settings → Connections on iPhone and make a secret key. It can be read-only and can expire. For Claude Code, use `claude mcp add --transport http today https://YOUR-HOST/mcp --header "Authorization: Bearer YOUR-KEY"`. Each key is shown once unless you save it in the iPhone's Keychain. Keep keys out of conversations. The same screen lists every signed-in phone, connected app and key. Revoking one takes effect on its next request.
+For a client that can't use OAuth, open Settings → Connections on iPhone and make a secret key. It can be read-only and can expire. For Claude Code, use `claude mcp add --transport http nack https://YOUR-HOST/mcp --header "Authorization: Bearer YOUR-KEY"`. Each key is shown once unless you save it in the iPhone's Keychain. Keep keys out of conversations. The same screen lists every signed-in phone, connected app and key. Revoking one takes effect on its next request.
 
 Try “I had two eggs and sourdough. Log it as an estimate.” Then “Actually it was three eggs.” Use “How would a burrito fit?” for planning. Use get_today, log_meal, log_items, update_meal, remove_meal and set_goals for the diary. If you count activity, get_today shows the base goal, what activity added and the day's total. Ask for more or less with set_activity. Chat apps never see your workouts.
 

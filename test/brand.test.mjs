@@ -18,10 +18,12 @@ const kept = [
   /\bToday \| null|\bToday\[|<T?( = )?Today[,>]|\bd: Today\b|^ {2}Today,$/g,
   /"Today’s (log|highlight) |"Today's goals are|"Today is about more than/g,
   /metadata: \{ label: "Today"/g,
+  /"name": "Today"|"INAlternativeAppName": "Today"/g,
 ];
 
 test("people see nack, and never the app's earlier name", () => {
   const missed = [
+    "mobile/app.json",
     "mobile/App.tsx",
     "mobile/App.web.tsx",
     "mobile/diary.ts",
@@ -34,6 +36,8 @@ test("people see nack, and never the app's earlier name", () => {
     read(file)
       .split("\n")
       .filter((line) => !/^\s*\/\//.test(line))
+      // In \nToday the n would hide the start of the word.
+      .map((line) => line.replaceAll("\\n", " "))
       .map((line) => kept.reduce((l, k) => l.replace(k, ""), line))
       .filter((line) => /\bToday\b/.test(line))
       // The one place that helps people find what they added under the old name.
