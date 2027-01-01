@@ -36,6 +36,7 @@ test("the widget keeps the 825 single and group lines distinct", () => {
     for (const text of [...slot.long, ...slot.short]) {
       assert.doesNotMatch(text, /\b(room|page|space)\b/i);
     }
+    for (const text of slot.short) assert.match(text, /\blog\b/i);
     assert.ok(slot.short.every((text) => !text.includes("{slot}")));
     assert.ok(slot.long.every((text) => text.includes("{slot}")));
   }

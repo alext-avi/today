@@ -29,7 +29,7 @@ struct Header {
     hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening"
   }
 
-  init?(_ s: Summary, date: Date, rows: [DailyTarget], widget: String, selected: [String] = []) {
+  init?(_ s: Summary, date: Date, rows: [DailyTarget], widget: String, selected: [String]) {
     guard s.goals != nil, s.valid(date), s.staleSince(date) == nil,
       !rows.isEmpty, TimeZone(identifier: s.zone) != nil
     else { return nil }
@@ -67,7 +67,7 @@ struct Header {
     let pinned = s.metrics.filter(\.pinned)
     // A paired line names both goals, so it can refer to a pinned goal
     // below the fold. Only single-goal lines can have an unnamed fallback.
-    let pool = selected.isEmpty ? pinned : s.shown(selected, limit: pinned.count).rows
+    let pool = s.shown(selected, limit: pinned.count).rows
     let eligible = pool.compactMap(subject).sorted { $0.id < $1.id }
     for rule in MessageCatalog.shared?.pairs ?? [] {
       for first in eligible where first.state == rule.first {
