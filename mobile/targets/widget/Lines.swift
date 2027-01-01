@@ -925,7 +925,7 @@ let widgetLines = #"""
      "Nothing to rush this morning"
     ],
     "short": [
-     "Pick one goal",
+     "One step at a time",
      "A new day ahead",
      "Day's still young",
      "No rush at all",
