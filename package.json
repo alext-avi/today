@@ -5,6 +5,7 @@
   "scripts": {
     "mcp:catalog": "node scripts/mcp-catalog.mjs",
     "test": "node --experimental-strip-types --test test/*.test.mjs",
+    "regression": "node scripts/regression.mjs",
     "dev": "wrangler dev",
     "check": "tsc --noEmit",
     "format": "prettier --write 'worker/*.{mjs,ts}' 'test/*.mjs' 'scripts/*.mjs' 'mobile/*.{ts,tsx}' 'mobile/ui/*.{ts,tsx}' 'mobile/e2e/*.ts'",
