@@ -16,7 +16,8 @@ final class MessageCatalog {
       return nil
     }
     db = handle
-    // One row per line. An empty period or goal means any.
+    // One row per line. An empty period or goal means any. "morning" is a long line
+    // that is only true before noon.
     guard run("""
       CREATE TABLE message AS
       WITH groups(kind, state, partner, goal, period, lines) AS (
@@ -33,7 +34,8 @@ final class MessageCatalog {
         FROM json_each(?1, '$.pairs') a, json_each(a.value) b, json_each(b.value) g
       )
       SELECT kind, state, partner, replace(goal, 'any', '') AS goal,
-        replace(period, 'any', '') AS period, sizes.key AS size, words.value AS copy
+        iif(sizes.key='morning', 'morning', replace(period, 'any', '')) AS period,
+        replace(sizes.key, 'morning', 'long') AS size, words.value AS copy
       FROM groups, json_each(lines) sizes, json_each(sizes.value) words
       """, [widgetLines]),
       run("CREATE INDEX matching ON message(kind, state, partner, period, goal)"),

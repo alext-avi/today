@@ -1,15 +1,19 @@
 // Widget copy for #137. Keep it in the extension, including for offline timelines.
 // A line must be true whenever its state is, and must not say what anyone ate.
-// "long" has room for a joke, "short" fits most small widgets, and "fallback" is for when neither fits.
+// The joke is on the nutrient or the app, never on the person, their body or a missed goal.
+// "standout" is at least half a minimum, far ahead of pace. "behind" is a real gap after noon.
+// "long" has room for a joke, and "morning" is one that is only true before noon. "short" fits
+// most small widgets, and "fallback" is for when neither fits.
 let widgetLines = #"""
 {
  "goals": {
   "any": {
    "behind": { "short": ["More {goal} to go"] },
-   "onPace": { "short": ["{goal} on track"] },
-   "met": { "short": ["{goal} goal met"], "fallback": ["{goal} met"] },
-   "within": { "short": ["{goal} under limit"], "fallback": ["{goal} OK"] },
-   "ahead": { "short": ["{goal} over pace"] },
+   "standout": {
+    "morning": ["Half your {goal} before damn noon"],
+    "short": ["{goal}: way ahead"]
+   },
+   "met": { "long": ["{goal} met. Hell yes."], "short": ["{goal} goal met"], "fallback": ["{goal} met"] },
    "near": { "short": ["{goal} near limit"] },
    "at": { "short": ["{goal} at limit"] },
    "over": { "short": ["{goal} over limit"], "fallback": ["{goal} over"] }
@@ -17,120 +21,100 @@ let widgetLines = #"""
   "protein": {
    "behind": {
     "long": [
+     "Protein still has work to do",
      "Somewhere a chicken just got nervous",
-     "The yogurt is on standby",
      "Paging the protein department",
-     "Your muscles have placed an order",
-     "The tofu is ready when you are",
-     "The eggs are awaiting instructions"
+     "The eggs are awaiting instructions",
+     "Protein’s late. Classic damn protein."
     ],
-    "short": ["Chicken on alert", "Yogurt on standby", "Paging all eggs"]
+    "short": ["Chicken on alert", "Paging all eggs"]
    },
-   "onPace": {
+   "standout": {
+    "morning": ["Half your protein. Before damn lunch."],
     "long": [
-     "The protein logistics are working",
-     "The chicken union is taking notes",
-     "Protein department: fully staffed",
-     "Your muscles got the memo"
+     "Protein’s having a hell of a day.",
+     "Somewhere, a chicken is impressed.",
+     "Protein showed up with a forklift.",
+     "The protein department is showing off."
     ],
-    "short": ["Biceps: informed", "Gains in progress"]
+    "short": ["Protein: hell yes", "Protein’s flexing"]
    },
    "met": {
     "long": [
      "Your sleeves never stood a chance",
      "Protein department: closed for business",
+     "Protein met. Big cluck energy.",
+     "Protein met. Damn right.",
      "Protein goal met. Flex responsibly.",
      "Protein goal met. Bring on the jars.",
      "The chickens may relax now"
     ],
-    "short": ["Protein: nailed", "Flex responsibly"]
+    "short": ["Protein: nailed", "Big cluck energy"]
    }
   },
   "fiber": {
    "behind": {
     "long": [
+     "Release the lentils",
      "The bean committee is standing by",
      "The broccoli would like a word",
-     "An oat is waiting for its big break",
-     "Release the lentils"
+     "Fiber’s late. Summon the damn beans."
     ],
     "short": ["Calling all oats", "Cue the beans"]
    },
-   "onPace": {
+   "standout": {
+    "morning": ["Half your fiber. Before damn lunch.", "Half your fiber by noon? Cocky."],
     "long": [
-     "The lentil lobby is pleased",
-     "The bean committee approves",
-     "The plumbing is cautiously optimistic",
-     "Things are moving along nicely"
+     "Fiber’s on a power trip.",
+     "The fiber lobby is getting cocky.",
+     "Fiber’s way ahead. Clear the runway."
     ],
-    "short": ["The beans approve", "Moving right along"]
+    "short": ["Fiber: hell yes", "Fiber’s on a roll"]
    },
    "met": {
     "long": [
+     "Fiber met. Godspeed, plumbing.",
+     "Fiber met. The throne awaits.",
+     "Fiber met. May the flush be with you.",
      "Tomorrow morning will be legendary",
-     "The bean committee salutes you",
      "Fiber goal met. Clear the calendar.",
      "Reserve the good bathroom"
     ],
-    "short": ["Bean business", "Happy plumbing"]
+    "short": ["Fiber: nailed it", "Bean business", "The throne awaits"]
    }
   },
   "calories": {
-   "within": {
-    "long": [
-     "The calorie auditor is napping",
-     "Calories are minding their business",
-     "Calorie news: there isn’t any",
-     "No calorie drama so far"
-    ],
-    "short": ["No calorie drama", "Calories: no news"]
-   },
-   "ahead": { "long": ["Calories are running ahead of pace"] },
-   "near": {
-    "long": ["Calorie budget: almost spoken for", "Getting close to your calorie limit"],
-    "short": ["Near calorie limit"]
-   },
+   "near": { "long": ["Calorie budget nearly spoken for"], "short": ["Near calorie limit"] },
    "at": { "long": ["Calories landed right on the limit"] },
-   "met": { "short": ["Calorie goal met"] },
+   "met": { "long": ["Calorie goal met. Ring the damn bell."], "short": ["Calorie goal met"] },
    "over": {
-    "long": [
-     "One day, not a trend",
-     "Over on calories. Life continues.",
-     "Calories went over. It happens."
-    ],
+    "long": ["One day, not a trend", "Over on calories. Life goes on."],
     "short": ["One day of many"]
    }
   },
   "carbohydrate": {
-   "behind": { "long": ["The pasta is ready for its close-up"], "short": ["Cue the pasta"] },
-   "onPace": { "long": ["The carb train is on time"] },
+   "behind": { "long": ["The pasta is ready for its close-up"], "short": ["Cue the damn pasta"] },
+   "standout": { "long": ["The carb train is early. For once."], "short": ["Carbs: hell yes"] },
    "met": { "long": ["Carbs loaded. Marathon optional."], "short": ["Carbs loaded"] }
-  },
-  "sugar": {
-   "within": { "long": ["Sugar: nothing to report"] },
-   "over": { "long": ["Sugar had its moment today"] }
-  },
-  "sodium": {
-   "within": { "long": ["The salt shaker is behaving"] }
   },
   "potassium": {
    "behind": { "long": ["Bananas, this is your moment"], "short": ["Paging all bananas"] },
-   "onPace": { "long": ["The bananas like these numbers"] },
-   "met": { "long": ["The bananas can stand down"] }
+   "standout": { "long": ["The bananas have lost their minds"], "short": ["Bananas: feral"] },
+   "met": { "long": ["Potassium met. The bananas can rest."], "short": ["Bananas: thrilled"] }
   },
   "calcium": {
    "behind": { "long": ["The skeleton has requested calcium"] },
-   "onPace": { "long": ["The skeleton crew is on schedule"] },
+   "standout": { "long": ["Your skeleton is showing off"], "short": ["Skeleton: smug"] },
    "met": { "long": ["Your skeleton sends its regards"], "short": ["Skeleton: pleased"] }
   },
   "iron": {
    "behind": { "long": ["There’s still iron to pump"] },
-   "onPace": { "long": ["Pumping iron, right on schedule"], "short": ["Pumping iron"] },
+   "standout": { "long": ["Pumping iron like a damn blacksmith"] },
    "met": { "long": ["Iron pumped. No gym required."], "short": ["Iron: pumped"] }
   },
   "vitaminD": {
    "behind": { "long": ["Some sunshine is still on order"] },
-   "onPace": { "long": ["Vitamin D: brightening up"] },
+   "standout": { "long": ["Vitamin D is blindingly ahead"] },
    "met": { "long": ["Vitamin D met. Shades optional."] }
   }
  },
@@ -141,7 +125,6 @@ let widgetLines = #"""
      "long": [
       "{goal} done. Over to {goal2}.",
       "{goal} clocked out. {goal2}, you’re up.",
-      "{goal} in the bag. {goal2} on deck.",
       "{goal} met. {goal2} to go."
      ]
     },
@@ -151,12 +134,18 @@ let widgetLines = #"""
    "met": {
     "any": {
      "long": [
-      "{goal} and {goal2}? Double flex.",
+      "{goal} and {goal2}? Damn right.",
       "{goal} and {goal2}: two for two",
       "{goal} and {goal2} both met"
      ]
     },
-    "fiber/protein": { "long": ["Protein and fiber met. Flex, then flush."] }
+    "fiber/protein": {
+     "long": [
+      "Protein & fiber: flex and flush.",
+      "Protein & fiber: a hell of a duo.",
+      "Protein & fiber met. Lift with care."
+     ]
+    }
    }
   },
   "over": {
@@ -174,41 +163,24 @@ let widgetLines = #"""
  "all": {
   "met": {
    "long": [
+    "All goals met. Be smug about it.",
+    "All goals met. Hell of a day.",
     "All goals met. Roll credits",
-    "Every goal met. Act casual.",
-    "All goals met. Print the certificate.",
-    "All goals met. Alert the press."
+    "Every goal met. Act casual."
    ],
-   "short": ["Clean sweep!", "All goals met"]
-  },
-  "onTrack": {
-   "long": ["Nothing behind, no limits passed. Huh."],
-   "short": ["Nothing behind"]
-  },
-  "toGo": { "short": ["Goals still open"] }
+   "short": ["Clean sweep!", "Smug mode: earned", "All goals met"]
+  }
  },
  "empty": {
-  "any": { "short": ["What’s cooking?", "What’d you eat?", "Nothing logged yet"], "fallback": ["Log a bite?"] },
+  "any": { "short": ["What’s cooking?", "What’d you eat?", "Feed the damn log"], "fallback": ["Log a bite?"] },
   "morning": {
-   "long": [
-    "First entry in pajamas? Absolutely.",
-    "Cold pizza for breakfast? Log it.",
-    "Today’s log starts with one bite"
-   ]
+   "long": ["First entry in pajamas? Absolutely.", "Cold pizza for breakfast? Log it."]
   },
   "afternoon": {
-   "long": [
-    "Today’s log is blank. Jump in anywhere.",
-    "What’s the tastiest thing so far?",
-    "Start with the bite you remember"
-   ]
+   "long": ["Today’s log is blank. Jump in anywhere.", "What’s the tastiest thing so far?"]
   },
   "evening": {
-   "long": [
-    "What was good today? Start there.",
-    "What was on the menu today?",
-    "Log the meal you’d eat again?"
-   ],
+   "long": ["What was good today? Start there.", "Log the meal you’d eat again?"],
    "short": ["Best bite today?"]
   }
  },
@@ -218,14 +190,11 @@ let widgetLines = #"""
     "Log {slot} while it’s fresh?",
     "{slot} didn’t log itself. Rude.",
     "{slot}: a mystery. Log it?",
-    "{slot} roll call! Log it?",
-    "Still no {slot} in the log"
+    "{slot} roll call! Log it?"
    ],
    "short": ["Log {slot}?"],
    "fallback": ["Meal to log?"]
-  },
-  "morning": { "long": ["Log {slot} over coffee?"] },
-  "evening": { "long": ["Log {slot} before bed?"] }
+  }
  }
 }
 """#

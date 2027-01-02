@@ -18,8 +18,8 @@ const names = Object.fromEntries(
     match[2].toLowerCase(),
   ]),
 );
-const minimum = ["behind", "onPace", "met"];
-const maximum = ["within", "ahead", "near", "at", "over"];
+const minimum = ["behind", "standout", "met"];
+const maximum = ["near", "at", "over"];
 
 // Every set of lines, with its place in the catalog.
 function* sets(node = lines, path = []) {
@@ -36,7 +36,7 @@ test("every widget line is distinct, short enough and uses known names", () => {
   assert.equal(new Set(all.map(({ text }) => text)).size, all.length);
   for (const { path, size, text } of all) {
     assert.ok(text.trim() && text === text.trim(), text);
-    assert.ok(["long", "short", "fallback"].includes(size), size);
+    assert.ok(["morning", "long", "short", "fallback"].includes(size), size);
     const named = text.match(/\{[^}]*\}/g) ?? [];
     const general = path.includes("any");
     if (path[0] === "pairs") {
@@ -53,7 +53,10 @@ test("every widget line is distinct, short enough and uses known names", () => {
       assert.deepEqual(named, ["{goal}"], text);
     } else assert.deepEqual(named, [], text);
     if (!named.length)
-      assert.ok(text.length <= (size === "long" ? 40 : 18), text);
+      assert.ok(
+        text.length <= (["morning", "long"].includes(size) ? 40 : 18),
+        text,
+      );
   }
 });
 
@@ -77,8 +80,7 @@ test("every state has a line, and a plain one names any nutrient", () => {
   for (const state of ["near", "at"])
     for (const copy of Object.values(lines.goals.calories[state]))
       for (const text of copy) assert.match(text, /calorie/i);
-  for (const state of ["met", "onTrack", "toGo"])
-    assert.ok(lines.all[state].short.length);
+  assert.ok(lines.all.met.short.length);
   for (const part of ["morning", "afternoon", "evening"])
     assert.ok(lines.empty[part].long.length);
   // Two nutrients with the longest names still get a line that names both.
@@ -97,11 +99,11 @@ test("every state has a line, and a plain one names any nutrient", () => {
     );
 });
 
-test("the widget has no greetings or blanket reassurance", () => {
+test("the widget has no greetings, filler or blanket reassurance", () => {
   for (const { text } of all)
     assert.doesNotMatch(
       text,
-      /\b(hello|hi|hey|good (morning|afternoon|evening)|no rush|no hurry|own pace|calm|weight|gold star|high fives?|spreadsheet)\b/i,
+      /\b(hello|hi|hey|good (morning|afternoon|evening)|no rush|no hurry|own pace|calm|weight|gold star|high fives?|spreadsheet|moving (right )?along|in progress|on track|nothing to report|no news)\b/i,
     );
 });
 

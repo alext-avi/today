@@ -125,9 +125,11 @@ The read-only suggest_pantry tool ranks single portions and pairs by the fractio
 
 ### Home Screen widget headers
 
-nackly and nackly goals show a short line beside the n and cursor when there’s room. It changes in the morning, at noon and at 5 p.m. in your diary’s time zone. The widget keeps its choice while it still applies. You might see a question before your first entry, a line about a visible goal, or a reminder for the most recently overdue empty meal slot. A line can also name two pinned goals together, even when the rows don’t fit below. If you chose specific nutrients in nackly goals, the widget only names those nutrients and calories. When that line is too wide, the widget tries others about the pair, then one about a single goal. The widget matches wording locally and works offline. A line about all goals includes calories and every pinned goal, even those that don’t fit. A minimum still at zero counts as behind for these messages, even before you’ve logged any calories.
+nackly and nackly goals show a short line beside the n and cursor when there’s room and something worth saying. Wins come first: a goal you’ve met or, without one, a minimum that is at least half done and far ahead of pace. Otherwise it can be a minimum far behind pace after noon, a maximum at 85% or more, or a reminder for the most recently overdue empty meal slot. Before your first entry it asks what you ate. On an ordinary day so far it says nothing.
 
-Protein, fiber, calories and some other nutrients have lines of their own, which come before plain ones such as “Fat under limit”. The widget tries other and shorter wording before leaving the space empty. It skips the line when goals or current totals are missing, when “as of” appears, or when iOS hides private information. VoiceOver reads a visible line before the pace.
+The line can change in the morning, at noon and at 5 p.m. in your diary’s time zone. In between, the widget keeps its choice while that still applies, unless something better comes along. A line can name a pinned goal, or two together, even when the rows don’t fit below. If you chose specific nutrients in nackly goals, the widget only names those nutrients and calories. When that line is too wide, the widget tries others about the pair, then one about a single goal. The widget matches wording locally and works offline. “All goals met” includes calories and every pinned goal, even those that don’t fit.
+
+Protein, fiber, calories and some other nutrients have lines of their own, which come before plain ones such as “Fat near limit”. Some of them swear a little. The widget tries other and shorter wording before leaving the space empty. It skips the line when goals or current totals are missing, when “as of” appears, or when iOS hides private information. VoiceOver reads a visible line before the pace.
 
 The widget receives whether you’ve logged anything today and the names of empty slots with reminders already due. The Watch gets neither field. Slot names stay out of push payloads and diagnostics.
 
@@ -188,11 +190,11 @@ Open nackly on iPhone to sync the read-only Watch app. Add Daily target and sele
 
 Off by default. In setup, or in Settings → Activity and Health, enter your calorie goal for a day you barely move and choose Count my activity. A maintenance number usually includes normal movement, which would count twice. If you turn it on from a chat app, the iPhone sends nothing until you open that setting and choose Read activity on this iPhone.
 
-| Choice | Runs, walks, rides and other workouts with distance | Everything else, strength included |
-| --- | --- | --- |
-| Lower, for losing weight | 70% of active calories | 40% |
-| Standard, for maintaining | 90% | 50% |
-| Higher, for full fuel or gaining | 100% | 60% |
+| Choice                           | Runs, walks, rides and other workouts with distance | Everything else, strength included |
+| -------------------------------- | --------------------------------------------------- | ---------------------------------- |
+| Lower, for losing weight         | 70% of active calories                              | 40%                                |
+| Standard, for maintaining        | 90%                                                 | 50%                                |
+| Higher, for full fuel or gaining | 100%                                                | 60%                                |
 
 Only the 70% has research behind it: in [a study of 1,754 adults](https://pmc.ncbi.nlm.nih.gov/articles/PMC8551017/), about 72% of the extra calories from activity showed up as extra calories burned that day. The rest are judgment, and a Watch's calories are often far off. Your weight over a few weeks is the better check. The app rounds what activity adds to 10 kcal. In the app, the widgets and on the Watch, the calorie bar shows it at the end in a second color.
 
@@ -261,12 +263,12 @@ Use the mobile npm scripts for numbered builds. Settings shows the label, e.g. `
 
 Run `npm ci` in the repo root and `npm ci` inside mobile. Run the following commands from mobile.
 
-| Command | Result |
-| --- | --- |
-| `npm run preview` | Starts a React Native Web demo at http://127.0.0.1:4187 with sample meals and an in-memory database. |
-| `npx playwright install chromium` | Installs the test browser once. |
-| `npm run test:ui` | Tests goals, validation, logging, editing, deletion, favorites, lost responses, offline cache and small screens. Archives screenshots, a Playwright report and failure traces. |
-| `npm run test:ios` | Builds the iOS app and widget against the local demo, runs Maestro on a new iPhone 16 simulator and deletes only that simulator on exit. |
+| Command                           | Result                                                                                                                                                                         |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm run preview`                 | Starts a React Native Web demo at http://127.0.0.1:4187 with sample meals and an in-memory database.                                                                           |
+| `npx playwright install chromium` | Installs the test browser once.                                                                                                                                                |
+| `npm run test:ui`                 | Tests goals, validation, logging, editing, deletion, favorites, lost responses, offline cache and small screens. Archives screenshots, a Playwright report and failure traces. |
+| `npm run test:ios`                | Builds the iOS app and widget against the local demo, runs Maestro on a new iPhone 16 simulator and deletes only that simulator on exit.                                       |
 
 Stop the preview before running either UI suite because they share the same port. When a Maestro step fails, check the screenshot and UI hierarchy saved under `mobile/artifacts/<date>/<build>/native` before rerunning. The preview always uses fake data. Web tests use the same React Native components, with substitutes for Keychain, native icons and deletion confirmation. Use the iOS build for HealthKit, widget and permission testing.
 
