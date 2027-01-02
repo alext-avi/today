@@ -4,6 +4,7 @@ import {
   Pressable,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { catalog, keys, shown, type Nutrient, type Values } from "../nutrients";
@@ -13,6 +14,7 @@ import {
   stepped,
   unitName,
   units,
+  validUnit,
   usual,
   type Portion,
   type Unit,
@@ -49,6 +51,8 @@ export function result({
   calories,
   nutrients,
 }: Draft): Result | string {
+  if (measure && !validUnit(measure.unit))
+    return "Enter a unit using up to 32 characters. Use letters, spaces, hyphens or apostrophes.";
   if (measure && !positive(measure.amount))
     return "Enter an amount above 0, with up to three decimals.";
   if (measure && !positive(measure.per))
@@ -86,15 +90,34 @@ const UnitPicker = ({
   change,
 }: {
   unit: Unit;
-  change: (unit: Unit) => void;
-}) => (
-  <Select
-    label="Unit"
-    value={unit}
-    options={units.map((u) => ({ id: u, name: u }))}
-    change={change}
-  />
-);
+  change: (unit: Unit, typing?: boolean) => void;
+}) => {
+  const [custom, setCustom] = useState(!units.includes(unit));
+  return (
+    <>
+      <Select
+        label="Unit"
+        value={custom ? "" : unit}
+        options={[
+          ...units.map((u) => ({ id: u, name: u })),
+          { id: "", name: "Custom" },
+        ]}
+        change={(value) => {
+          setCustom(value === "");
+          if (value || !custom) change(value);
+        }}
+      />
+      {custom && (
+        <Field
+          label="Unit name"
+          value={unit}
+          set={(name) => change(name, true)}
+          note="Use your own unit, like scoop or small wedge."
+        />
+      )}
+    </>
+  );
+};
 
 function Stepper({
   measure,
@@ -103,10 +126,13 @@ function Stepper({
   measure: Measure;
   change: (amount: string) => void;
 }) {
-  const { s, ink, dim, stack } = useTheme();
+  const { s, ink, dim, surface, soft, border } = useTheme();
+  const input = React.useRef<TextInput>(null);
+  const { fontScale } = useWindowDimensions();
   const locked = useContext(Locked);
   const { amount, unit } = measure;
   const named = unitName(unit, positive(amount) ? numeric(amount) : 1);
+  const below = named.length > 8 || (fontScale > 1.3 && named.length > 3);
   const step = (direction: 1 | -1, sign: string, label: string) => {
     const next =
       !locked && positive(amount)
@@ -124,15 +150,18 @@ function Stepper({
             servingText({ amount: next!, unit }),
           );
         }}
-        style={({ pressed }) => [
-          s.circle,
-          { width: 54, height: 54, borderRadius: 18 },
-          pressed && { opacity: 0.6 },
-        ]}
+        style={({ pressed }) => ({
+          width: 46,
+          minHeight: 44,
+          alignSelf: "stretch",
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: pressed ? soft : "transparent",
+        })}
       >
         <Text
           maxFontSizeMultiplier={1.5}
-          style={[s.section, { color: next === null ? dim : ink }]}
+          style={{ fontSize: 22, color: next === null ? dim : ink }}
         >
           {sign}
         </Text>
@@ -141,28 +170,85 @@ function Stepper({
   };
   return (
     <View style={{ gap: 7 }}>
-      <Text style={s.small}>{stack ? "Amount · " + named : "Amount"}</Text>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+      <Text style={s.small}>Amount</Text>
+      <View
+        testID="portion-stepper"
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          backgroundColor: surface,
+          borderRadius: 12,
+          borderWidth: 1,
+          borderColor: border,
+          overflow: "hidden",
+        }}
+      >
         {step(-1, "−", "Decrease amount")}
-        <TextInput
-          style={[s.input, { flex: 1, minWidth: 0, textAlign: "center" }]}
-          testID="Amount"
-          accessibilityLabel={"Amount in " + unitName(unit, 2)}
-          value={amount}
-          editable={!locked}
-          onChangeText={locked ? undefined : change}
-          selectTextOnFocus
-          keyboardType="decimal-pad"
-          maxFontSizeMultiplier={2}
-        />
+        <View style={{ width: 1, height: 20, backgroundColor: border }} />
+        <Pressable
+          accessible={false}
+          disabled={locked}
+          onPress={() => input.current?.focus()}
+          style={{
+            flex: 1,
+            minHeight: 44,
+            flexDirection: below ? "column" : "row",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: below ? 0 : 4,
+            paddingHorizontal: 6,
+            paddingVertical: 2,
+          }}
+        >
+          <TextInput
+            ref={input}
+            style={{
+              color: ink,
+              fontSize: 16,
+              fontWeight: "600",
+              width:
+                Math.max(16, Math.min(11, amount.length) * 11 + 4) *
+                Math.min(fontScale, 2),
+              minWidth: 16,
+              maxWidth: named && !below ? "65%" : "100%",
+              textAlign: "center",
+              padding: 0,
+            }}
+            testID="Amount"
+            accessibilityLabel={
+              unit ? "Amount in " + unitName(unit, 2) : "Amount"
+            }
+            value={amount}
+            editable={!locked}
+            onChangeText={locked ? undefined : change}
+            selectTextOnFocus
+            keyboardType="decimal-pad"
+            maxFontSizeMultiplier={2}
+          />
+          {!!named && (
+            <Text
+              style={[
+                s.small,
+                {
+                  fontSize: below ? 12 : 14,
+                  flexShrink: 1,
+                  maxWidth: "100%",
+                  textAlign: "center",
+                },
+              ]}
+            >
+              {named}
+            </Text>
+          )}
+        </Pressable>
+        <View style={{ width: 1, height: 20, backgroundColor: border }} />
         {step(1, "+", "Increase amount")}
-        {!stack && <Text style={s.bold}>{named}</Text>}
       </View>
     </View>
   );
 }
 
-// Turns a text portion, such as "1 bowl", into an amount. Only the person knows it.
+// Turns a text portion, such as "a small bowl", into an amount. Only the person knows it.
 function Measuring({
   text,
   done,
@@ -180,14 +266,14 @@ function Measuring({
     <View style={s.box}>
       <Text style={s.bold}>How much is “{text.trim()}”?</Text>
       <Field label="Portion amount" numeric value={size} set={setSize} />
-      <UnitPicker unit={unit} change={setUnit} />
+      <UnitPicker unit={unit} change={(name) => setUnit(name)} />
       <Text style={s.small}>
         The nutrition stays as it is for this amount. Then you can have more or
         less.
       </Text>
       <Button
         text="Use this amount"
-        disabled={!positive(size)}
+        disabled={!positive(size) || !validUnit(unit)}
         press={() => done({ amount: size, unit, per: size })}
       />
     </View>
@@ -219,7 +305,12 @@ export function FoodForm({
   const listed = keys.filter(
     (k) => all || tracked.includes(k) || nutrients[k] !== undefined,
   );
-  function changeUnit(unit: Unit) {
+  function changeUnit(unit: Unit, typing = false) {
+    // Typing the first letter of “glass” is not a switch to grams.
+    if (typing) {
+      change({ measure: { ...measure!, unit } });
+      return;
+    }
     const { amount, per, unit: before } = measure!;
     if (unit === before) return;
     const known = [draft.calories, ...Object.values(nutrients)].some((v) =>

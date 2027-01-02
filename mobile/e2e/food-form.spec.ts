@@ -171,18 +171,18 @@ test("text that isn't an amount stays until someone says how much it is", async 
   await post(page, "log_meal", {
     id: "test-soup-1",
     description: "Test soup",
-    serving: "1 bowl",
+    serving: "a small bowl",
     calories: 200,
     nutrients: { protein: 10 },
     estimated: true,
   });
   await page.goto("/");
   await page.getByTestId("meal-Test soup").click();
-  await expect(field(page, "Portion")).toHaveValue("1 bowl");
+  await expect(field(page, "Portion")).toHaveValue("a small bowl");
   await expect(button(page, "Increase amount")).toHaveCount(0);
   await field(page, "Food").fill("Test soup two");
   await button(page, "Save changes").click();
-  await expect(page.getByText(/· 1 bowl$/)).toBeVisible();
+  await expect(page.getByText(/· a small bowl$/)).toBeVisible();
   await page.getByTestId("meal-Test soup two").click();
   await button(page, "Set an amount").click();
   await expect(button(page, "Use this amount")).toBeDisabled();
@@ -403,6 +403,58 @@ for (const colorScheme of ["light", "dark"] as const)
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(320);
+      const stepper = page.getByTestId("portion-stepper");
+      expect((await stepper.boundingBox())!.height).toBeLessThanOrEqual(48);
       await page.screenshot({ path: info.outputPath("small.png") });
+      await page.getByTestId("Amount").fill("2");
+      await page.getByTestId("Amount").blur();
+      const number = page.getByTestId("Amount");
+      const label = stepper.getByText("servings", { exact: true });
+      expect((await label.boundingBox())!.x).toBeGreaterThan(
+        (await number.boundingBox())!.x,
+      );
+      await stepper.screenshot({ path: info.outputPath("short.png") });
+      await button(page, "Unit, serving").click();
+      await page.getByRole("radio", { name: "Custom", exact: true }).click();
+      await field(page, "Unit name").fill("small wedge");
+      await page.getByTestId("Amount").fill("1.5");
+      await stepper.scrollIntoViewIfNeeded();
+      expect((await stepper.boundingBox())!.height).toBeLessThanOrEqual(48);
+      await page.getByTestId("Amount").blur();
+      const long = stepper.getByText("small wedge", { exact: true });
+      const amountBox = (await number.boundingBox())!;
+      expect((await long.boundingBox())!.y).toBeGreaterThanOrEqual(
+        amountBox.y + amountBox.height - 1,
+      );
+      await long.click();
+      await expect(page.getByTestId("Amount")).toBeFocused();
+      await page.getByTestId("Amount").blur();
+      await stepper.screenshot({ path: info.outputPath("compact.png") });
     },
   );
+
+test("a custom unit stays with its amount and scales from the reference", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  await button(page, /Quick add/).click();
+  await field(page, "Food").fill("Test dough");
+  await button(page, "Unit, serving").click();
+  await page.getByRole("radio", { name: "Custom", exact: true }).click();
+  await page.getByTestId("Amount").fill("2");
+  await field(page, "Unit name").pressSequentially("glass");
+  await expect(field(page, "Amount in glass")).toHaveValue("2");
+  await field(page, "Amount in glass").fill("1");
+  await field(page, "Unit name").fill("small wedge");
+  await field(page, "Calories · kcal").fill("120");
+  await field(page, "Protein · g").fill("4");
+  await button(page, "Increase amount").click();
+  await expect(total(page)).toContainText("180 kcal");
+  await button(page, "Log meal").click();
+  await page.getByTestId("meal-Test dough").click();
+  await expect(field(page, "Amount in small wedge")).toHaveValue("1.5");
+  await button(page, "Decrease amount").click();
+  await expect(total(page)).toContainText("120 kcal");
+  await expect(total(page)).toContainText("4 g protein");
+  await page.screenshot({ path: info.outputPath("custom.png") });
+});

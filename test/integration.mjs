@@ -541,6 +541,12 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   };
   const { id, ...portion } = food;
   const name = "Toast " + id;
+  const missingUnit = await rpc("tools/call", {
+    name: "log_meal",
+    arguments: { ...food, serving: "2" },
+  });
+  assert.ok(missingUnit.isError);
+  assert.match(missingUnit.content[0].text, /1 slice, 2 pieces/);
   {
     // The app sends an amount and its reference. Bob's, as Ann is near her rate limit.
     const eggs = (amount, calories, protein) => ({
@@ -697,7 +703,7 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   const check = await call("log_meal", {
     id: checkId,
     description: "Target test",
-    serving: "portion",
+    serving: "1 small scoop",
     calories: 500,
     estimated: true,
     nutrients: { fiber: 25, saturatedFat: 13 },

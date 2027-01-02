@@ -27,7 +27,12 @@ import {
   type Activity,
   type Level,
 } from "../mobile/activity.ts";
-import { describes, units, type Portion } from "../mobile/portion.ts";
+import {
+  describes,
+  servingAmount,
+  validUnit,
+  type Portion,
+} from "../mobile/portion.ts";
 import {
   clockTime,
   slotId,
@@ -44,7 +49,7 @@ const id = z.string().regex(/^[A-Za-z0-9_-]{8,80}$/);
 const portionAmount = z.number().positive().max(1000000).multipleOf(0.001);
 const portion = z.strictObject({
   amount: portionAmount,
-  unit: z.enum(units),
+  unit: z.string().refine(validUnit),
   reference: z.strictObject({
     amount: portionAmount,
     calories: z.int().min(0).max(50000),
@@ -175,6 +180,15 @@ export const schemas = {
 };
 export type Action = keyof typeof schemas;
 export class Conflict extends Error {}
+function servingProblem(foods: { serving: string }[]) {
+  const index = foods.findIndex((f) => !servingAmount(f.serving));
+  if (index < 0) return null;
+  const which = foods.length === 1 ? "This food" : "Food " + (index + 1);
+  return (
+    which +
+    " needs a positive amount and unit in serving, such as 1 slice, 2 pieces or 170 g. Use a short unit name of up to 32 letters with spaces, hyphens or apostrophes. Ask for the amount or unit if unclear."
+  );
+}
 export function localDay(date: Date, zone: string) {
   return dayFormat(zone).format(date);
 }
@@ -718,9 +732,8 @@ export function diary(
     action: Action,
     input: unknown,
     reviewedVersion?: string,
-    // Chat apps leave the slot out when nobody named one. The iPhone app leaves
-    // it out to mean No slot.
-    slotByTime = false,
+    // MCP requires scalable servings and infers omitted meal slots.
+    fromMcp = false,
     // The iPhone app sends when a meal was started, so a form left open past midnight
     // is saved on its own day.
     pastDays = false,
@@ -884,6 +897,8 @@ export function diary(
       case "save_meal": {
         const { name, ...item } = schemas[action].parse(input);
         const table = action === "save_meal" ? "regulars" : "pantry_items";
+        const problem = fromMcp && servingProblem([item]);
+        if (problem) throw new Conflict(problem);
         if (item.protein !== undefined && item.nutrients === undefined) {
           const previous = await sql(
             `SELECT name,food FROM ${table} WHERE user_id=? AND name=?`,
@@ -926,6 +941,8 @@ export function diary(
       }
       case "save_items": {
         const f = schemas.save_items.parse(input);
+        const problem = fromMcp && servingProblem(f.items);
+        if (problem) throw new Conflict(problem);
         const list = f.items.map((i) => ({ ...i, nutrients: values(i) }));
         const regular =
           list.length > 1 ? { ...combine(list), items: list } : list[0];
@@ -1031,6 +1048,13 @@ export function diary(
             : "name" in args
               ? (saved!.items ?? [saved!])
               : [args];
+        const problem = fromMcp && servingProblem(portions);
+        if (problem) {
+          // A retry may predate this rule, or the saved meal may have changed.
+          const prior = await committed();
+          if (prior.length) return reply(prior);
+          throw await refuse(problem);
+        }
         const ids = entryIds(portions.length);
         if (ids.at(-1)!.length > 80) {
           // The regular may have grown since this request was saved.
@@ -1055,7 +1079,7 @@ export function diary(
           args.slotId === undefined && reviewedVersion === undefined
             ? (saved?.slotId ?? null)
             : (args.slotId ?? null);
-        if (slotByTime && args.slotId === undefined) {
+        if (fromMcp && args.slotId === undefined) {
           const slots = await sql(
             "SELECT id,time FROM slots WHERE user_id=? ORDER BY time,name",
             user,
@@ -1122,6 +1146,8 @@ export function diary(
             : schemas.remove_meal.parse(input);
         const replacement =
           action === "update_meal" ? schemas.update_meal.parse(input) : null;
+        const problem = fromMcp && replacement && servingProblem([replacement]);
+        if (problem) throw new Conflict(problem);
         // An older editor sends protein alone and cannot display other nutrients.
         // An explicit map is a full replacement, including {} to clear all values.
         if (
