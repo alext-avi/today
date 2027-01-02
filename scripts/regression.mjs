@@ -147,6 +147,15 @@ export function results(ids, log, cases = all) {
 export const unavailable = (ids, reason, status = "unavailable", cases = all) =>
   ids.map((id) => ({ id, title: cases[id].title, status, reason }));
 
+// Leaves out the cases that would cut off a phone that isn't on a cable.
+export function reachable(ids, wired, cases = all) {
+  const away = wired ? [] : ids.filter((id) => cases[id].cable);
+  return [
+    ids.filter((id) => !away.includes(id)),
+    unavailable(away, "the phone isn't on a cable", undefined, cases),
+  ];
+}
+
 // 1: something is broken, or was left behind. 3: nothing is, but something didn't run.
 export function exitCode(report) {
   const every = report.platforms.flatMap((p) => p.cases);
@@ -191,10 +200,16 @@ export function markdown(report) {
 const journal = join(tmpdir(), "today-regression.json");
 
 // Runs under phone.py, which sets TODAY_PHONE and APPLE_TEAM_ID and keeps the phone's turn.
-function phone(dir, ids, installed) {
-  const result = { device: device(), cases: [] };
+function phone(dir, asked, installed) {
+  const { device, wired } = connected();
+  const result = { device, cases: [] };
   const save = () =>
     writeFileSync(join(dir, "phone.json"), JSON.stringify(result));
+  const [ids, away] = reachable(asked, wired);
+  if (!ids.length) {
+    result.cases = away;
+    return save();
+  }
   const say = (text) => console.log(text);
   if (!installed) {
     say("Building and installing the app.");
@@ -204,7 +219,7 @@ function phone(dir, ids, installed) {
       timeout: 40 * 60_000,
     });
     if (built.status !== 0) {
-      result.cases = unavailable(ids, "the app didn't build or install");
+      result.cases = unavailable(asked, "the app didn't build or install");
       return save();
     }
   }
@@ -229,15 +244,15 @@ function phone(dir, ids, installed) {
     timeout: (ids.length * (limit + 60) + 300) * 1000,
   });
   const seen = existsSync(log) ? readFileSync(log, "utf8") : "";
-  result.cases = results(ids, seen);
+  result.cases = [...results(ids, seen), ...away];
   const left = recovery(text, seen);
-  if (/^case recover-/m.test(left) && first)
+  if (first && recovery(first, seen))
     result.left ??= "Cleaning it up failed. Look at the phone.";
   if (!left) rmSync(journal, { force: true });
   save();
 }
 
-function device() {
+function connected() {
   const out = join(tmpdir(), `today-device-${process.pid}.json`);
   try {
     execFileSync(
@@ -248,12 +263,17 @@ function device() {
       ],
       { stdio: "ignore", timeout: 90_000 },
     );
-    const { hardwareProperties: h, deviceProperties: d } = JSON.parse(
-      readFileSync(out, "utf8"),
-    ).result;
-    return `${h.marketingName} (physical), iOS ${d.osVersionNumber}`;
+    const {
+      hardwareProperties: h,
+      deviceProperties: d,
+      connectionProperties: c,
+    } = JSON.parse(readFileSync(out, "utf8")).result;
+    return {
+      device: `${h.marketingName} (physical), iOS ${d.osVersionNumber}`,
+      wired: c.transportType === "wired",
+    };
   } catch {
-    return "iPhone (physical)";
+    return { device: "iPhone (physical)", wired: false };
   } finally {
     rmSync(out, { force: true });
   }

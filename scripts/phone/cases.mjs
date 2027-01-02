@@ -19,7 +19,8 @@ scroll Delete item
 tap Delete item
 tap Delete
 gone Edit food
-end`;
+end
+scroll Settings`;
 const removed = `quit ${app}
 open ${app}
 see Food diary
@@ -51,16 +52,18 @@ ${add("soup", 120, 10)}
 tap Log meal
 see {calories+120} / {goal}
 see {logged+1} logged
+scroll meal-{test} soup
 tap meal-{test} soup
 tap Increase amount
 see ≈ 180 kcal
 tap Save changes
+scroll Settings
 see {calories+180} / {goal}
 quit ${app}
 open ${app}
 see {calories+180} / {goal}
-see meal-{test} soup
 shot diary
+scroll meal-{test} soup
 ${remove("meal-{test}*")}
 see {calories} / {goal}
 see {logged} logged
@@ -92,6 +95,24 @@ time widget after a removal = {calories} / {goal}
 finally
 ${restored}`,
   },
+  "widgets-together": {
+    title: "Two widgets both show a new meal",
+    suites: ["widgets"],
+    steps: `${fresh}
+home
+need Calories x2
+patience 90
+time both widgets before = {calories} / {goal} x2
+open ${app}
+changes
+${add("salad", 170, 8)}
+tap Log meal
+see {calories+170} / {goal}
+home
+time both widgets after a new meal = {calories+170} / {goal} x2
+finally
+${restored}`,
+  },
   "diary-two-foods": {
     title: "Two foods add up, and deleting one keeps the other",
     suites: ["diary"],
@@ -120,13 +141,14 @@ ${restored}`,
 changes
 ${add("bread", 90, 3)}
 tap Log meal
+scroll meal-{test} bread
 tap meal-{test} bread
 tap Meal
 need Lunch
 tap Lunch
 tap Save changes
-see meal-{test} bread
-see {test} bread, Lunch · *
+scroll {test} bread, Lunch · *
+scroll Settings
 see {calories+90} / {goal}
 finally
 ${restored}`,
@@ -322,6 +344,8 @@ see {logged} logged`,
   "lifecycle-offline": {
     title: "A meal that fails offline is saved once when the phone is online",
     suites: ["lifecycle"],
+    // Without one, Airplane Mode also cuts off the Mac, and only a person can undo that.
+    cable: true,
     steps: `${fresh}
 changes
 ${airplane("on")}

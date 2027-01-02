@@ -46,6 +46,7 @@ final class Steps: XCTestCase {
   }
 
   override func tearDownWithError() throws {
+    if testRun?.failureCount != 0 { try step("shot failed") }
     if changed {
       print("@@ cleanup")
       patience = 10
@@ -117,6 +118,19 @@ final class Steps: XCTestCase {
   // A covered element still has a place on the screen, and a tap there hits what covers it.
   private func hittable(_ found: XCUIElementQuery) -> XCUIElement? {
     found.allElementsBoundByIndex.first { $0.exists && $0.isHittable }
+  }
+  // Two of them in view at once, such as two widgets, for "need" and "time" with " x2" at the end.
+  private func both(_ name: String) -> Bool {
+    let found = matches(name)
+    let end = Date().addingTimeInterval(patience)
+    repeat {
+      if found.allElementsBoundByIndex.filter({ $0.exists && $0.isHittable }).count > 1 { return true }
+      Thread.sleep(forTimeInterval: 0.2)
+    } while Date() < end
+    return false
+  }
+  private func shows(_ name: String) -> Bool {
+    name.hasSuffix(" x2") ? both(String(name.dropLast(3))) : find(matches(name)) != nil
   }
   // Also waits for a page that is still sliding away.
   private func find(_ found: XCUIElementQuery, within: Double? = nil) -> XCUIElement? {
@@ -193,7 +207,7 @@ final class Steps: XCTestCase {
     case "time":
       let (name, pattern) = try pair()
       let begun = Date()
-      XCTAssertNotNil(find(matches(pattern)), "Not on the screen: \(line)")
+      XCTAssert(shows(pattern), "Not on the screen: \(line)")
       print("@@ time \(Int(Date().timeIntervalSince(begun) * 1000)) \(name)")
     // A wrong name passes too, so first use see with the same text while it's there.
     case "gone":
@@ -203,10 +217,11 @@ final class Steps: XCTestCase {
     // What this case can't do without. Missing, it's skipped and not failed.
     // need Export food diary = on is for a switch.
     case "need":
-      if let (name, state) = try? pair() {
+      if rest.contains(" = ") {
+        let (name, state) = try pair()
         let element = find(named(app.switches, name))
         if element?.value as? String != (state == "on" ? "1" : "0") { try skip(line) }
-      } else if find(matches(rest)) == nil {
+      } else if !shows(rest) {
         try skip(line)
       }
     // From here on, the case has changed something that its last steps must put back.
@@ -234,21 +249,21 @@ final class Steps: XCTestCase {
     // field Food = Test soup replaces what a field holds.
     case "field":
       let (name, text) = try pair()
-      scroll(name, line)
-      guard let field = hittable(named(app.textFields, name)) else {
-        return XCTFail("No such field: \(line)")
+      let field = scroll(named(app.textFields, name), line)
+      // A device that has just started the app can lose letters.
+      for _ in 0..<3 where field.value as? String != text {
+        // At its end, so that deleting reaches everything.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        let old = (field.value as? String ?? "").count
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old) + text)
       }
-      // At its end, so that deleting reaches everything.
-      field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-      let old = (field.value as? String ?? "").count
-      field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old) + text)
       XCTAssertEqual(field.value as? String, text, "Not typed: \(line)")
     // holds Food = Test soup looks at what is in a field.
     case "holds":
       let (name, text) = try pair()
-      let field = find(named(app.textFields, name))
-      XCTAssertEqual(field?.value as? String, text, "Not in the field: \(line)")
-    case "scroll": scroll(rest, line)
+      let field = scroll(named(app.textFields, name), line)
+      XCTAssertEqual(field.value as? String, text, "Not in the field: \(line)")
+    case "scroll": scroll(matches(rest), line)
     case "swipe":
       switch rest {
       case "up": app.swipeUp()
@@ -306,15 +321,18 @@ final class Steps: XCTestCase {
   }
 
   // In short pulls, because a long one can carry the thing past the screen.
-  private func scroll(_ name: String, _ line: String) {
-    for down in [true, false] {
-      for _ in 0..<12 {
-        if find(matches(name), within: 0.5) != nil { return }
-        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.5 : 0.25))
-        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.25 : 0.5))
-        from.press(forDuration: 0.05, thenDragTo: to)
-      }
+  @discardableResult
+  private func scroll(_ found: XCUIElementQuery, _ line: String) -> XCUIElement {
+    for pull in 0..<24 {
+      if let element = find(found, within: 0.5) { return element }
+      // Towards it, or down and then up for something that isn't on the page yet.
+      let first = found.firstMatch
+      let down = first.exists ? first.frame.midY > app.frame.midY : pull < 12
+      let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.5 : 0.25))
+      let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.25 : 0.5))
+      from.press(forDuration: 0.05, thenDragTo: to)
     }
     XCTFail("Can't be scrolled to: \(line)")
+    return found.firstMatch
   }
 }

@@ -6,6 +6,7 @@ import {
   casesIn,
   exitCode,
   markdown,
+  reachable,
   recovery,
   results,
   script,
@@ -182,6 +183,19 @@ test("an interrupted run is cleaned up by the next, and by the one after if that
   );
   assert.equal(recovery(text, passed), "");
   assert.equal(recovery(text, "@@ case meal\n@@ step read calories = *"), "");
+});
+
+test("nothing turns on Airplane Mode while the Mac reaches the phone over Wi-Fi", () => {
+  for (const [id, { steps, cable }] of Object.entries(cases))
+    assert.equal(!!cable, /^turn Airplane Mode = on$/m.test(steps), id);
+  const ids = ["lifecycle-background", "lifecycle-offline"];
+  const [run, away] = reachable(ids, false);
+  assert.deepEqual(run, ["lifecycle-background"]);
+  assert.deepEqual(
+    away.map((c) => [c.id, c.status]),
+    [["lifecycle-offline", "unavailable"]],
+  );
+  assert.deepEqual(reachable(ids, true), [ids, []]);
 });
 
 test("something that didn't run is never counted as passed", () => {

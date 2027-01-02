@@ -34,7 +34,7 @@ Changes to only the Worker, tests or documents need none. The phone uses the liv
 | passed | Every step worked | |
 | failed | The app did something else than the step says | Fix it and run again. It holds the pull request back |
 | skipped | The phone lacks what the case needs, such as a widget | List it under "Not tested" |
-| unavailable | No phone or emulator, or the app isn't on Android yet | List it under "Not tested" |
+| unavailable | No phone or emulator, no cable for the offline case, or the app isn't on Android yet | List it under "Not tested" |
 | interrupted | The test stopped halfway, such as when the phone disconnected | Run it again |
 
 The command exits with 0 when everything passed or was skipped, 1 for a failure or something left behind, 2 for a wrong option and 3 when something didn't run.

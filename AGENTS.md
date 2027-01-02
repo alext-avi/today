@@ -71,6 +71,7 @@ An old iPhone on the owner's Mac mini has Today signed in to a test account. Use
 - **Run the suites** with `npm run regression` for any change to the app, and put its report in the pull request. It takes the phone itself, so don't put `phone.py` before it. A failure holds the pull request back. Anything skipped, unavailable or interrupted goes under "Not tested".
 - **Drive an app:** `printf 'open com.alexanderjthomas.today\nshot home\n' | /usr/bin/python3 ~/ticket-runner/phone.py scripts/phone.sh <name>`. The steps are in `scripts/phone/Steps.swift`. Everything it saves is private.
 - **Stay in** Today, Health, Settings, Shortcuts and the Home Screen, and use Siri only for Today. The other apps are the owner's.
+- **Never turn on Airplane Mode or turn off Wi-Fi** unless the phone is on a cable. The Mac often reaches it over Wi-Fi, and then only a person can bring it back.
 - **Siri:** answer by voice (`siri Yes`) within about five seconds.
 - **Background work:** leave Today with `home`, not `quit`, and allow a few hours.
 - **Needs a person:** unlocking the phone, also after `lock` or a restart, and allowing UI automation the first time.
