@@ -36,7 +36,7 @@ Siri must be turned on for nackly. Otherwise its cases fail.
 
 ## Results
 
-`report.md` goes into the pull request's test plan. It and `report.json` are in `mobile/artifacts/phone/regression-<time>/`. Neither holds anything that was on the screen. Pictures and the log do, in the folder beside it that ends in `-steps`, so look before you share one.
+`report.md` goes into the pull request's test plan. It and `report.json` are in `mobile/artifacts/phone/regression-<time>/`. Neither holds anything that was on the screen. Pictures and the log do, in the folders beside it that end in `-steps` and `-cleanup`, so look before you share one.
 
 | Result      | Means                                                                                | Do                                                   |
 | ----------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------- |
@@ -54,7 +54,7 @@ Add it to `scripts/phone/cases.mjs`. `scripts/phone/Steps.swift` explains every 
 
 - Name foods `{test} something`. Every run has its own `{test}`, and the clean-up finds its meals by it.
 - Read the numbers that are there and expect the difference, as in `see {calories+120} / {goal}`. The test account can have other meals.
-- Put `changes` before the first change, and under `finally` whatever puts everything back. It also runs after a failure. If even that is cut off, the next run does it first, so it must not expect the totals from before.
+- Put `changes` before the first change, and under `finally` whatever puts everything back. It also runs after a failure. If even that is cut off or fails, the next run does it first, so it must not expect the totals from before. Nothing else runs until it works. If it never can, put things back by hand and delete `~/Library/Application Support/today-regression.json`.
 - Use `need` for what the phone may lack. Use `see` for what the app must do.
 - See it fail once: break the app or the expected number.
 

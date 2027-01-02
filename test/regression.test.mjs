@@ -106,7 +106,7 @@ test("every step in a case is one that the phone knows, and clean-up can find it
       assert.match(food[1], /^\{test\} /, id);
     // A goal or meal is only ever saved after "changes".
     const save = lines.findIndex((l) => /^tap (Log meal|Save goals)$/.test(l));
-    if (save >= 0) assert.ok(lines.indexOf("changes") < save, id);
+    if (save >= 0) assert.ok(lines.slice(0, save).includes("changes"), id);
   }
 });
 
@@ -271,6 +271,8 @@ test("the next run finishes what a cut-off one left, and then forgets it", () =>
   assert.match(phone([meal], true, again).left, /failed/);
   assert.match(again.ran[0], new RegExp(`^case ${id}\n`));
   assert.ok(again.saved);
+  // Nothing new starts until then: a case could read a goal that wasn't put back.
+  assert.equal(again.ran.length, 1);
   assert.equal(phone([meal], true, again).left, undefined);
   assert.match(again.ran[1], new RegExp(`^case ${id}\n`));
   assert.equal(again.saved, undefined);
@@ -287,6 +289,13 @@ test("a meal from a day that is over is reported, however many runs the clean-up
   assert.match(phone([meal], true, tools).left, /2027-01-02/);
   assert.equal(tools.saved, undefined);
   assert.equal(phone([meal], true, tools).left, undefined);
+});
+
+test("each run has calories of its own for Apple Health", () => {
+  const of = (number) => script(["health-export"], number, "2027-01-02");
+  assert.match(of(10000), /^see \{calories\+500\} /m);
+  assert.match(of(10000), /^time .* = 500, \*$/m);
+  assert.match(of(10001), /^gone 501, \*$/m);
 });
 
 test("a cut-off run whose log is gone is reported", () => {

@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { cases as all } from "./phone/cases.mjs";
@@ -60,7 +60,8 @@ export const script = (ids, number, day, cases = all) =>
         `case ${id}`,
         `set test = Test ${number + i}`,
         `set day = ${day}`,
-        cases[id].steps,
+        // Calories that differ for each run, for a list that doesn't show a meal's name.
+        cases[id].steps.replaceAll("{kcal}", 100 + ((number + i) % 800)),
       ].join("\n"),
     )
     .join("\n");
@@ -211,7 +212,7 @@ export function phone(asked, installed, tools) {
     .split(/^(?=case )/m)
     .filter((part) => /^while meal-/m.test(part))
     .map((part) => part.match(/^set day = (.*)$/m)?.[1])
-    .filter((day) => day && day !== tools.day);
+    .filter((day, i, days) => day !== tools.day && days.indexOf(day) === i);
   const warnings = [
     old &&
       old.log === undefined &&
@@ -231,27 +232,34 @@ export function phone(asked, installed, tools) {
       cases: unavailable(asked, "the app didn't build or install"),
       ...left("Its clean-up is still waiting."),
     };
-  const text = [first, script(ids, tools.number, tools.day)]
-    .filter(Boolean)
-    .join("\n");
-  tools.journal.write(text);
-  const log = tools.run(text, ids.length);
-  // Until every clean-up is done, the next run needs to know.
-  if (!recovery(text, log)) tools.journal.remove();
-  return {
-    device,
-    cases: [...results(ids, log), ...away],
-    ...left(
-      recovery(first, log) && "Cleaning it up failed. Look at the phone.",
-    ),
+  const run = (text, part) => {
+    tools.journal.write(text, part);
+    const log = tools.run(text, part);
+    // Until every clean-up is done, the next run needs to know.
+    const clean = !recovery(text, log);
+    if (clean) tools.journal.remove();
+    return { log, clean };
   };
+  // On its own first. Otherwise a case could take a goal that wasn't put back for the real one.
+  if (first && !run(first, "cleanup").clean)
+    return {
+      device,
+      cases: unavailable(asked, "the last run's clean-up failed"),
+      ...left("Cleaning it up failed. Look at the phone."),
+    };
+  const text = script(ids, tools.number, tools.day);
+  const found = ids.length ? results(ids, run(text, "steps").log) : [];
+  return { device, cases: [...found, ...away], ...left() };
 }
 
 function realTools(dir) {
-  const name = dir.split("/").at(-1) + "-steps";
-  const log = join(root, "mobile/artifacts/phone", name, "log.txt");
-  // One phone, several worktrees. phone.py lets only one of them use it, and this.
-  const journal = join(tmpdir(), "today-regression.json");
+  const log = (part) => join(`${dir}-${part}`, "log.txt");
+  // One phone, several worktrees. phone.py lets only one of them use it, and this. macOS
+  // empties the temporary folder when it restarts.
+  const journal = join(
+    homedir(),
+    "Library/Application Support/today-regression.json",
+  );
   const read = (file) =>
     existsSync(file) ? readFileSync(file, "utf8") : undefined;
   const day = new Date().toLocaleDateString("en-CA");
@@ -264,33 +272,48 @@ function realTools(dir) {
         const old = read(journal) && JSON.parse(read(journal));
         return old && { ...old, log: read(old.log) };
       },
-      write: (text) =>
-        writeFileSync(journal, JSON.stringify({ log, text }), {
+      write: (text, part) =>
+        writeFileSync(journal, JSON.stringify({ log: log(part), text }), {
           mode: 0o600,
         }),
       remove: () => rmSync(journal, { force: true }),
     },
     build() {
       console.log("Building and installing the app.");
-      const built = spawnSync("npm", ["run", "build:phone"], {
+      const built = within(35, "npm", ["run", "build:phone"], {
         cwd: join(root, "mobile"),
         stdio: "inherit",
-        timeout: 40 * 60_000,
       });
       return built.status === 0;
     },
-    run(text, count) {
-      console.log(`Running ${count} cases on the phone.`);
-      spawnSync("bash", [join(root, "scripts/phone.sh"), name], {
+    run(text, part) {
+      console.log(`Running the ${part} on the phone.`);
+      const name = `${basename(dir)}-${part}`;
+      const minutes = part === "cleanup" ? 8 : 40;
+      within(minutes, "bash", [join(root, "scripts/phone.sh"), name], {
         input: text,
         stdio: ["pipe", "inherit", "inherit"],
         env: { ...process.env, STEPS_LIMIT: String(limit) },
-        // Together with the build, less than the 90 minutes that phone.py allows.
-        timeout: 45 * 60_000,
       });
-      return read(log) ?? "";
+      return read(log(part)) ?? "";
     },
   };
+}
+
+// The build, a clean-up and the cases together get less than the 90 minutes that phone.py allows.
+// A timeout stops only the first process, and Xcode would go on using the phone.
+function within(minutes, command, args, options) {
+  const ran = spawnSync(command, args, {
+    ...options,
+    timeout: minutes * 60_000,
+  });
+  if (ran.error?.code === "ETIMEDOUT")
+    for (const signal of ["-TERM", "-KILL"]) {
+      // Only in this process's own group.
+      spawnSync("pkill", [signal, "-g", "0", "-f", "xcodebuild|phone\\.sh"]);
+      spawnSync("sleep", ["5"]);
+    }
+  return ran;
 }
 
 function connected() {
@@ -374,7 +397,7 @@ function main() {
     },
   });
   const named = (list, known, what) => {
-    const names = list.split(",");
+    const names = [...new Set(list.split(","))];
     const wrong = names.find((name) => !known.includes(name));
     if (wrong === undefined) return names;
     console.error(`No ${what} ${wrong}. Use ${known.join(", ")}.`);

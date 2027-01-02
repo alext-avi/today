@@ -51,6 +51,7 @@ final class Steps: XCTestCase {
       print("@@ cleanup")
       patience = 10
       deadline = .distantFuture
+      // A step that fails ends it here.
       try run(last)
       print("@@ clean")
     }
@@ -224,7 +225,11 @@ final class Steps: XCTestCase {
     // What the phone may lack. Missing, it's skipped and not failed.
     case "need": if !shows(rest) { try skip(line) }
     // From here on, the case has changed something that its last steps must put back.
+    // {appearance} is light or dark, as it was.
     case "changes":
+      if kept["appearance"] == nil {
+        keep("appearance", device.appearance == .dark ? "dark" : "light")
+      }
       changed = true
       print("@@ changes")
     // How long see, gone, need and taps wait. Ten seconds unless this says otherwise.
@@ -284,12 +289,8 @@ final class Steps: XCTestCase {
         return XCTFail("Can't be tapped: \(line)")
       }
       first.tap()
-    // appearance light, and {appearance} is what it was before the first one.
-    case "appearance":
-      if kept["appearance"] == nil {
-        keep("appearance", device.appearance == .dark ? "dark" : "light")
-      }
-      device.appearance = rest == "dark" ? .dark : .light
+    // appearance light
+    case "appearance": device.appearance = rest == "dark" ? .dark : .light
     // Apple's check for controls that VoiceOver can't name or that are too small to touch.
     case "audit":
       if #available(iOS 17.0, *) {

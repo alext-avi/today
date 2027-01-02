@@ -261,6 +261,7 @@ gone Save goals`,
   "health-export": {
     title: "A meal reaches Apple Health and leaves it again",
     suites: ["health"],
+    // Health shows only the calories, so they are different each time.
     steps: `${fresh}
 tap Settings
 tap Activity and Health
@@ -268,9 +269,9 @@ scroll Export food diary
 need Export food diary = on
 tap Close
 changes
-${add("curry", 137, 6)}
+${add("curry", "{kcal}", 6)}
 tap Log meal
-see {calories+137} / {goal}
+see {calories+{kcal}} / {goal}
 quit com.apple.Health
 open com.apple.Health
 tap UIA.Health.Browse.BrowseTab
@@ -281,12 +282,12 @@ tap Dietary Energy*
 scroll Show All Data
 tap Show All Data
 patience 60
-time Health after a new meal = 137, *
+time Health after a new meal = {kcal}, *
 open ${app}
 ${remove("meal-{test}*")}
 see {calories} / {goal}
 open com.apple.Health
-gone 137, *
+gone {kcal}, *
 finally
 ${removed}`,
   },
