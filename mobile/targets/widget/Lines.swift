@@ -9,7 +9,7 @@ let widgetLines = #"""
    "onPace": { "short": ["{goal} on track"] },
    "met": { "short": ["{goal} goal met"], "fallback": ["{goal} met"] },
    "within": { "short": ["{goal} under limit"], "fallback": ["{goal} OK"] },
-   "ahead": { "short": ["{goal} ahead of pace"] },
+   "ahead": { "short": ["{goal} ahead of pace"], "fallback": ["Ahead on {goal}"] },
    "near": { "short": ["{goal} near limit"] },
    "at": { "short": ["{goal} at limit"] },
    "over": { "short": ["{goal} over limit"], "fallback": ["{goal} over"] }
@@ -182,7 +182,7 @@ let widgetLines = #"""
    "short": ["Clean sweep!", "All goals met"]
   },
   "onTrack": {
-   "long": ["Nothing behind, nothing over", "Nothing behind, nothing over. Suspicious"],
+   "long": ["Nothing behind, no limits passed. Huh."],
    "short": ["Nothing behind"]
   },
   "toGo": { "short": ["Goals still open"] }
