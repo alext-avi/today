@@ -1,4 +1,6 @@
-# Today: agent guide
+# nackly: agent guide
+
+nackly was called Today. People see only nackly. Stable names keep `today`: bundle, App Group and widget identifiers, `X-Today-*` headers, stored keys, tool names, the repository, and the Xcode project and its targets. `test/brand.test.mjs` checks what people see and the main identifiers.
 
 A calorie and nutrient diary for several people on one deployment. One Cloudflare Worker serves a private REST API to the iPhone app and a remote MCP server to Claude and ChatGPT, both backed by one D1 database. Native Swift extensions add a widget, an Apple Watch app with complications, Siri shortcuts and HealthKit export. README.md is the user guide. This file covers what an agent needs to change the code safely.
 
@@ -8,12 +10,13 @@ A calorie and nutrient diary for several people on one deployment. One Cloudflar
 | --- | --- |
 | `worker/index.ts` | Routing, which credential kinds reach which routes, rate and body limits, OAuth server and MCP resource server, error-to-status mapping |
 | `mobile/nutrients.ts`, `worker/nutrients.ts` | Shared catalog, target states, mass conversion, target totals and pantry ranking |
+| `mobile/portion.ts` | Shared amounts: units, steps, scaling from a reference, reading text portions |
 | `worker/diary.ts` | All diary rules: zod `schemas` (one per action), `today()` summary, `apply()` writes, `changes()` HealthKit feed, pace math |
 | `worker/mcp.mjs` | Registers every key of `schemas` as an MCP tool with a description and annotations |
 | `worker/accounts.ts` | Sign-in, invites, profile, keys, revocation, account deletion, hourly cleanup |
 | `worker/credentials.ts` | Token format, keyed hashing, `authenticate`, encryption of Apple tokens, key rotation |
 | `worker/apple.ts` | Identity-token checks, code exchange and revocation at Apple |
-| `worker/auth.ts` | MCP consent page and Apple web sign-in |
+| `worker/auth.ts`, `worker/pages.ts` | Apple web sign-in for MCP clients, and its consent and error pages |
 | `worker/diagnostics.ts` | Allowlisted request telemetry (no diary content), client event intake |
 | `worker/push.ts`, `worker/widgets.ts` | Apple push: meal reminders, and refresh pushes when totals differ from what a phone's widgets last fetched. Payloads never contain diary data |
 | `worker/chat.ts` | OpenAI meal-draft chat, off unless `CHAT_ENABLED` is `"true"`; returns drafts only, never writes |
@@ -25,7 +28,7 @@ A calorie and nutrient diary for several people on one deployment. One Cloudflar
 | `mobile/ui/` | Extracted controls, theme and palettes, metrics, diagnostics |
 | `mobile/modules/today/ios/` | Expo native module `TodayNative`: HealthKit, widget snapshot, Watch link |
 | `mobile/targets/` | Widget, Watch app and watch-face complications (built by `@bacons/apple-targets`) |
-| `scripts/` | Local preview server, simulator and Maestro harness, local secrets, operator CLIs for invites and diagnostics, `codex-review.mjs`, `antigravity-review.mjs`, `pr-ready.mjs` readiness check |
+| `scripts/` | Local preview server, simulator and Maestro harness, local secrets, operator CLIs for invites and diagnostics, `codex-review.mjs`, `antigravity-review.mjs`, `pr-ready.mjs` readiness check, `phone.sh` steps on the test iPhone |
 | `.claude/agents/`, `.claude/skills/` | Claude's review agents, and the steps for a ticket and for feedback |
 | `.agents/skills/codex-review/SKILL.md` | Codex's instructions for its code and cost review |
 | `.agents/agents/` | Antigravity's review agents |
@@ -59,6 +62,18 @@ To run the integration test without touching the developer's local D1 state, pas
 
 `npm run test:ios` creates its own `Today UI <pid>` simulator and deletes only that one. It needs Xcode, an iOS simulator runtime, CocoaPods, Maestro and Homebrew `openjdk@21` (the script sets `JAVA_HOME` itself; the system `java` stub does not work). Debug output, screenshots and the UI hierarchy land in `mobile/artifacts/<date>/<build>/native/<timestamp>/`. The Maestro flow taps fields by accessibility id, so a field pushed under the keyboard fails the run: check the failure screenshot before assuming flakiness.
 
+### The test iPhone
+
+An old iPhone on the owner's Mac mini has Today signed in to a test account. Use it freely for what a simulator can't show, such as Apple Health, Siri, widgets and background updates. Never use the owner's own phone.
+
+- **Run everything through** `/usr/bin/python3 ~/ticket-runner/phone.py <command>`. It waits for the phone's turn, checks that it is unlocked, and sets its identifier and team. Never print or commit those. A Mac without that script has no test phone. `npm run build:phone` in `mobile` installs a build that uses the live server.
+- **Drive an app:** `printf 'open com.alexanderjthomas.today\nshot home\n' | /usr/bin/python3 ~/ticket-runner/phone.py scripts/phone.sh <name>`. The steps are in `scripts/phone/Steps.swift`. Everything it saves is private.
+- **Stay in** Today, Health, Settings, Shortcuts and the Home Screen, and use Siri only for Today. The other apps are the owner's.
+- **Siri:** answer by voice (`siri Yes`) within about five seconds.
+- **Background work:** leave Today with `home`, not `quit`, and allow a few hours.
+- **Needs a person:** unlocking the phone, also after `lock` or a restart, and allowing UI automation the first time.
+- **Data:** use made-up meals, remove them afterwards, and put back any setting you change.
+
 CI (`.github/workflows/verify.yml`) runs the Worker job (unit, integration, deploy dry run), the browser job and an iOS compile-only job. Only Worker and browser gate the production deploy from `main`. When the owner has set `TESTFLIGHT_ENABLED`, two more jobs build `main` and upload it to TestFlight. Never let them run for a pull request. Only the second holds Apple's key, so it must never install or run a package.
 
 ## Invariants
@@ -75,6 +90,7 @@ Break one of these and the change is wrong even if tests pass.
 - **Day boundaries use the person's zone.** "Today" is `localDay(now, zone)` on the Worker, using the person's stored zone. Clients must not use the device time zone for diary days. The app sends the iPhone's zone only when that changes or someone signs in (`followZone` in `mobile/diary.ts`), so two phones don't switch it back and forth. A meal keeps the day and zone it was logged in. A zone change never moves it, and `today()` gives `eaten` as that local time with its offset. The iPhone app always sends when a meal was started as `eaten`, and only its route may log on an earlier day (`pastDays` in `apply()`), so a form left open past midnight keeps its day. Chat apps and Siri log on the current day only.
 - **Writes are replay-safe.** `log_meal`, `log_items` and `log_saved` take a client-generated `id`; a retry with the same id and identical arguments (compared via the stored `original`) succeeds without a second row. If the day has changed since, it fails and names the day the meal is on, except from the iPhone app, where a retry that sends `eaten` succeeds. A meal of several foods is one `INSERT`, so it saves whole or not at all. The first food keeps the request id and the rest add `-02` to `-20`. Edits and removals require the current `revision` and fail with `Conflict` (409) when stale.
 - **Regulars with several foods stay whole.** `regulars.food` holds the combined portion plus `items` and an optional `slotId`, so older Workers and apps can read it. A Worker rolled back to before `save_items` logs such a regular as one entry, and its `save_meal` can overwrite the foods. Anything that edits a single portion must refuse a row with `items` and keep its `slotId`.
+- **Text and totals lead, and a portion explains them.** `portion` (amount, unit, reference nutrition) is optional on one food, and only the iPhone app sends it. Scale from the reference, never from rounded totals. Refuse one that doesn't match its food on a write, and leave it out on a read, because older clients and Workers change only the text and totals. Chat apps neither get nor send it. The app sends it only when `today()` has `portions`, as an older Worker refuses unknown fields. Never guess a unit from other text.
 - **Old tool lists keep working.** MCP clients cache schemas. Keep accepting the calls an earlier list allowed. A chat app that leaves `slotId` out gets the regular's usual slot, or else the closest one within two hours of the time eaten. From the iPhone app, leaving it out means No slot.
 - **Meals are never hard-deleted.** Removal sets `deleted=1`. The `entry_changes` table, filled by triggers, holds each meal's newest change and feeds HealthKit export; HealthKit samples use sync identifier `today.<user id>.<meal id>.<type>` (the feed's `sync` field, because meal ids repeat across people) with the revision as sync version.
 - **`day_goals` is the only history of goals.** Change a goal, activity or meal through `change()` in `diary()`, or end the batch with `keepGoals()` as a time zone change does, so the day's goals are saved in the same transaction. It never holds a meal or what was eaten. A day without a row had no change of goals: a meal the iPhone app adds to an earlier day writes none there, because the goals may have changed since.

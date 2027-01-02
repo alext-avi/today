@@ -273,7 +273,7 @@
         items.isEmpty
         ? "No matching favorites."
         : items.prefix(8).map { $0.name }.joined(separator: ", ")
-          + (items.count > 8 ? " and \(items.count-8) more. Open Today for the full list." : ".")
+          + (items.count > 8 ? " and \(items.count-8) more. Open nackly for the full list." : ".")
       return .result(dialog: "\(reply)")
     }
   }

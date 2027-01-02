@@ -4,7 +4,7 @@ import {
   type AuthRequest,
   type OAuthHelpers,
 } from "@cloudflare/workers-oauth-provider";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   queueRevocation,
   findUser,
@@ -19,33 +19,58 @@ import {
   nonceFor,
   verifyIdentity,
 } from "./apple.ts";
-const escape = (s: unknown) =>
-  String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+import { consentPage, stopPage } from "./pages.ts";
 export const canWrite = (scope: string[]) => scope.includes("diary:write");
 // A client that names diary scopes gets no more than it asked for.
 const granted = (scope: string[]) =>
   scope.includes("diary:read") && !canWrite(scope)
     ? ["diary:read", "offline_access"]
     : ["diary:read", "diary:write", "offline_access"];
-const page = (body: string, headers: Headers, status = 200) => {
-  headers.set("Content-Type", "text/html; charset=utf-8");
-  headers.set("Cache-Control", "no-store");
-  headers.set(
-    "Content-Security-Policy",
-    "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
-  );
-  return new Response(
-    `<!doctype html><meta name="viewport" content="width=device-width"><title>Connect Today</title><style>body{background:#f7f6ef;color:#153e34;font:17px/1.6 system-ui;margin:12vh auto;max-width:420px;padding:24px}button{box-sizing:border-box;width:100%;border:1px solid #b5c8bf;border-radius:16px;padding:15px;font:inherit;margin:5px 0}button[value=allow]{background:#000;color:white}code{overflow-wrap:anywhere}@media(prefers-color-scheme:dark){body{color-scheme:dark;background:#000;color:#eaf5ff}button{background:#101923;color:inherit;border-color:#486078}button[value=allow]{background:#fff;color:#000}code{color:#59bdff}}</style><h1>Connect Today</h1>${body}`,
-    { headers, status },
-  );
-};
+// A client may ask before its registration reaches this copy of KV, which can take a
+// minute. Opening the page again is safe: nothing is stored until the client is known.
+// Each opening uses up one of the network's tries for this hour, so there are only two.
+function unknownClient(url: URL) {
+  const tries = ["1", "2"].indexOf(url.searchParams.get("today_try")!) + 1;
+  const here = url.pathname + url.search;
+  if (tries === 2)
+    return stopPage("unknown", { next: { href: here, text: "Try now" } });
+  url.searchParams.set("today_try", String(tries + 1));
+  // Only the page's own reloads count, so an impatient tap doesn't use them up.
+  return stopPage("early", {
+    next: { href: here, text: "Try now" },
+    reload: { href: url.pathname + url.search, after: 35 },
+  });
+}
+// The browser's cookie ends when the sign-in does, so a missing one can mean either
+// another browser or an expired link. The stored sign-in tells them apart. With a cookie,
+// the library has already read it, so a made-up request costs one KV read at most.
+const waiting = async (env: SignInEnv, handle: string) =>
+  !!(await env.OAUTH_KV.get(
+    "transaction:" + createHash("sha256").update(handle).digest("hex"),
+  ));
+type SignInEnv = AccountEnv & { OAUTH_KV: KVNamespace };
 export async function authorize(
   request: Request,
-  env: AccountEnv,
+  env: SignInEnv,
   oauth: OAuthHelpers,
+  // Says in the records which failure it was.
+  trace: { operation: string },
   now = Date.now(),
 ) {
   const url = new URL(request.url);
+  // The sign-in this request continues, and its client's name once the page sent it.
+  let handle = "",
+    client = "";
+  // The client still learns of the refusal, once the person has read this.
+  const cancelled = (href: string, headers: Headers) => {
+    headers.delete("Location");
+    return stopPage("cancelled", {
+      client,
+      headers,
+      next: { href, text: "Go back now" },
+      reload: { href, after: 2 },
+    });
+  };
   async function finish(auth: AuthRequest, headers: Headers, userId: string) {
     // Keep only a coarse client label, never a callback URL or account identifier in telemetry.
     const host = new URL(auth.redirectUri).hostname;
@@ -98,29 +123,36 @@ export async function authorize(
       const auth = await oauth.parseAuthRequest(request);
       const details = await oauth.describeConsent(auth);
       const consent = await oauth.beginConsent(auth);
-      const write = canWrite(granted(auth.scope));
-      return page(
-        `<p>Allow <strong>${escape(details.clientName)}</strong> to view your food diary${write ? ", add, edit and remove meals, and change goals" : ""}?</p><p>Check this return address before continuing.<br><code>${escape(auth.redirectUri)}</code></p><p>Sign in with the Apple Account you use in the Today app. Finish within 10 minutes in this browser. If the page expires, reconnect from your client.</p><form method="post" action="/authorize"><input type="hidden" name="handle" value="${escape(consent.handle)}"><button name="decision" value="allow">Continue with Apple</button><button name="decision" value="deny">Cancel</button></form>`,
+      return consentPage(
+        {
+          client: details.clientName,
+          redirectUri: auth.redirectUri,
+          write: canWrite(granted(auth.scope)),
+          handle: consent.handle,
+        },
         new Headers(consent.headers),
       );
     }
     if (url.pathname === "/authorize" && request.method === "POST") {
       if (request.headers.get("origin") !== env.ORIGIN)
         return new Response("Invalid origin", { status: 403 });
-      const form = await request.formData(),
-        handle = String(form.get("handle") || "");
-      if (form.get("decision") !== "allow")
-        return new Response(null, {
-          status: 302,
-          headers: (await oauth.denyConsent(request, handle)).headers,
-        });
+      const form = await request.formData();
+      handle = String(form.get("handle") || "");
+      client = String(form.get("client") || "");
+      if (form.get("decision") !== "allow") {
+        const denied = await oauth.denyConsent(request, handle);
+        return cancelled(denied.redirectTo, denied.headers);
+      }
       if (!appleReady(env))
-        return new Response("Sign-in is not configured.", { status: 503 });
+        throw new Denied("Sign-in is not configured.", 503, "unavailable");
       const approved = await oauth.approveConsent(request, handle);
       const nonce = randomBytes(32).toString("base64url");
       const state = await oauth.beginUpstream(
         { ...approved.request, scope: granted(approved.request.scope) },
-        { data: { nonce }, headers: approved.headers },
+        {
+          data: { nonce, client: client.slice(0, 80) },
+          headers: approved.headers,
+        },
       );
       state.headers.set(
         "Location",
@@ -129,42 +161,41 @@ export async function authorize(
       return new Response(null, { headers: state.headers, status: 302 });
     }
     if (url.pathname === "/apple/callback" && request.method === "GET") {
-      const state = await oauth.finishUpstream<{ nonce: string }>(request);
+      handle = url.searchParams.get("state") || "";
+      const state = await oauth.finishUpstream<{
+        nonce: string;
+        client?: string;
+      }>(request);
+      client = state.data.client ?? "";
       const code = url.searchParams.get("code");
-      if (!code || url.searchParams.has("error")) {
-        state.headers.set(
-          "Location",
+      if (!code || url.searchParams.has("error"))
+        return cancelled(
           authorizationErrorRedirect(state.request, "access_denied"),
+          state.headers,
         );
-        return new Response(null, { headers: state.headers, status: 302 });
-      }
-      const client = env.APPLE_SERVICES_ID!;
+      const service = env.APPLE_SERVICES_ID!;
       const apple = await exchange(
         env,
-        client,
+        service,
         code,
         env.ORIGIN + "/apple/callback",
       );
       const sub = await verifyIdentity(
         env,
         apple.idToken,
-        client,
+        service,
         nonceFor(state.data.nonce),
       );
       const userId = await findUser(env.DB, sub);
       // Accounts start on iPhone, where the invite code and name are collected.
       if (!userId) {
-        await queueRevocation(env, client, apple.refreshToken);
-        return page(
-          "<p>There's no Today account for this Apple Account yet. Create one in the Today app on your iPhone, then connect again from your client.</p>",
-          state.headers,
-          403,
-        );
+        await queueRevocation(env, service, apple.refreshToken);
+        return stopPage("account", { headers: state.headers });
       }
       try {
-        await saveAppleToken(env, userId, client, apple.refreshToken).run();
+        await saveAppleToken(env, userId, service, apple.refreshToken).run();
       } catch (error) {
-        await queueRevocation(env, client, apple.refreshToken);
+        await queueRevocation(env, service, apple.refreshToken);
         throw error;
       }
       return await finish(state.request, state.headers, userId);
@@ -173,21 +204,25 @@ export async function authorize(
   } catch (err) {
     if (err instanceof AuthorizationError && err.redirectTo)
       return Response.redirect(err.redirectTo, 302);
-    const stale =
-      err instanceof AuthorizationError && err.code === "invalid_request";
-    return new Response(
-      err instanceof Denied
-        ? err.message + " Restart from your MCP client."
-        : stale
-          ? "This sign-in expired, was already used, or belongs to another browser. Reconnect to Today from your MCP client and approve within 10 minutes in the same browser. In ChatGPT, open Plugins, select Today, and connect again."
-          : "Sign-in failed. Restart from your MCP client.",
-      {
-        status: err instanceof Denied ? err.status : 400,
-        headers: {
-          "Cache-Control": "no-store",
-          "Content-Type": "text/plain; charset=utf-8",
-        },
-      },
-    );
+    if (err instanceof Denied)
+      return stopPage("failed", {
+        detail: err.message.replace(" Try again.", ""),
+        client,
+        status: err.status,
+      });
+    if (!(err instanceof AuthorizationError && err.code === "invalid_request"))
+      return stopPage("failed", { client });
+    if (err.description === "Invalid client_id") {
+      trace.operation += "_unknown";
+      return unknownClient(url);
+    }
+    if (!handle) return stopPage("failed");
+    const why =
+      / not started in this browser/.test(err.description) &&
+      (await waiting(env, handle))
+        ? "browser"
+        : "expired";
+    trace.operation += "_" + why;
+    return stopPage(why, { client });
   }
 }

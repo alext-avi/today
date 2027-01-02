@@ -13,8 +13,13 @@ test("configure, share, detach and remove an optional slot", async ({
     await page.getByRole("button", { name: "Goals", exact: true }).click();
     await click("Meal slots");
   };
-  const select = (name: string) =>
-    page.getByRole("radio", { name, exact: true });
+  const meal = (name: string) =>
+    page.getByRole("button", { name: "Meal, " + name, exact: true });
+  const select = async (name: string) => {
+    await page.getByRole("button", { name: /^Meal, / }).click();
+    await page.getByRole("radio", { name, exact: true }).click();
+    await expect(meal(name)).toBeVisible();
+  };
   const close = () => page.getByLabel("Close", { exact: true }).click();
   await request.post("/v1/set_goals", {
     headers,
@@ -37,8 +42,8 @@ test("configure, share, detach and remove an optional slot", async ({
   expect(slot.remind).toBeTruthy();
   for (const description of ["Brunch eggs", "Brunch coffee"]) {
     await page.getByRole("button", { name: /Quick add/ }).click();
-    await expect(select("No slot")).toBeChecked();
-    await select("Brunch").click();
+    await expect(meal("No slot")).toBeVisible();
+    await select("Brunch");
     await page.getByLabel("Food", { exact: true }).fill(description);
     await page.getByLabel("Calories · kcal").fill("100");
     await page.getByLabel("Protein · g").fill("9");
@@ -57,8 +62,8 @@ test("configure, share, detach and remove an optional slot", async ({
   await page.screenshot({ path: info.outputPath("slots.png") });
   await close();
   await page.getByText("Brunch eggs", { exact: true }).click();
-  await expect(select("Brunch")).toBeChecked();
-  await select("No slot").click();
+  await expect(meal("Brunch")).toBeVisible();
+  await select("No slot");
   await click("Save changes");
   await expect(page.getByText("Brunch eggs", { exact: true })).toBeVisible();
   await slots();

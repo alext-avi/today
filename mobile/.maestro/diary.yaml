@@ -1,6 +1,11 @@
 appId: com.alexanderjthomas.today
 ---
 - launchApp
+- tapOn: "New to nackly? Use an invite"
+- assertVisible: "Start your diary"
+- tapOn: "I already have a diary"
+- assertVisible: "Welcome back"
+- tapOn: "Connection details"
 - assertVisible: "http://127.0.0.1:4187"
 - tapOn: "Open demo diary"
 - assertVisible: "Welcome, Demo"
@@ -24,6 +29,7 @@ appId: com.alexanderjthomas.today
 - tapOn: "Copy address"
 - assertVisible: "Copied"
 - tapOn: "Close setup"
+- assertVisible: "nackly"
 - assertVisible: "2,200"
 - tapOn: ".*Quick add"
 - tapOn:
@@ -31,11 +37,12 @@ appId: com.alexanderjthomas.today
 - inputText: "Eggs on toast"
 - tapOn: "Quick add"
 - waitForAnimationToEnd
+# Centered, because Maestro can't tell that the buttons below cover a field.
 - scrollUntilVisible:
     element:
       id: "Calories · kcal"
     direction: DOWN
-    centerElement: false
+    centerElement: true
 - tapOn:
     id: "Calories · kcal"
 - inputText: "360"
@@ -46,7 +53,7 @@ appId: com.alexanderjthomas.today
     element:
       id: "Protein · g"
     direction: DOWN
-    centerElement: false
+    centerElement: true
 - tapOn:
     id: "Protein · g"
 - inputText: "18"
@@ -54,9 +61,6 @@ appId: com.alexanderjthomas.today
 - tapOn:
     point: "2%,25%"
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "Log meal"
-    direction: DOWN
 - tapOn: "Log meal"
 - assertVisible: "1,840"
 - assertVisible: "132"
@@ -76,27 +80,25 @@ appId: com.alexanderjthomas.today
     id: "meal-Eggs on toast"
 - tapOn:
     id: "meal-Eggs on toast"
+- tapOn: "Increase amount"
+- assertVisible: "≈ 540 kcal"
 - tapOn:
-    id: "Calories · kcal"
+    id: "Amount"
 - eraseText
-- inputText: "430"
-# Tap the sheet's left padding, above the number pad, to dismiss it.
-- tapOn:
-    point: "2%,25%"
-- waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "Save changes"
-    direction: DOWN
+- inputText: "1.25"
+- assertVisible: "≈ 450 kcal"
+# Save stays in reach above the number pad.
+- takeScreenshot: food-keyboard
 - tapOn: "Save changes"
-- assertVisible: "1,770"
+- assertVisible: "1,750"
 - tapOn:
     id: "meal-Eggs on toast"
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "Remove meal"
-    direction: DOWN
-- tapOn: "Remove meal"
-- tapOn: "Remove"
+# To the end, past the buttons that cover the bottom of the form.
+- scroll
+- scroll
+- tapOn: "Delete item"
+- tapOn: "Delete"
 - assertVisible: "0 logged"
 
 - tapOn:

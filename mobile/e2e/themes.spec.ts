@@ -27,7 +27,12 @@ test("bad cache recovers and appearance persists independently of the diary", as
     await option.click();
     await expect(option).toBeChecked();
     await page.getByLabel("Close", { exact: true }).click();
-    await page.screenshot({ path: info.outputPath(name + ".png") });
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.screenshot({
+        path: info.outputPath(`${name}-${colorScheme}.png`),
+      });
+    }
     await page.reload();
     await expect(page.getByLabel(/by now/)).toBeVisible();
     await settings.click();

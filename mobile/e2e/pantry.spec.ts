@@ -27,6 +27,7 @@ test("manage regulars and pantry, review ideas without logging", async ({
     await expect(page.getByText("Berry bowl", { exact: true })).toBeVisible();
     if (tab === "Pantry") {
       await click("Edit");
+      await click("Edit nutrition");
       await page.getByLabel("Protein · g").fill("21");
       await click("Save pantry item");
       await close();
