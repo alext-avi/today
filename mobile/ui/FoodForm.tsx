@@ -6,7 +6,14 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { catalog, keys, shown, type Nutrient, type Values } from "../nutrients";
+import {
+  catalog,
+  inline,
+  keys,
+  shown,
+  type Nutrient,
+  type Values,
+} from "../nutrients";
 import {
   scaled,
   servingText,
@@ -272,7 +279,7 @@ export function FoodForm({
   const amount = (k: Nutrient, values: Values) =>
     values[k] === undefined
       ? catalog[k][0] + " unknown"
-      : `${shown(values[k], catalog[k][1])} ${catalog[k][1]} ${catalog[k][0].toLowerCase()}`;
+      : `${shown(values[k], catalog[k][1])} ${catalog[k][1]} ${inline(catalog[k][0])}`;
   const rest =
     food &&
     keys.filter(

@@ -65,6 +65,19 @@ appId: com.alexanderjthomas.today
 - assertVisible: "1,840"
 - assertVisible: "132"
 - takeScreenshot: today-dashboard
+- scrollUntilVisible:
+    element:
+      id: "meal-Eggs on toast"
+    direction: DOWN
+- takeScreenshot: diary-expanded
+- tapOn:
+    id: "diary-unassigned"
+- assertNotVisible:
+    id: "meal-Eggs on toast"
+- tapOn:
+    id: "diary-unassigned"
+- assertVisible:
+    id: "meal-Eggs on toast"
 - tapOn:
     id: "meal-Eggs on toast"
 - tapOn: "Increase amount"
@@ -117,3 +130,21 @@ appId: com.alexanderjthomas.today
 - tapOn: "Save goals"
 - assertVisible: "Saturated fat"
 - assertVisible: "Protein"
+# Long names and many nutrients. The server gets them directly, as from a chat app.
+- runScript: long-rows.js
+- launchApp
+- scrollUntilVisible:
+    element:
+      id: "meal-Slow roasted salmon.*"
+    direction: DOWN
+    visibilityPercentage: 100
+# iOS reads a row as one button, so this checks its label. Look at the picture too.
+- assertVisible: "Slow roasted salmon with lemon, dill and new potatoes, about 1,480 kcal, [^,]+, ½ portion of the large family tray, 9 g protein · 1 g fiber · 3 g carbohydrate · 15 g fat · 1.5 µg vitamin D"
+- takeScreenshot: diary-long-rows
+- tapOn:
+    id: "meal-Slow roasted salmon.*"
+- assertVisible: "Save changes"
+- runScript:
+    file: long-rows.js
+    env:
+      REMOVE: "1"
