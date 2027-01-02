@@ -310,7 +310,13 @@ function within(minutes, command, args, options) {
   if (ran.error?.code === "ETIMEDOUT")
     for (const signal of ["-TERM", "-KILL"]) {
       // Only in this process's own group.
-      spawnSync("pkill", [signal, "-g", "0", "-f", "xcodebuild|phone\\.sh"]);
+      spawnSync("pkill", [
+        signal,
+        "-g",
+        "0",
+        "-f",
+        "xcodebuild|devicectl|phone\\.sh",
+      ]);
       spawnSync("sleep", ["5"]);
     }
   return ran;
