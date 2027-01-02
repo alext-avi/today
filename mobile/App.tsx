@@ -1128,7 +1128,6 @@ function Dashboard() {
                 {shownTotal(t.total, catalog[t.key][1], t.unknown)} /{" "}
                 {shown(t.amount, catalog[t.key][1])} {catalog[t.key][1]} ·{" "}
                 {t.direction}
-                {!!t.unknown && " · " + t.unknown + " unknown"}
               </Text>
             ))}
           </>

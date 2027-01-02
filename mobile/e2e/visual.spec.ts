@@ -45,9 +45,30 @@ test("200% text fits a 320px dashboard, settings and meal form", async ({
     headers: { authorization: "Bearer demo" },
     data: { calories: 2200, protein: 150 },
   });
+  // The widest row: a long total in mg, over its maximum, with unknown amounts.
+  const potassium = {
+    key: "potassium",
+    direction: "max",
+    amount: 3400,
+    total: 4200.44,
+    unknown: 2,
+    remaining: 0,
+    pace: null,
+    status: "over",
+    pinned: false,
+  };
+  await page.route("**/v1/today", async (route) => {
+    const response = await route.fetch();
+    const day = await response.json();
+    await route.fulfill({
+      response,
+      json: { ...day, targets: [...day.targets, potassium] },
+    });
+  });
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto("/");
   await expect(page.getByLabel(/by now/)).toBeVisible();
+  await expect(page.getByText("4,200.44 / 3,400 mg")).toBeVisible();
   const check = async () => {
     const failures = await page.evaluate(async () => {
       await document.fonts.ready;
