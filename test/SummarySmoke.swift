@@ -292,6 +292,36 @@ struct SummarySmoke {
     precondition(s.staleSince(mid.addingTimeInterval(55 * 60 - 1)) == nil)
     precondition(s.staleSince(mid.addingTimeInterval(55 * 60)) == mid)
     precondition(day(1000, [], asOf: "").staleSince(mid) == nil)
+    // Fresh totals can carry older reminders. Use the reminder time only for staleness.
+    let later = mid.addingTimeInterval(55 * 60)
+    let fresh = day(1000, [], asOf: later.ISO8601Format(.init(includingFractionalSeconds: true)))
+    precondition(fresh.staleSince(later) == nil)
+    precondition(fresh.staleSince(later, timestamp: s.asOf) == mid)
+    // Two widgets refresh together, and a meal is logged between their requests.
+    func answer(_ calories: Int, _ second: Double) -> Summary {
+      day(calories, [], asOf: mid.addingTimeInterval(second).ISO8601Format(.init(includingFractionalSeconds: true)))
+    }
+    func saved() -> Summary? { SummaryStore(defaults: defaults).cached() }
+    func save(_ s: Summary) -> Bool { SummaryStore(defaults: defaults).save(s).reload }
+    defaults.removeObject(forKey: "today")
+    precondition(!save(answer(500, 0)), "the first answer")
+    precondition(save(answer(700, 0.2)), "the widget that drew the older totals asks again")
+    precondition(saved()?.calories == 700, "a newer answer isn't dropped")
+    precondition(save(answer(500, 0.1)), "the same when the newer one arrives first")
+    precondition(saved()?.calories == 700, "an older answer never replaces a newer one")
+    precondition(!save(answer(700, 3)), "equal totals end it")
+    precondition(save(answer(800, 25)), "one widget can start well after the other")
+    precondition(!save(answer(900, 85)), "a push a minute later refreshes each widget once")
+    precondition(saved()?.calories == 900)
+    for round in 1...500 {
+      let second = 100 + Double(round)
+      let pair = [answer(1, second), answer(2, second + 0.5)]
+      DispatchQueue.concurrentPerform(iterations: 2) {
+        _ = SummaryStore(defaults: UserDefaults(suiteName: suite)).save(pair[$0])
+      }
+      precondition(saved()?.calories == 2, "answers saved at the same moment leave the newest")
+    }
+    print("Widgets that refresh together end up with the newest totals")
     print("The widget header speaks the pace of one metric")
     print("Widgets show the chosen goals and count the hidden ones")
     print("New accounts are asked to set goals, not refresh")
