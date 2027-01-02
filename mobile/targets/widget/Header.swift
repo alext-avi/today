@@ -8,7 +8,6 @@ struct Header {
   struct Subject {
     let id, state: String
     var name = ""
-    var exact = false
     var partner: Partner?
     var identity: String {
       guard let partner else { return id }
@@ -53,14 +52,16 @@ struct Header {
       case "On pace": key = "onPace"
       case "Met": key = "met"
       case "Within": key = "within"
-      case "Nearing": key = "near"
+      // "Nearing" also covers a total that is only ahead of pace, far from the limit.
+      case "Nearing":
+        key = quantity(t.total, t.unit) == quantity(t.amount, t.unit)
+          ? "at" : t.total >= t.amount * 0.8 ? "near" : "ahead"
       case "Over": key = "over"
       default: return nil
       }
       return Subject(
         id: t.key, state: key,
-        name: t.key == "vitaminD" ? "vitamin D" : t.label.lowercased(),
-        exact: key == "near" && quantity(t.total, t.unit) == quantity(t.amount, t.unit))
+        name: t.key == "vitaminD" ? "vitamin D" : t.label.lowercased())
     }
     // The rows may fall back to other pins when every chosen goal is
     // unpinned. Do not use that fallback to name an unchosen nutrient.
@@ -125,15 +126,7 @@ struct Header {
   func pick(keeping previous: String?) -> Subject? {
     if let previous {
       if let pair = pairs.first(where: { token($0) == previous }) { return pair }
-      for var subject in subjects {
-        if String(draw(subject.id)) == previous { return subject }
-        // Widening a limit should not reshuffle still-true wording. Keep
-        // the narrower pool until this goal leaves the Nearing state.
-        if String(draw(subject.id + "/exact")) == previous {
-          subject.exact = subject.state == "near"
-          return subject
-        }
-      }
+      if let subject = subjects.first(where: { token($0) == previous }) { return subject }
     }
     // Keep the original draw for reminders and all-goals messages. Only
     // an individual goal's turn can become a pair, regardless of pair count.
@@ -147,14 +140,10 @@ struct Header {
     return pairs[Int(draw("pair") % UInt64(pairs.count))]
   }
   func token(_ subject: Subject) -> String {
-    String(draw(subject.identity + (subject.exact ? "/exact" : "")))
+    String(draw(subject.identity))
   }
 
   func choices(_ subject: Subject) -> [String] {
-    guard let lines = MessageCatalog.shared?.lines(for: subject, period: period) else { return [] }
-    func allowed(_ line: String) -> Bool {
-      !subject.exact || !["room", "left", "under"].contains(where: line.lowercased().contains)
-    }
     func fill(_ line: String) -> String {
       if subject.id == "slot" { return line.replacingOccurrences(of: "{slot}", with: subject.name) }
       func replace(_ line: String, _ token: String, _ name: String) -> String {
@@ -168,12 +157,11 @@ struct Header {
       guard let partner = subject.partner else { return first }
       return replace(first, "{goal2}", partner.name)
     }
-    // Independent ranks keep an already truthful line when reaching a limit.
-    func ranked(_ items: [String]) -> [String] {
-      items.filter(allowed).map { (draw(subject.identity + "/" + subject.state + "/" + $0), $0) }
-        .sorted { $0.0 < $1.0 }.map { fill($0.1) }
-    }
-    let choices = Array(ranked(lines.long).prefix(1)) + ranked(lines.short)
+    // Within a group the order is random but stable. Names can make a line too long.
+    let choices = (MessageCatalog.shared?.lines(for: subject, period: period) ?? []).flatMap {
+      $0.map { (draw(subject.identity + "/" + subject.state + "/" + $0), fill($0)) }
+        .sorted { $0.0 < $1.0 }.map(\.1)
+    }.filter { $0.count <= 40 }
     // When the named pair is too wide, try an ordinary eligible subject.
     // Never reuse a vague short line about a goal the widget cannot show.
     if let partner = subject.partner, !subjects.isEmpty {
