@@ -45,27 +45,24 @@ test("200% text fits a 320px dashboard, settings and meal form", async ({
     headers: { authorization: "Bearer demo" },
     data: { calories: 2200, protein: 150 },
   });
-  // Long totals with unknown amounts, in the widest units.
+  // The widest row: a long total in mg, over its maximum, with unknown amounts.
+  const potassium = {
+    key: "potassium",
+    direction: "max",
+    amount: 3400,
+    total: 4200.44,
+    unknown: 2,
+    remaining: 0,
+    pace: null,
+    status: "over",
+    pinned: false,
+  };
   await page.route("**/v1/today", async (route) => {
     const response = await route.fetch();
-    const extra = { remaining: 0, pace: null, status: "over", pinned: false };
+    const day = await response.json();
     await route.fulfill({
       response,
-      json: {
-        ...(await response.json()),
-        targets: [
-          ["fiber", "min", 45, 32.4, 1],
-          ["potassium", "max", 3400, 4200.44, 2],
-          ["vitaminD", "min", 20, 0, 3],
-        ].map(([key, direction, amount, total, unknown]) => ({
-          ...extra,
-          key,
-          direction,
-          amount,
-          total,
-          unknown,
-        })),
-      },
+      json: { ...day, targets: [...day.targets, potassium] },
     });
   });
   await page.setViewportSize({ width: 320, height: 700 });
