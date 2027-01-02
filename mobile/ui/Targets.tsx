@@ -8,6 +8,7 @@ import {
   type Nutrient,
   type Values,
 } from "../nutrients";
+import { androidDemo } from "../diary";
 import { Button, Field, Toggle } from "./Controls";
 import { useTheme } from "./Theme";
 
@@ -119,11 +120,13 @@ export function TargetEditor({
               value={t.direction}
               set={(direction) => patch({ direction })}
             />
-            <Toggle
-              text={"Pin " + name.toLowerCase() + " to widget"}
-              value={t.pinned}
-              change={(pinned) => patch({ pinned })}
-            />
+            {!androidDemo && (
+              <Toggle
+                text={"Pin " + name.toLowerCase() + " to widget"}
+                value={t.pinned}
+                change={(pinned) => patch({ pinned })}
+              />
+            )}
           </View>
         );
       })}
@@ -162,15 +165,20 @@ export function TargetEditor({
           />
         ))}
       <Text style={s.small}>
-        Blank amounts remove optional goals. Beside calories, the small widget
-        shows the first pinned nutrient and the medium up to two, fewer with
-        larger text.
-        {waiting.length > 0 &&
-          " Without a bar there: " +
-            waiting.map((t) => catalog[t.key][0]).join(", ") +
-            "."}{" "}
-        To choose for each widget, add nackly goals to your Home Screen, then
-        touch and hold it and choose Edit Widget.
+        Blank amounts remove optional goals.
+        {!androidDemo && (
+          <>
+            {" "}
+            Beside calories, the small widget shows the first pinned nutrient
+            and the medium up to two, fewer with larger text.
+            {waiting.length > 0 &&
+              " Without a bar there: " +
+                waiting.map((t) => catalog[t.key][0]).join(", ") +
+                "."}{" "}
+            To choose for each widget, add nackly goals to your Home Screen,
+            then touch and hold it and choose Edit Widget.
+          </>
+        )}
       </Text>
     </>
   );

@@ -12,8 +12,6 @@ const material: Record<string, AndroidSymbol> = {
   xmark: "close",
   "slider.horizontal.3": "tune",
   "flame.fill": "local_fire_department",
-  "sun.max.fill": "light_mode",
-  "moon.fill": "dark_mode",
   "mic.fill": "palette",
   target: "target",
 };

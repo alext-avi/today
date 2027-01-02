@@ -1,6 +1,6 @@
 # Android diary preview
 
-Runs the shared nackly dashboard inside Expo Go for SDK 55, on a dedicated Android Virtual Device with the in-memory demo server. Restarting that server resets the three sample meals. Android always uses the loopback demo, even if a production URL is present in the environment. Never use real food or credentials here.
+Runs the shared nackly dashboard inside Expo Go for SDK 55, on a dedicated Android Virtual Device with the in-memory demo server. Restarting that server resets the three sample meals and its time zone, New York. To use the emulator's zone again after a restart, clear Expo Go's data. Android always uses the loopback demo, even if a production URL is present in the environment. Never use real food or credentials here.
 
 ## Set up once
 
@@ -15,13 +15,13 @@ adb -s emulator-5580 install Expo-Go-55.0.7.apk
 
 ## Run
 
-Run `npm run android:preview --prefix mobile`. The script starts the emulator if needed and checks its name. It forwards only that emulator's ports 4190 and 8097 to the demo server and Metro, and never touches a connected phone. Leave it running. Choose **Open demo diary** on first use, and dismiss Expo Go's developer tip if shown. Stop with Control-C. The emulator stays open.
+Run `npm run android:preview --prefix mobile`. The script starts the emulator if needed and checks its name. It forwards only that emulator's ports 4190 and 8097 to the demo server and Metro, and never touches a connected phone. Leave it running. Choose **Open demo diary** on first use, and dismiss Expo Go's developer tip if shown. Stop with Control-C, which also closes an emulator that the script started.
 
 ## Test
 
-With the demo diary open and freshly seeded, run `npm run test:android --prefix mobile`. It needs Maestro and JDK 21. It checks the seeded totals, logs Test oats, edits its calories, deletes it and checks that the original totals are back. Screenshots and logs follow the existing build catalog.
+With the demo diary open and freshly seeded, run `npm run test:android --prefix mobile`. It needs Maestro and JDK 21. It checks the seeded totals, logs Test oats, edits its calories, deletes it and checks that the original totals are back. Then it checks that Settings and Goals show no Apple-only controls, and that the system Back button goes up a page. Screenshots and logs follow the existing build catalog.
 
-By hand, check the system Back button, dark mode and larger text, and open Goals, Meal slots, Regulars, Pantry and Appearance. Apple Health, Siri and phone setup must be absent.
+By hand, check dark mode and larger text, and open Meal slots, Regulars, Pantry and Appearance.
 
 ## Before connecting real accounts
 

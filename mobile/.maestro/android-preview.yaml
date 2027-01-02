@@ -9,20 +9,14 @@ appId: host.exp.exponent
     id: "Food"
 - inputText: "Test oats"
 - hideKeyboard
-- scrollUntilVisible:
-    element:
-      id: "Calories · kcal"
-    direction: DOWN
-    centerElement: true
+# Along the edge, because a swipe that starts on the Amount field doesn't scroll.
+- swipe:
+    start: "2%,70%"
+    end: "2%,30%"
 - tapOn:
     id: "Calories · kcal"
 - inputText: "100"
 - hideKeyboard
-- scrollUntilVisible:
-    element:
-      id: "Protein · g"
-    direction: DOWN
-    centerElement: true
 - tapOn:
     id: "Protein · g"
 - inputText: "5"
@@ -37,12 +31,9 @@ appId: host.exp.exponent
 - tapOn:
     id: "meal-Test oats"
 - tapOn: "Edit nutrition"
-# Centered, because Maestro can't tell that the buttons below cover a field.
-- scrollUntilVisible:
-    element:
-      id: "Calories · kcal"
-    direction: DOWN
-    centerElement: true
+- swipe:
+    start: "2%,70%"
+    end: "2%,30%"
 - tapOn:
     id: "Calories · kcal"
 - eraseText
@@ -63,4 +54,21 @@ appId: host.exp.exponent
 - tapOn: "Delete item"
 - tapOn: "(?i)delete"
 - assertVisible: "1,250"
+- assertVisible: "3 logged"
+- scrollUntilVisible:
+    element: "Settings"
+    direction: UP
+- tapOn: "Settings"
+- assertVisible: "Appearance"
+- assertNotVisible: "Activity and Health"
+- assertNotVisible: "Account"
+- assertNotVisible: "Connections"
+- assertNotVisible: "Review setup"
+- tapOn: "Goals"
+- assertVisible: "Save goals"
+- assertNotVisible: ".*widget.*"
+# The system Back button goes up a page, then closes Settings.
+- back
+- assertVisible: "Appearance"
+- back
 - assertVisible: "3 logged"

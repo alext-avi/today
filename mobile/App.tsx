@@ -356,6 +356,11 @@ function Dashboard() {
     else leave();
   }
   const closePanel = () => go(null);
+  function back() {
+    if (saving) return;
+    if (panel === "slots" && slot) setSlot(null);
+    else go(page?.from ?? null);
+  }
   // The meal slot being edited.
   const [slot, setSlot] = useState<Partial<MealSlot> | null>(null);
   // A change is on its way. Until it's done, Back waits and Goals can't be opened,
@@ -443,7 +448,7 @@ function Dashboard() {
         throw e;
       }
       setKey(session.token);
-      setWelcome(!androidDemo && session.created === true);
+      setWelcome(session.created === true);
       await refresh(session.token);
     });
   }
@@ -901,7 +906,7 @@ function Dashboard() {
     });
   }
   // Siri and Apple Health need the iPhone app.
-  const health = !androidDemo && (!preview || !!native);
+  const health = !!native;
   const warning =
     error || notice ? (
       <Text
@@ -1239,11 +1244,13 @@ function Dashboard() {
           StatusBar.setBarStyle(dark ? "light-content" : "dark-content")
         }
         animationType={preview ? "none" : "slide"}
-        onRequestClose={closePanel}
+        // Android's Back button goes up a page. On an iPhone this is a swipe down.
+        onRequestClose={androidDemo && page?.from ? back : closePanel}
       >
         <KeyboardAvoidingView
           style={s.screen}
-          behavior="padding"
+          // Android makes room for the keyboard itself. Padding too would stay after it.
+          behavior={androidDemo ? undefined : "padding"}
           // The sheet starts below the top of the screen and ends at its bottom.
           onLayout={(e) => setSheet(e.nativeEvent.layout.height)}
           keyboardVerticalOffset={sheet && Math.max(0, height - sheet)}
@@ -1261,9 +1268,7 @@ function Dashboard() {
                   style={s.circle}
                   accessibilityState={{ disabled: saving }}
                   disabled={saving}
-                  onPress={() =>
-                    panel === "slots" && slot ? setSlot(null) : go(page.from)
-                  }
+                  onPress={back}
                 >
                   {icon("chevron.left", saving ? dim : ink)}
                 </Pressable>

@@ -213,7 +213,7 @@ export function day(zone: string, at = new Date()) {
     day: "2-digit",
   }).format(at);
 }
-// Only a simulator build or the web preview can point at the loopback demo server.
+// A simulator build, the web preview and Android can point at the loopback demo server.
 export const demo = preview || /^http:\/\/127\.0\.0\.1:\d+$/.test(endpoint);
 // Everything that can open this diary. The server never sends the keys themselves.
 export type Access = {

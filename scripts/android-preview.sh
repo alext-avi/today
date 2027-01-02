@@ -8,6 +8,10 @@ avd=Today_Preview
 serial=emulator-5580
 device() { adb -s "$serial" "$@"; }
 matches() { [[ "$(device emu avd name 2>/dev/null | head -1 | tr -d '\r')" == "$avd" ]]; }
+# Before the cleanup below, which would cut off a preview that already runs.
+for port in 4190 8097; do
+  if lsof -ti "tcp:$port" -sTCP:LISTEN >/dev/null; then echo "Port $port is in use. Is the preview already running?"; exit 1; fi
+done
 adb start-server
 if ! device get-state >/dev/null 2>&1; then
   emulator -list-avds | grep -Fxq "$avd" || { echo "Missing $avd"; exit 1; }
@@ -42,5 +46,7 @@ done
 kill -0 "$demo" && kill -0 "$metro" || exit 1
 device reverse tcp:4190 tcp:4190
 device reverse tcp:8097 tcp:8097
+# An open app would otherwise keep running the code it loaded before.
+device shell am force-stop host.exp.exponent
 device shell am start -W -a android.intent.action.VIEW -d exp://127.0.0.1:8097 -p host.exp.exponent
 wait "$metro"
