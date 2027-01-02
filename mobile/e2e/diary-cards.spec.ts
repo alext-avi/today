@@ -115,6 +115,7 @@ test("meal cards follow diary time, keep independent toggles through refresh and
   data.slots[1].name = "Midday";
   data.entries[0].slotId = "am";
   data.entries[0].nutrients = {};
+  data.entries[5].nutrients = { protein: 0.4 };
   await page.clock.fastForward(65000);
   await expect(card(page, "Midday")).toHaveAttribute("aria-expanded", "false");
   await expect(breakfast).toHaveAccessibleName(
@@ -122,6 +123,9 @@ test("meal cards follow diary time, keep independent toggles through refresh and
   );
   await expect(
     page.getByText("400 kcal · 19 g logged", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("85 kcal · 0 g logged", { exact: true }),
   ).toBeVisible();
   await expect(page.getByTestId("meal-Apple")).toBeVisible();
   data.day = "2026-12-29";

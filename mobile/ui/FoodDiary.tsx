@@ -50,7 +50,7 @@ function subtotal(entries: Entry[]) {
   const known = shownTotal(protein, "g", unknown);
   let grams = known + " g",
     spoken = grams + " protein";
-  if (unknown && known === "0") {
+  if (unknown === entries.length) {
     grams = "Protein unknown";
     spoken = "protein unknown";
   } else if (unknown) {
