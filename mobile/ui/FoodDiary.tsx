@@ -64,8 +64,8 @@ function subtotal(entries: Entry[]) {
   };
 }
 
-// Beyond this, a word such as "Unassigned" no longer fits on a line.
-const large = { maxFontSizeMultiplier: 2.5 };
+// Any larger, and "Unassigned" breaks on the narrowest phone.
+const large = { maxFontSizeMultiplier: 2.3 };
 
 // Lines break between nutrients, or inside one if the text is too large for it.
 const nutrients = (meal: Entry, room: number) =>
@@ -121,9 +121,12 @@ function MealCard({
             <Text {...large} accessibilityRole="header" style={s.bold}>
               {name}
             </Text>
-            <Text style={s.small}>{count}</Text>
+            <Text {...large} style={s.small}>
+              {count}
+            </Text>
           </View>
           <Text
+            {...large}
             style={[
               s.bold,
               {
@@ -172,14 +175,14 @@ function MealCard({
                 <Text {...large} style={[s.bold, s.fill]}>
                   {m.description}
                 </Text>
-                <Text style={s.bold}>
+                <Text {...large} style={s.bold}>
                   {m.estimated ? "≈ " : ""}
                   {shown(m.calories, "kcal")} kcal
                 </Text>
               </View>
               {icon("chevron.right", dim, 13)}
             </View>
-            <Text style={s.small}>
+            <Text {...large} style={s.small}>
               {diaryTime(m.eaten, zone)} · {m.serving}
             </Text>
             <Text {...large} style={s.small}>
