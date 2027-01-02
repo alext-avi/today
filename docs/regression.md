@@ -27,12 +27,12 @@ It builds and installs the app first, and waits up to 20 minutes for the phone's
 
 `areas` in `scripts/regression.mjs` says which changes choose which suites. Changes to only the Worker, tests or documents need none. The phone uses the live server, so a change to `worker/` isn't on it: the integration test covers that.
 
-What a case needs beforehand, or else it's skipped:
+What a case needs beforehand, or else it's skipped unless this says otherwise:
 
 - **Widgets:** nackly widgets on the first Home Screen page. `widgets-together` needs two that show calories.
 - **A regular with two foods:** ask a chat app that is connected to the test account to save a regular named "Test regular", with "Test regular rice" (100 kcal) and "Test regular beans" (50 kcal). Keep that name for this: the clean-up removes today's meals that start with it.
 - **Slots and goals:** a slot named Lunch, a protein goal and no fiber goal.
-- **Offline:** the phone on a cable. Airplane Mode over Wi-Fi also cuts off the Mac.
+- **Offline:** the phone on a cable. Airplane Mode over Wi-Fi also cuts off the Mac. Wi-Fi must turn off together with Airplane Mode. iOS keeps it on if someone turned it on during Airplane Mode before, and then this case fails instead of being skipped. To undo that, turn on Airplane Mode, turn off Wi-Fi in Settings, and turn off Airplane Mode again.
 
 Siri must be turned on for nackly. Otherwise its cases fail.
 
