@@ -6,10 +6,15 @@ Runs the shared nackly dashboard inside Expo Go for SDK 55, on a dedicated Andro
 
 Install Node 22.18 or newer, then run `npm ci` and `npm ci --prefix mobile`. Install the Android SDK's platform tools, emulator and an Android 15 (API 35) system image for your Mac: `arm64-v8a` for Apple silicon, `x86_64` for Intel. The scripts use the SDK at `$ANDROID_HOME` or `~/Library/Android/sdk`.
 
-Create a Pixel 8 emulator named `Today_Preview` with 4 GB of memory. With 2 GB, Android can stop responding. Start it on port 5580 and install Expo Go 55.0.7:
+Create a Pixel 8 emulator named `Today_Preview` with 4 GB of memory. With 2 GB, Android can stop responding. Start it on port 5580:
 
 ```sh
 emulator -avd Today_Preview -port 5580
+```
+
+When Android has started, install Expo Go 55.0.7 from a second terminal:
+
+```sh
 adb -s emulator-5580 install Expo-Go-55.0.7.apk
 ```
 
