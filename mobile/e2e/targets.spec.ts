@@ -160,19 +160,20 @@ test("totals with unknown amounts show and speak only the numbers", async ({
     await page.goto("/");
     await expect(page.getByLabel(/^Vitamin D, min/)).toBeVisible();
     await page.screenshot({ path: info.outputPath("plain-totals.png") });
-    for (const row of ["41 / 120 g", "32 / 45 g", "1.44 / 18 mg", "0 / 20 µg"])
+    const rows = ["41 / 120 g", "32 / 45 g", "1.44 / 18 mg", "0 / 20 µg"];
+    for (const row of rows)
       await expect(page.getByText(row, { exact: true })).toBeVisible();
     await expect(page.getByText("g logged", { exact: true })).toHaveCount(1);
     // VoiceOver reads the rows as they are written, then each bar.
-    const noUncertainty = async () => {
+    const speaksOnly = async (rows: string[]) => {
       const spoken = await page.locator("body").ariaSnapshot();
-      expect(spoken).toContain("Fiber");
+      for (const row of rows) expect(spoken).toContain(row);
       expect(spoken).not.toMatch(/\d\+|known|incomplete/i);
     };
     await expect(
       page.getByLabel("Fiber, min, at this intake 14 g"),
     ).toHaveCount(1);
-    await noUncertainty();
+    await speaksOnly(rows);
 
     // Nutrient targets can exist before the daily goals do.
     await page.route("**/v1/today", async (route) => {
@@ -183,13 +184,15 @@ test("totals with unknown amounts show and speak only the numbers", async ({
       });
     });
     await page.reload();
-    await expect(
-      page.getByText("Fiber · 32 / 45 g · min", { exact: true }),
-    ).toBeVisible();
-    await expect(
-      page.getByText("Vitamin D · 0 / 20 µg · min", { exact: true }),
-    ).toBeVisible();
-    await noUncertainty();
+    const list = [
+      "Protein · 41 / 120 g · min",
+      "Fiber · 32 / 45 g · min",
+      "Iron · 1.44 / 18 mg · max",
+      "Vitamin D · 0 / 20 µg · min",
+    ];
+    for (const row of list)
+      await expect(page.getByText(row, { exact: true })).toBeVisible();
+    await speaksOnly(list);
   } finally {
     await clear();
     await post("set_goals", {
