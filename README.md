@@ -2,7 +2,7 @@
 
 An iPhone calorie and nutrient diary for people who prefer logging in conversation. One screen shows today's meals, calories and optional nutrient goals. If you choose, activity from Apple Health adds to the day's calories. Home Screen widgets show how far along each goal is.
 
-The app and remote MCP server share one Cloudflare D1 database. One deployment serves many people, and each person sees only their own diary. Accounts are created on iPhone with Sign in with Apple and an invite code. A conversation can log food, correct a portion, save a favorite or check a hypothetical meal. Estimates are approximate. Choose your own targets. No target is inferred from your health data.
+The app and remote MCP server share one Cloudflare D1 database. One deployment serves many people, and each person sees only their own diary. By default, accounts are created on iPhone with Sign in with Apple and an invite code. A conversation can log food, correct a portion, save a favorite or check a hypothetical meal. Estimates are approximate. Choose your own targets. No target is inferred from your health data.
 
 ### If you used it as Today
 
@@ -15,6 +15,12 @@ Some names live outside this repository and change only by hand:
 
 - **App Store Connect:** the app's name, which TestFlight shows. Leave the bundle ID alone.
 - **Apple Developer:** the description of the Services ID, which people may see when they sign in on the web. Leave its identifier, domain and return address alone.
+
+## Google sign-in on Android
+
+Google sign-in requires a Google OAuth Web client ID for the server and an Android client in the same project registered with the app’s package and signing certificate. Set the Worker variables `GOOGLE_CLIENT_ID` (Web client ID) and `GOOGLE_SIGN_IN_ENABLED` (`true`) to enable the Android endpoints. With either setting missing, Google cannot issue sessions. The iPhone and browser consent page keep Sign in with Apple.
+
+Android sign-in uses a five-minute, one-use challenge. A new diary requires an invite. For an existing Apple diary, sign in with Apple first. When Apple supplies your verified Gmail address, signing in with that same verified Gmail account on Android within ten minutes links it automatically. Only a keyed digest is kept for matching. Hide My Email, other domains and ambiguous matches are excluded. If no match is available, keep using Apple for the original diary. Using a new invite creates a separate diary.
 
 ## Run locally
 

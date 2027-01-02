@@ -1,3 +1,4 @@
+import { googleReady, verifiedGoogle, type GoogleEnv } from "./google.ts";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import {
@@ -7,6 +8,7 @@ import {
   nonceFor,
   revokeToken,
   verifyIdentity,
+  verifiedApple,
   type AppleEnv,
 } from "./apple.ts";
 import {
@@ -20,7 +22,7 @@ import {
   type VaultEnv,
 } from "./credentials.ts";
 import { Conflict, keepGoals, localDay } from "./diary.ts";
-export type AccountEnv = VaultEnv & AppleEnv;
+export type AccountEnv = VaultEnv & AppleEnv & GoogleEnv;
 const HOUR = 3600000,
   DAY = 24 * HOUR;
 // From sign-in, however often it is used. Then the person connects again.
@@ -133,10 +135,126 @@ async function usableInvite(
     );
   return id;
 }
+function requireGoogle(env: AccountEnv) {
+  if (!googleReady(env)) throw new Denied("Not found", 404);
+}
+
+export async function googleChallenge(env: AccountEnv) {
+  requireGoogle(env);
+  const nonce = randomBytes(32).toString("base64url");
+  await env.DB.prepare(
+    "INSERT INTO google_challenges(hash,expires_at) VALUES(?,?)",
+  )
+    .bind(hash(env, "google-challenge", nonce).hash, Date.now() + 300000)
+    .run();
+  return { clientId: env.GOOGLE_CLIENT_ID, nonce };
+}
+
+const googleInput = signInInput
+  .pick({ identityToken: true, invite: true, zone: true })
+  .extend({
+    nonce: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  });
+
+// Gmail only. Never infer aliases or trust an address that can be reassigned
+// by a Workspace administrator. Provider subjects always take precedence.
+function gmail(value: unknown) {
+  return typeof value === "string" && /^[A-Za-z0-9.]+@gmail\.com$/i.test(value)
+    ? value.toLowerCase()
+    : null;
+}
+export async function googleSession(env: AccountEnv, raw: unknown) {
+  requireGoogle(env);
+  const input = googleInput.parse(raw);
+  const challenge = await env.DB.prepare(
+    "DELETE FROM google_challenges WHERE hash IN (?,?) AND expires_at>? RETURNING 1 AS consumed",
+  )
+    .bind(...candidates(env, "google-challenge", input.nonce), Date.now())
+    .first<number>("consumed");
+  if (!challenge) throw new Denied("Start Google sign-in again.");
+  const { sub, email } = await verifiedGoogle(
+    env,
+    input.identityToken,
+    input.nonce,
+  );
+  const now = Date.now();
+  const find = () =>
+    env.DB.prepare("SELECT id FROM users WHERE google_sub=?")
+      .bind(sub)
+      .first<string>("id");
+  let userId = await find();
+  let created = false;
+  const address = gmail(email);
+  if (!userId && address) {
+    const matches = await env.DB.prepare(
+      "SELECT id FROM users WHERE link_hint IN (?,?) AND link_until>? LIMIT 2",
+    )
+      .bind(...candidates(env, "apple-gmail", address), now)
+      .all<{ id: string }>();
+    if (matches.results.length === 1) {
+      // Check uniqueness again inside the update. A concurrent login cannot
+      // replace an identity or move a Google subject to another diary.
+      await env.DB.prepare(
+        `UPDATE OR IGNORE users SET google_sub=?1,link_hint=NULL,link_until=NULL
+        WHERE id=?2 AND google_sub IS NULL AND link_hint IN (?3,?4) AND link_until>?5
+        AND NOT EXISTS (SELECT 1 FROM users WHERE link_hint IN (?3,?4) AND link_until>?5 AND id<>?2)`,
+      )
+        .bind(
+          sub,
+          matches.results[0].id,
+          ...candidates(env, "apple-gmail", address),
+          now,
+        )
+        .run();
+      userId = await find();
+    }
+  }
+  if (!userId) {
+    const invite = await usableInvite(env, "google:" + sub, input.invite, now);
+    const id = crypto.randomUUID();
+    // Older Workers require a unique non-null apple_sub. Reserve a random,
+    // unreachable placeholder, never a Google subject or email.
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO users(id,apple_sub,google_sub,zone,created_at) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM invites WHERE id=? AND uses_left>0 AND expires_at>?) ON CONFLICT DO NOTHING",
+      ).bind(
+        id,
+        "!unlinked:" + crypto.randomUUID(),
+        sub,
+        input.zone,
+        now,
+        invite,
+        now,
+      ),
+      env.DB.prepare(
+        "UPDATE invites SET uses_left=uses_left-1 WHERE id=? AND EXISTS(SELECT 1 FROM users WHERE id=?)",
+      ).bind(invite, id),
+    ]);
+    userId = await find();
+    if (!userId)
+      throw new Denied(
+        "That invite code was just used. Ask for a new one.",
+        403,
+        "invite_invalid",
+      );
+    created = userId === id;
+  }
+  // Android does not need Siri or Apple widget credentials.
+  const session = mint(
+    env,
+    userId,
+    "session",
+    { name: "Android", write: true },
+    now,
+  );
+  await session.statement.run();
+  return { created, token: session.token };
+}
+
 export async function signIn(env: AccountEnv, raw: unknown, now = Date.now()) {
   const input = signInInput.parse(raw);
   const client = bundle(env);
-  const sub = await verifyIdentity(
+  const { sub, email } = await verifiedApple(
     env,
     input.identityToken,
     client,
@@ -196,7 +314,20 @@ export async function signIn(env: AccountEnv, raw: unknown, now = Date.now()) {
     const log = child("log", "Siri meals", true);
     const favorite = child("favorite", "Siri favorites", true);
     const targets = child("targets", "Siri targets", true);
+    const address = gmail(email);
+    const hints = googleReady(env)
+      ? [
+          env.DB.prepare(
+            "UPDATE users SET link_hint=?,link_until=? WHERE id=? AND google_sub IS NULL",
+          ).bind(
+            address ? hash(env, "apple-gmail", address).hash : null,
+            address ? now + 10 * 60000 : null,
+            userId!,
+          ),
+        ]
+      : [];
     await env.DB.batch([
+      ...hints,
       session.statement,
       widget.statement,
       targets.statement,
@@ -454,6 +585,11 @@ export async function cleanUp(env: AccountEnv, now: number) {
   const run = (q: string, ...args: unknown[]) =>
     env.DB.prepare(q).bind(...args);
   await env.DB.batch([
+    run(
+      "UPDATE users SET link_hint=NULL,link_until=NULL WHERE link_until<=?",
+      now,
+    ),
+    run("DELETE FROM google_challenges WHERE expires_at<=?", now),
     run("DELETE FROM attempts WHERE hour<?", Math.floor(now / HOUR)),
     run(
       "DELETE FROM invites WHERE expires_at<? OR uses_left=0",

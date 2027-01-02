@@ -37,7 +37,7 @@ export async function fakeApple(privateKey) {
     keys: [{ ...(await exportJWK(signing.publicKey)), kid, alg: "RS256" }],
   };
   const identity = (sub, audience, nonce, options = {}) =>
-    new SignJWT(nonce ? { nonce } : {})
+    new SignJWT({ ...options.claims, ...(nonce ? { nonce } : {}) })
       .setProtectedHeader({ alg: "RS256", kid })
       .setIssuer(options.issuer ?? "https://appleid.apple.com")
       .setAudience(audience)

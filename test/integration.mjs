@@ -40,6 +40,8 @@ const json = (body, headers = {}) => ({
 const read = async (path, options, status) =>
   (await request(path, options, status)).json();
 assert.deepEqual(await read("/health"), { service: "today", ready: true });
+await request("/v1/google/challenge", json({}), 404);
+await request("/v1/google/session", json({}), 404);
 await request("/v1/today", {}, 401);
 await request("/mcp", {}, 401);
 // The old single-owner and GitHub entrances are gone.
