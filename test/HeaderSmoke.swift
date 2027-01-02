@@ -319,10 +319,16 @@ import Foundation
     precondition(!second.watchJSON.contains("remindersAsOf"))
     precondition(hasSlot(54) && !hasSlot(55))
     // A higher limit keeps the goal's turn but not the words for being exactly at it.
-    let exact = header(day([], calories: 2000), 0)
-    let near = header(day([], calories: 1900), 0)
-    let retained = near.pick(keeping: exact.token(exact.subjects[0]))!
-    precondition(retained.id == "calories" && retained.state == "near")
+    var opening = Set<String>()
+    for index in 0..<50 {
+      let exact = header(day([], calories: 2000), 0, String(index))
+      let near = header(day([], calories: 1900), 0, String(index))
+      let retained = near.pick(keeping: exact.token(exact.subjects[0]))!
+      precondition(retained.id == "calories" && retained.state == "near")
+      opening.insert(near.choices(.init(id: "protein", state: "behind", name: "protein"))[0])
+    }
+    // Widgets, days and parts of the day don't all start with the same line.
+    precondition(opening.count == lines(["goals", "protein", "behind"])["long"]!.count)
     let watch = try JSONDecoder().decode(Summary.self, from: Data(s.watchJSON.utf8))
     precondition(watch.missingSlots == nil && watch.hasEntries == nil && watch.calories == 0)
     precondition(header(watch).subjects.allSatisfy { !["slot", "empty"].contains($0.id) })

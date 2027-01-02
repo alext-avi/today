@@ -73,8 +73,10 @@ test("every state has a line, and a plain one names any nutrient", () => {
   for (const goal of ["protein", "fiber"])
     for (const state of minimum)
       assert.ok(lines.goals[goal][state].short.length);
-  for (const state of maximum)
-    assert.ok(lines.goals.calories[state].short.length);
+  // Otherwise VoiceOver, which goes on with the protein pace, would sound like it means protein.
+  for (const state of ["near", "at"])
+    for (const copy of Object.values(lines.goals.calories[state]))
+      for (const text of copy) assert.match(text, /calorie/i);
   for (const state of ["met", "onTrack", "toGo"])
     assert.ok(lines.all[state].short.length);
   for (const part of ["morning", "afternoon", "evening"])
@@ -99,7 +101,7 @@ test("the widget has no greetings or blanket reassurance", () => {
   for (const { text } of all)
     assert.doesNotMatch(
       text,
-      /\b(hello|hi|hey|good (morning|afternoon|evening)|no rush|no hurry|own pace|calm|steady so far|gold star|high fives?|spreadsheet)\b/i,
+      /\b(hello|hi|hey|good (morning|afternoon|evening)|no rush|no hurry|own pace|calm|weight|gold star|high fives?|spreadsheet)\b/i,
     );
 });
 

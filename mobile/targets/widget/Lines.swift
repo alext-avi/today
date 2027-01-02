@@ -8,7 +8,7 @@ let widgetLines = #"""
    "behind": { "short": ["More {goal} to go"] },
    "onPace": { "short": ["{goal} on track"] },
    "met": { "short": ["{goal} goal met"], "fallback": ["{goal} met"] },
-   "within": { "short": ["{goal} under limit"] },
+   "within": { "short": ["{goal} under limit"], "fallback": ["{goal} OK"] },
    "ahead": { "short": ["{goal} ahead of pace"] },
    "near": { "short": ["{goal} near limit"] },
    "at": { "short": ["{goal} at limit"] },
@@ -33,7 +33,7 @@ let widgetLines = #"""
      "Protein department: fully staffed",
      "Your muscles got the memo"
     ],
-    "short": ["Light weight, baby", "Gains in progress"]
+    "short": ["Biceps: informed", "Gains in progress"]
    },
    "met": {
     "long": [
@@ -85,18 +85,13 @@ let widgetLines = #"""
     ],
     "short": ["No calorie drama", "Calories: no news"]
    },
-   "ahead": {
-    "long": ["Calories got a head start today", "Calories are running ahead of pace"],
-    "short": ["Calories up early"]
-   },
+   "ahead": { "long": ["Calories are running ahead of pace"] },
    "near": {
     "long": ["Calorie budget: almost spoken for", "Getting close to your calorie limit"],
-    "short": ["Near your limit"]
+    "short": ["Near calorie limit"]
    },
-   "at": {
-    "long": ["Calories landed right on the limit", "Calories: right on the number"],
-    "short": ["Right on the limit"]
-   },
+   "at": { "long": ["Calories landed right on the limit"] },
+   "met": { "short": ["Calorie goal met"] },
    "over": {
     "long": [
      "One day, not a trend",
@@ -107,21 +102,20 @@ let widgetLines = #"""
    }
   },
   "carbohydrate": {
-   "behind": { "long": ["The pasta is ready for its close-up"], "short": ["Pasta on hold"] },
+   "behind": { "long": ["The pasta is ready for its close-up"], "short": ["Cue the pasta"] },
    "onPace": { "long": ["The carb train is on time"] },
    "met": { "long": ["Carbs loaded. Marathon optional."], "short": ["Carbs loaded"] }
   },
   "sugar": {
-   "within": { "long": ["Sugar is keeping a low profile"] },
+   "within": { "long": ["Sugar: nothing to report"] },
    "over": { "long": ["Sugar had its moment today"] }
   },
   "sodium": {
-   "within": { "long": ["The salt shaker is behaving"] },
-   "over": { "long": ["One salty day, not a trend"] }
+   "within": { "long": ["The salt shaker is behaving"] }
   },
   "potassium": {
    "behind": { "long": ["Bananas, this is your moment"], "short": ["Paging all bananas"] },
-   "onPace": { "long": ["The bananas have this handled"] },
+   "onPace": { "long": ["The bananas like these numbers"] },
    "met": { "long": ["The bananas can stand down"] }
   },
   "calcium": {
@@ -136,8 +130,8 @@ let widgetLines = #"""
   },
   "vitaminD": {
    "behind": { "long": ["Some sunshine is still on order"] },
-   "onPace": { "long": ["Sunny, with steady vitamin D"] },
-   "met": { "long": ["Sunshine: accounted for"] }
+   "onPace": { "long": ["Vitamin D: brightening up"] },
+   "met": { "long": ["Vitamin D met. Shades optional."] }
   }
  },
  "pairs": {
@@ -185,21 +179,16 @@ let widgetLines = #"""
     "All goals met. Print the certificate.",
     "All goals met. Alert the press."
    ],
-   "short": ["Clean sweep!"],
-   "fallback": ["All goals met"]
+   "short": ["Clean sweep!", "All goals met"]
   },
   "onTrack": {
-   "long": ["All goals on track. No notes.", "All goals on track. Suspicious."],
-   "short": ["All goals on track"],
-   "fallback": ["All on track"]
+   "long": ["Nothing behind, nothing over", "Nothing behind, nothing over. Suspicious"],
+   "short": ["Nothing behind"]
   },
-  "toGo": {
-   "long": ["The to-eat list is wide open"],
-   "short": ["Goals still open"]
-  }
+  "toGo": { "short": ["Goals still open"] }
  },
  "empty": {
-  "any": { "short": ["What’s cooking?", "What’d you eat?", "Nothing logged yet"] },
+  "any": { "short": ["What’s cooking?", "What’d you eat?", "Nothing logged yet"], "fallback": ["Log a bite?"] },
   "morning": {
    "long": [
     "First entry in pajamas? Absolutely.",
@@ -228,9 +217,9 @@ let widgetLines = #"""
    "long": [
     "Log {slot} while it’s fresh?",
     "{slot} didn’t log itself. Rude.",
-    "{slot} is a mystery. Log it?",
+    "{slot}: a mystery. Log it?",
     "{slot} roll call! Log it?",
-    "{slot} hasn’t made the log yet"
+    "Still no {slot} in the log"
    ],
    "short": ["Log {slot}?"],
    "fallback": ["Meal to log?"]
