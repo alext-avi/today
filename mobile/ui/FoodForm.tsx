@@ -4,6 +4,7 @@ import {
   Pressable,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { catalog, keys, shown, type Nutrient, type Values } from "../nutrients";
@@ -125,10 +126,13 @@ function Stepper({
   measure: Measure;
   change: (amount: string) => void;
 }) {
-  const { s, ink, dim, stack, surface, border } = useTheme();
+  const { s, ink, dim, surface, soft, border } = useTheme();
+  const input = React.useRef<TextInput>(null);
+  const { fontScale } = useWindowDimensions();
   const locked = useContext(Locked);
   const { amount, unit } = measure;
   const named = unitName(unit, positive(amount) ? numeric(amount) : 1);
+  const below = named.length > 8 || (fontScale > 1.3 && named.length > 3);
   const step = (direction: 1 | -1, sign: string, label: string) => {
     const next =
       !locked && positive(amount)
@@ -146,15 +150,18 @@ function Stepper({
             servingText({ amount: next!, unit }),
           );
         }}
-        style={({ pressed }) => [
-          s.circle,
-          { width: 54, height: 54, borderRadius: 18 },
-          pressed && { opacity: 0.6 },
-        ]}
+        style={({ pressed }) => ({
+          width: 46,
+          minHeight: 44,
+          alignSelf: "stretch",
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: pressed ? soft : "transparent",
+        })}
       >
         <Text
           maxFontSizeMultiplier={1.5}
-          style={[s.section, { color: next === null ? dim : ink }]}
+          style={{ fontSize: 22, color: next === null ? dim : ink }}
         >
           {sign}
         </Text>
@@ -164,37 +171,46 @@ function Stepper({
   return (
     <View style={{ gap: 7 }}>
       <Text style={s.small}>Amount</Text>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+      <View
+        testID="portion-stepper"
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          backgroundColor: surface,
+          borderRadius: 12,
+          borderWidth: 1,
+          borderColor: border,
+          overflow: "hidden",
+        }}
+      >
         {step(-1, "−", "Decrease amount")}
-        <View
-          style={[
-            {
-              backgroundColor: surface,
-              borderColor: border,
-              borderWidth: 1,
-              borderRadius: 14,
-              paddingVertical: 4,
-            },
-            {
-              flex: 1,
-              minWidth: 0,
-              paddingHorizontal: 6,
-              flexDirection: stack || named.length > 8 ? "column" : "row",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 4,
-            },
-          ]}
+        <View style={{ width: 1, height: 20, backgroundColor: border }} />
+        <Pressable
+          accessible={false}
+          disabled={locked}
+          onPress={() => input.current?.focus()}
+          style={{
+            flex: 1,
+            minHeight: 44,
+            flexDirection: below ? "column" : "row",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: below ? 0 : 4,
+            paddingHorizontal: 6,
+            paddingVertical: 2,
+          }}
         >
           <TextInput
+            ref={input}
             style={{
               color: ink,
-              fontSize: 17,
-              minWidth: 48,
-              minHeight: 44,
-              width: Math.min(140, Math.max(48, amount.length * 12 + 12)),
-              flexShrink: 1,
-              maxWidth: "100%",
+              fontSize: 16,
+              fontWeight: "600",
+              width:
+                Math.max(16, Math.min(11, amount.length) * 11 + 4) *
+                Math.min(fontScale, 2),
+              minWidth: 16,
+              maxWidth: named && !below ? "65%" : "100%",
               textAlign: "center",
               padding: 0,
             }}
@@ -212,9 +228,9 @@ function Stepper({
           {!!named && (
             <Text
               style={[
-                s.bold,
+                s.small,
                 {
-                  color: dim,
+                  fontSize: below ? 12 : 14,
                   flexShrink: 1,
                   maxWidth: "100%",
                   textAlign: "center",
@@ -224,7 +240,8 @@ function Stepper({
               {named}
             </Text>
           )}
-        </View>
+        </Pressable>
+        <View style={{ width: 1, height: 20, backgroundColor: border }} />
         {step(1, "+", "Increase amount")}
       </View>
     </View>

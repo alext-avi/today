@@ -403,7 +403,33 @@ for (const colorScheme of ["light", "dark"] as const)
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(320);
+      const stepper = page.getByTestId("portion-stepper");
+      expect((await stepper.boundingBox())!.height).toBeLessThanOrEqual(48);
       await page.screenshot({ path: info.outputPath("small.png") });
+      await page.getByTestId("Amount").fill("2");
+      await page.getByTestId("Amount").blur();
+      const number = page.getByTestId("Amount");
+      const label = stepper.getByText("servings", { exact: true });
+      expect((await label.boundingBox())!.x).toBeGreaterThan(
+        (await number.boundingBox())!.x,
+      );
+      await stepper.screenshot({ path: info.outputPath("short.png") });
+      await button(page, "Unit, serving").click();
+      await page.getByRole("radio", { name: "Custom", exact: true }).click();
+      await field(page, "Unit name").fill("small wedge");
+      await page.getByTestId("Amount").fill("1.5");
+      await stepper.scrollIntoViewIfNeeded();
+      expect((await stepper.boundingBox())!.height).toBeLessThanOrEqual(48);
+      await page.getByTestId("Amount").blur();
+      const long = stepper.getByText("small wedge", { exact: true });
+      const amountBox = (await number.boundingBox())!;
+      expect((await long.boundingBox())!.y).toBeGreaterThanOrEqual(
+        amountBox.y + amountBox.height - 1,
+      );
+      await long.click();
+      await expect(page.getByTestId("Amount")).toBeFocused();
+      await page.getByTestId("Amount").blur();
+      await stepper.screenshot({ path: info.outputPath("compact.png") });
     },
   );
 
