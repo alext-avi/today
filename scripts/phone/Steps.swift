@@ -119,18 +119,30 @@ final class Steps: XCTestCase {
   private func hittable(_ found: XCUIElementQuery) -> XCUIElement? {
     found.allElementsBoundByIndex.first { $0.exists && $0.isHittable }
   }
-  // Two of them in view at once, such as two widgets, for "need" and "time" with " x2" at the end.
-  private func both(_ name: String) -> Bool {
-    let found = matches(name)
+  // For see, need and time. "nackly x2" is two of them in view, not counting app icons, which
+  // is how to tell widgets from the app. "Airplane Mode = off" is a switch.
+  private func shows(_ name: String) -> Bool {
+    let parts = name.components(separatedBy: " = ")
+    let many = name.hasSuffix(" x1") ? 1 : name.hasSuffix(" x2") ? 2 : 0
+    if parts.count == 1 && many == 0 { return find(matches(name)) != nil }
     let end = Date().addingTimeInterval(patience)
     repeat {
-      if found.allElementsBoundByIndex.filter({ $0.exists && $0.isHittable }).count > 1 { return true }
+      if many > 0 {
+        let found = matches(String(name.dropLast(3))).allElementsBoundByIndex
+        // One widget can have the same label on several layers, in the same place.
+        let places = found.filter { $0.exists && $0.elementType != .icon && $0.isHittable }
+          .map { $0.frame }
+        if many == 1 ? !places.isEmpty : places.contains(where: { !$0.intersects(places[0]) }) {
+          return true
+        }
+      } else if let state = hittable(named(app.switches, parts[0]))?.value as? String,
+        state == (parts[1] == "on" ? "1" : "0")
+      {
+        return true
+      }
       Thread.sleep(forTimeInterval: 0.2)
     } while Date() < end
     return false
-  }
-  private func shows(_ name: String) -> Bool {
-    name.hasSuffix(" x2") ? both(String(name.dropLast(3))) : find(matches(name)) != nil
   }
   // Also waits for a page that is still sliding away.
   private func find(_ found: XCUIElementQuery, within: Double? = nil) -> XCUIElement? {
@@ -196,13 +208,8 @@ final class Steps: XCTestCase {
         predicate: NSPredicate(format: "value == %@", wanted), object: element)
       XCTAssertEqual(
         XCTWaiter.wait(for: [turned], timeout: patience), .completed, "Didn't turn: \(line)")
-    case "switch":
-      guard let element = find(named(app.switches, rest)) else {
-        return XCTFail("Can't be tapped: \(line)")
-      }
-      element.tap()
     case "hold": press(rest) { $0.press(forDuration: 1.5) }
-    case "see": XCTAssertNotNil(find(matches(rest)), "Not on the screen: \(line)")
+    case "see": XCTAssert(shows(rest), "Not on the screen: \(line)")
     // time widget = pattern is a see that also reports how long it took.
     case "time":
       let (name, pattern) = try pair()
@@ -214,16 +221,8 @@ final class Steps: XCTestCase {
       XCTAssert(
         matches(rest).firstMatch.waitForNonExistence(timeout: patience),
         "Still on the screen: \(line)")
-    // What this case can't do without. Missing, it's skipped and not failed.
-    // need Export food diary = on is for a switch.
-    case "need":
-      if rest.contains(" = ") {
-        let (name, state) = try pair()
-        let element = find(named(app.switches, name))
-        if element?.value as? String != (state == "on" ? "1" : "0") { try skip(line) }
-      } else if !shows(rest) {
-        try skip(line)
-      }
+    // What the phone may lack. Missing, it's skipped and not failed.
+    case "need": if !shows(rest) { try skip(line) }
     // From here on, the case has changed something that its last steps must put back.
     case "changes":
       changed = true
@@ -257,12 +256,12 @@ final class Steps: XCTestCase {
         let old = (field.value as? String ?? "").count
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old) + text)
       }
-      XCTAssertEqual(field.value as? String, text, "Not typed: \(line)")
+      XCTAssert(field.value as? String == text, "Not typed: \(line)")
     // holds Food = Test soup looks at what is in a field.
     case "holds":
       let (name, text) = try pair()
       let field = scroll(named(app.textFields, name), line)
-      XCTAssertEqual(field.value as? String, text, "Not in the field: \(line)")
+      XCTAssert(field.value as? String == text, "Not in the field: \(line)")
     case "scroll": scroll(matches(rest), line)
     case "swipe":
       switch rest {

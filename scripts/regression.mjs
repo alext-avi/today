@@ -1,4 +1,4 @@
-// Checks the app on the real test iPhone, and on an Android emulator once the app runs there.
+// Checks the app on the real test iPhone. Android joins once its app is on main.
 //   npm run regression -- [--platform ios|android|all] [--suite smoke,diary] [--installed]
 // Without --suite, the files changed since origin/main choose. docs/regression.md has the rest.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -21,7 +21,7 @@ export const suites = [...new Set(Object.values(all).flatMap((c) => c.suites))];
 const limit = 180;
 
 // Any change to the app runs the smoke suite, and these add their own.
-const areas = [
+export const areas = [
   [/^mobile\/(App\.tsx|diary\.ts)$/, ["diary", "targets", "lifecycle"]],
   [/^mobile\/(portion\.ts|ui\/FoodForm)/, ["diary"]],
   [/^mobile\/ui\/MealSlots/, ["diary"]],
@@ -95,7 +95,8 @@ export function outcomes(log) {
   return found;
 }
 // Steps that finish the clean-up of cases that never did theirs, such as after a power cut.
-// One that hasn't had its turn yet stays as it is.
+// One that hasn't had its turn yet stays as it is. Each keeps the number of its own run, so
+// that two of the same case don't mix.
 export function recovery(text, log) {
   const found = outcomes(log);
   return text
@@ -110,7 +111,7 @@ export function recovery(text, log) {
       if (clean !== false) return [];
       return [
         [
-          waits ? title : "case recover-" + id,
+          waits ? title : `case recover-${id}-${keeps.test?.match(/\d+$/)}`,
           ...Object.entries(keeps).map(
             ([name, value]) => `set ${name} = ${value}`,
           ),
@@ -196,60 +197,80 @@ export function markdown(report) {
   return lines.join("\n");
 }
 
-// One phone, several worktrees. phone.py lets only one of them use it, and this.
-const journal = join(tmpdir(), "today-regression.json");
-
-// Runs under phone.py, which sets TODAY_PHONE and APPLE_TEAM_ID and keeps the phone's turn.
-function phone(dir, asked, installed) {
-  const { device, wired } = connected();
-  const result = { device, cases: [] };
-  const save = () =>
-    writeFileSync(join(dir, "phone.json"), JSON.stringify(result));
+// Everything that happens while this run has the phone. `tools` are the real ones below.
+export function phone(asked, installed, tools) {
+  const { device, wired } = tools.connected();
   const [ids, away] = reachable(asked, wired);
-  if (!ids.length) {
-    result.cases = away;
-    return save();
-  }
-  const say = (text) => console.log(text);
-  if (!installed) {
-    say("Building and installing the app.");
-    const built = spawnSync("npm", ["run", "build:phone"], {
-      cwd: join(root, "mobile"),
-      stdio: "inherit",
-      timeout: 40 * 60_000,
-    });
-    if (built.status !== 0) {
-      result.cases = unavailable(asked, "the app didn't build or install");
-      return save();
-    }
-  }
-  let first = "";
-  if (existsSync(journal)) {
-    const old = JSON.parse(readFileSync(journal, "utf8"));
-    const kept = existsSync(old.log);
-    first = recovery(old.text, kept ? readFileSync(old.log, "utf8") : "");
-    if (!kept) result.left = "Its log is gone, so look for meals named Test.";
-  }
-  const number = 10000 + Math.floor(Math.random() * 80000);
-  const text = [first, script(ids, number)].filter(Boolean).join("\n");
+  const old = tools.journal.read();
+  const first = old ? recovery(old.text, old.log) : "";
+  if (!ids.length && !first) return { device, cases: away };
+  if (!installed && !tools.build())
+    return {
+      device,
+      cases: unavailable(asked, "the app didn't build or install"),
+    };
+  const text = [first, script(ids, tools.number)].filter(Boolean).join("\n");
+  tools.journal.write(text);
+  const log = tools.run(text, ids.length);
+  // Until every clean-up is done, the next run needs to know.
+  if (!recovery(text, log)) tools.journal.remove();
+  const left = !first
+    ? ""
+    : recovery(first, log)
+      ? "Cleaning it up failed. Look at the phone."
+      : old.day !== tools.day && /^while meal-/m.test(first)
+        ? `It ran on ${old.day}, and a day that is over can't be changed. Its meals may still be there.`
+        : "";
+  return {
+    device,
+    cases: [...results(ids, log), ...away],
+    ...(left && { left }),
+  };
+}
+
+function realTools(dir) {
   const name = dir.split("/").at(-1) + "-steps";
   const log = join(root, "mobile/artifacts/phone", name, "log.txt");
-  writeFileSync(journal, JSON.stringify({ log, text }), { mode: 0o600 });
-  say(`Running ${ids.length} cases on the phone.`);
-  spawnSync("bash", [join(root, "scripts/phone.sh"), name], {
-    input: text,
-    stdio: ["pipe", "inherit", "inherit"],
-    env: { ...process.env, STEPS_LIMIT: String(limit) },
-    // Every case at its longest, its clean-up, and Xcode's own start and end.
-    timeout: (ids.length * (limit + 60) + 300) * 1000,
-  });
-  const seen = existsSync(log) ? readFileSync(log, "utf8") : "";
-  result.cases = [...results(ids, seen), ...away];
-  const left = recovery(text, seen);
-  if (first && recovery(first, seen))
-    result.left ??= "Cleaning it up failed. Look at the phone.";
-  if (!left) rmSync(journal, { force: true });
-  save();
+  // One phone, several worktrees. phone.py lets only one of them use it, and this.
+  const journal = join(tmpdir(), "today-regression.json");
+  const read = (file) => (existsSync(file) ? readFileSync(file, "utf8") : "");
+  const day = new Date().toLocaleDateString("en-CA");
+  return {
+    connected,
+    day,
+    number: 10000 + Math.floor(Math.random() * 80000),
+    journal: {
+      read() {
+        const old = read(journal) && JSON.parse(read(journal));
+        return old && { ...old, log: read(old.log) };
+      },
+      write: (text) =>
+        writeFileSync(journal, JSON.stringify({ log, day, text }), {
+          mode: 0o600,
+        }),
+      remove: () => rmSync(journal, { force: true }),
+    },
+    build() {
+      console.log("Building and installing the app.");
+      const built = spawnSync("npm", ["run", "build:phone"], {
+        cwd: join(root, "mobile"),
+        stdio: "inherit",
+        timeout: 40 * 60_000,
+      });
+      return built.status === 0;
+    },
+    run(text, count) {
+      console.log(`Running ${count} cases on the phone.`);
+      spawnSync("bash", [join(root, "scripts/phone.sh"), name], {
+        input: text,
+        stdio: ["pipe", "inherit", "inherit"],
+        env: { ...process.env, STEPS_LIMIT: String(limit) },
+        // Together with the build, less than the 90 minutes that phone.py allows.
+        timeout: 45 * 60_000,
+      });
+      return read(log);
+    },
+  };
 }
 
 function connected() {
@@ -279,6 +300,9 @@ function connected() {
   }
 }
 
+// Why phone.py didn't run anything, if it says so.
+export const notAvailable = (output) =>
+  output.match(/^PHONE NOT AVAILABLE: (.*)\.$/m)?.[1];
 function iphone(ids, dir, installed) {
   const platform = {
     platform: "ios",
@@ -300,8 +324,8 @@ function iphone(ids, dir, installed) {
     { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
   );
   process.stdout.write(ran.stdout);
-  const why = ran.stdout.match(/^PHONE NOT AVAILABLE: (.*)\.$/m);
-  if (why) return no(why[1]);
+  const why = notAvailable(ran.stdout);
+  if (why) return no(why);
   const file = join(dir, "phone.json");
   if (!existsSync(file))
     return {
@@ -311,41 +335,12 @@ function iphone(ids, dir, installed) {
   return { ...platform, ...JSON.parse(readFileSync(file, "utf8")) };
 }
 
-// The app's own Android flow is one test, so every case that it covers shares its result.
-export function android(ids, { scripts, emulator, run }, cases = all) {
-  const covered = ids.filter((id) => cases[id].android);
-  const why = !scripts["test:android"]
-    ? "the Android app isn't on this branch"
-    : !emulator
-      ? "the Today_Preview emulator isn't running on this Mac"
-      : "";
-  const passed = covered.length && !why && run();
-  return {
-    platform: "android",
-    device: "Android emulator",
-    cases: ids.map((id) => {
-      const reason =
-        why || (cases[id].android ? "" : "not written for Android yet");
-      if (reason) return unavailable([id], reason, undefined, cases)[0];
-      return {
-        id,
-        title: cases[id].title,
-        status: passed ? "passed" : "failed",
-        ...(!passed && { reason: "see the output of npm run test:android" }),
-      };
-    }),
-  };
-}
-function emulatorRuns() {
-  const sdk =
-    process.env.ANDROID_HOME ?? join(homedir(), "Library/Android/sdk");
-  const name = spawnSync(
-    join(sdk, "platform-tools/adb"),
-    ["-s", "emulator-5580", "emu", "avd", "name"],
-    { encoding: "utf8", timeout: 20_000 },
-  );
-  return /^Today_Preview\s/.test(name.stdout ?? "");
-}
+// #127 brings the emulator, its demo server and a flow. Running that belongs here once it's on main.
+export const android = (ids) => ({
+  platform: "android",
+  device: "Android emulator",
+  cases: unavailable(ids, "the Android app isn't on this branch"),
+});
 
 function main() {
   const { values } = parseArgs({
@@ -367,7 +362,12 @@ function main() {
   };
   const picked = values.case && named(values.case, Object.keys(all), "case");
   if (values["on-phone"])
-    return phone(values["on-phone"], picked, values.installed);
+    return writeFileSync(
+      join(values["on-phone"], "phone.json"),
+      JSON.stringify(
+        phone(picked, values.installed, realTools(values["on-phone"])),
+      ),
+    );
   const [platform] = named(
     values.platform,
     ["all", "ios", "android"],
@@ -380,7 +380,13 @@ function main() {
     : values.suite
       ? named(values.suite, suites, "suite")
       : suitesFor(
-          git("diff", "--name-only", "origin/main").split("\n").filter(Boolean),
+          [
+            git("diff", "--name-only", "--merge-base", "origin/main"),
+            git("ls-files", "--others", "--exclude-standard"),
+          ]
+            .join("\n")
+            .split("\n")
+            .filter(Boolean),
         );
   const ids = picked ?? casesIn(chosen);
   if (values.list || !ids.length)
@@ -403,21 +409,7 @@ function main() {
   };
   if (platform !== "android")
     report.platforms.push(iphone(ids, dir, values.installed));
-  if (platform !== "ios")
-    report.platforms.push(
-      android(ids, {
-        scripts: JSON.parse(readFileSync(join(root, "mobile/package.json")))
-          .scripts,
-        emulator: emulatorRuns(),
-        run: () =>
-          0 ===
-          spawnSync("npm", ["run", "test:android"], {
-            cwd: join(root, "mobile"),
-            stdio: "inherit",
-            timeout: 15 * 60_000,
-          }).status,
-      }),
-    );
+  if (platform !== "ios") report.platforms.push(android(ids));
   writeFileSync(join(dir, "report.json"), JSON.stringify(report, null, 2));
   writeFileSync(join(dir, "report.md"), markdown(report) + "\n");
   console.log(`\n${markdown(report)}\n\nSaved in ${dir}`);

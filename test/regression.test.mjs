@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   android,
-  casesIn,
+  areas,
   exitCode,
   markdown,
+  notAvailable,
+  phone,
   reachable,
   recovery,
   results,
@@ -20,7 +22,6 @@ const two = {
   meal: {
     title: "A meal",
     suites: ["smoke"],
-    android: true,
     steps: "read calories = *\nchanges\ntap Log\nfinally\nremove {test}",
   },
   widget: { title: "A widget", suites: ["widgets"], steps: "need Calories" },
@@ -61,9 +62,16 @@ test("a change chooses the suites for what it touches", () => {
   assert.deepEqual(suitesFor(["scripts/phone/Steps.swift"]), suites);
 });
 
-test("every suite that a change can choose has cases", () => {
-  for (const suite of suites) assert.ok(casesIn([suite]).length, suite);
-  assert.ok(casesIn(["smoke"]).length < casesIn(suites).length);
+test("a change can choose only suites that exist, and all of them", () => {
+  const named = new Set(areas.flatMap(([, names]) => names));
+  assert.deepEqual([...named].sort(), [...suites].sort());
+  assert.deepEqual(suitesFor(["mobile/App.tsx"]), [
+    "smoke",
+    "diary",
+    "targets",
+    "lifecycle",
+    "accessibility",
+  ]);
 });
 
 test("every step in a case is one that the phone knows, and clean-up can find its meals", () => {
@@ -166,19 +174,19 @@ test("an interrupted run is cleaned up by the next, and by the one after if that
   );
   assert.equal(
     first,
-    "case recover-meal\nset test = Test 10000\nset calories = 1,240\nchanges\nfinally\nremove {test}",
+    "case recover-meal-10000\nset test = Test 10000\nset calories = 1,240\nchanges\nfinally\nremove {test}",
   );
   const next = [first, text].join("\n");
   assert.equal(recovery(next, ""), first);
   assert.equal(
     recovery(
       next,
-      "@@ case recover-meal\n@@ keep test = Test 10000\n@@ keep calories = 1,240\n@@ changes",
+      "@@ case recover-meal-10000\n@@ keep test = Test 10000\n@@ keep calories = 1,240\n@@ changes",
     ),
     first,
   );
   assert.equal(
-    recovery(next, "@@ case recover-meal\n@@ changes\n@@ clean"),
+    recovery(next, "@@ case recover-meal-10000\n@@ changes\n@@ clean"),
     "",
   );
   assert.equal(recovery(text, passed), "");
@@ -209,30 +217,91 @@ test("something that didn't run is never counted as passed", () => {
   assert.equal(code("unavailable", "failed"), 1);
 });
 
-test("Android says what is missing, and runs its flow once it can", () => {
-  const status = (options) =>
-    android(["meal", "widget"], options, two).cases.map((c) => [
-      c.status,
-      c.reason,
-    ]);
-  const never = () => assert.fail("It ran");
-  const missing = "the Android app isn't on this branch";
-  assert.deepEqual(status({ scripts: {}, emulator: true, run: never }), [
-    ["unavailable", missing],
-    ["unavailable", missing],
-  ]);
-  const scripts = { "test:android": "x" };
-  assert.match(
-    status({ scripts, emulator: false, run: never })[0][1],
-    /emulator isn't running/,
+// A phone that keeps what it was told, with a log for each run.
+function fake({ wired = true, old, logs = [], day = "2027-01-02" } = {}) {
+  const tools = {
+    number: 10000,
+    day,
+    ran: [],
+    saved: old,
+    connected: () => ({ device: "iPhone", wired }),
+    build: () => true,
+    run(text) {
+      tools.ran.push(text);
+      return (tools.saved.log = logs.shift() ?? "");
+    },
+    journal: {
+      read: () => tools.saved,
+      write: (text) => (tools.saved = { text, day, log: "" }),
+      remove: () => (tools.saved = undefined),
+    },
+  };
+  return tools;
+}
+const meal = Object.keys(cases)[0];
+const offline = "lifecycle-offline";
+const cut = `@@ case ${meal}\n@@ keep test = Test 10000\n@@ changes`;
+
+test("a phone on Wi-Fi is never sent the offline case", () => {
+  const wireless = fake({ wired: false });
+  const { cases: found } = phone([meal, offline], true, wireless);
+  assert.doesNotMatch(wireless.ran.join(), /Airplane Mode = on/);
+  assert.equal(found.find((c) => c.id === offline).status, "unavailable");
+  const alone = fake({ wired: false });
+  phone([offline], true, alone);
+  assert.deepEqual(alone.ran, []);
+  const cabled = fake();
+  phone([offline], true, cabled);
+  assert.match(cabled.ran[0], /Airplane Mode = on/);
+});
+
+test("the next run finishes what a cut-off one left, and then forgets it", () => {
+  const tools = fake({ logs: [cut] });
+  phone([meal], true, tools);
+  assert.ok(tools.saved);
+  const id = `recover-${meal}-10000`;
+  // Cut off again before its turn came, then cleaned up.
+  const again = fake({
+    old: tools.saved,
+    logs: [
+      "",
+      `@@ case ${id}\n@@ keep test = Test 10000\n@@ changes\n@@ clean`,
+    ],
+  });
+  assert.match(phone([meal], true, again).left, /failed/);
+  assert.match(again.ran[0], new RegExp(`^case ${id}\n`));
+  assert.ok(again.saved);
+  assert.equal(phone([meal], true, again).left, undefined);
+  assert.match(again.ran[1], new RegExp(`^case ${id}\n`));
+  assert.equal(again.saved, undefined);
+});
+
+test("a meal from a day that is over is reported, not forgotten", () => {
+  const id = `recover-${meal}-10000`;
+  const tools = fake({
+    day: "2027-01-03",
+    old: { text: script([meal], 10000), day: "2027-01-02", log: cut },
+    logs: [`@@ case ${id}\n@@ changes\n@@ clean`],
+  });
+  assert.match(phone([meal], true, tools).left, /2027-01-02/);
+});
+
+test("a build that fails runs nothing and keeps the last run's record", () => {
+  const old = { text: script([meal], 10000), day: "2027-01-02", log: cut };
+  const tools = { ...fake(), build: () => false };
+  tools.journal.read = () => old;
+  const { cases: found } = phone([meal], false, tools);
+  assert.equal(found[0].status, "unavailable");
+  assert.deepEqual(tools.ran, []);
+});
+
+test("phone.py's reason reaches the report, and Android is never a pass", () => {
+  assert.equal(
+    notAvailable("x\nPHONE NOT AVAILABLE: its screen is locked.\n"),
+    "its screen is locked",
   );
-  const other = ["unavailable", "not written for Android yet"];
-  assert.deepEqual(status({ scripts, emulator: true, run: () => true }), [
-    ["passed", undefined],
-    other,
-  ]);
-  const [failed] = status({ scripts, emulator: true, run: () => false });
-  assert.equal(failed[0], "failed");
+  assert.equal(notAvailable("Running 2 cases on the phone.\n"), undefined);
+  assert.equal(exitCode({ platforms: [android([meal])] }), 3);
 });
 
 test("the report says which device and commit, and every reason", () => {

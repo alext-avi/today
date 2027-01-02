@@ -7,7 +7,8 @@ open ${app}
 see Food diary
 read calories,goal = * / *
 read logged = * logged`;
-// {test} is a name that no other run uses, such as "Test 48151".
+// {test} is a name that no other run uses, such as "Test 48151". What follows "finally" must
+// not expect the totals from before: an interrupted run is cleaned up later, maybe on another day.
 const add = (food, calories, protein) => `tap *Quick add
 field Food = {test} ${food}
 field Calories · kcal = ${calories}
@@ -25,13 +26,10 @@ const removed = `quit ${app}
 open ${app}
 see Food diary
 ${remove("meal-{test}*")}`;
-const restored = `${removed}
-see {calories} / {goal}
-see {logged} logged`;
 // Up to the question whether to log it. Siri listens for only about five seconds.
 const told = `home
 siri Log a meal in nackly
-need What did you eat*
+see What did you eat*
 siri {test} broth
 see How many calories*
 siri 140 calories
@@ -44,8 +42,6 @@ export const cases = {
   "diary-meal": {
     title: "Log, change and delete a meal, and see the totals follow",
     suites: ["smoke", "diary"],
-    // The flow in mobile/.maestro/android-preview.yaml covers the same.
-    android: true,
     steps: `${fresh}
 changes
 ${add("soup", 120, 10)}
@@ -69,14 +65,14 @@ see {calories} / {goal}
 see {logged} logged
 gone meal-{test} soup
 finally
-${restored}`,
+${removed}`,
   },
   "widget-follows": {
     title: "The Home Screen widget shows a new meal, and its removal",
     suites: ["smoke", "widgets"],
     steps: `${fresh}
 home
-need Calories
+need nackly x1
 patience 90
 see {calories} / {goal}
 open ${app}
@@ -93,14 +89,14 @@ see {calories} / {goal}
 home
 time widget after a removal = {calories} / {goal}
 finally
-${restored}`,
+${removed}`,
   },
   "widgets-together": {
     title: "Two widgets both show a new meal",
     suites: ["widgets"],
     steps: `${fresh}
 home
-need Calories x2
+need nackly x2
 patience 90
 time both widgets before = {calories} / {goal} x2
 open ${app}
@@ -111,7 +107,7 @@ see {calories+170} / {goal}
 home
 time both widgets after a new meal = {calories+170} / {goal} x2
 finally
-${restored}`,
+${removed}`,
   },
   "diary-two-foods": {
     title: "Two foods add up, and deleting one keeps the other",
@@ -132,7 +128,7 @@ see {calories+150} / {goal}
 see {protein+9} / * g
 scroll meal-{test} beans
 finally
-${restored}`,
+${removed}`,
   },
   "diary-slot": {
     title: "Move a meal to a slot",
@@ -151,7 +147,7 @@ scroll {test} bread, Lunch · *
 scroll Settings
 see {calories+90} / {goal}
 finally
-${restored}`,
+${removed}`,
   },
   "diary-favorite": {
     title: "Save a favorite, log it again and remove it from the list",
@@ -172,7 +168,7 @@ tap Log meal
 see {calories+420} / {goal}
 see {logged+2} logged
 finally
-${restored}
+${removed}
 tap Regulars
 while {test} favorite
 scroll {test} favorite
@@ -185,12 +181,19 @@ gone Edit regular meal
 end`,
   },
   "diary-regular-foods": {
-    title: "A regular with several foods logs each of them",
+    title: "A regular with two foods logs each of them",
     suites: ["diary"],
-    // Only a chat app can save one, so the test account needs it beforehand.
+    // Only a chat app can save one. docs/regression.md says how to give the account this one.
     steps: `${fresh}
 tap Regulars
-need Review foods`,
+need Test regular
+under Test regular = Review foods
+changes
+tap Log 2 foods
+see {calories+150} / {goal}
+see {logged+2} logged
+finally
+${removed.replaceAll("{test}*", "Test regular *")}`,
   },
   "targets-calories": {
     title: "Change the calorie goal, and the app and widget agree",
@@ -205,11 +208,10 @@ scroll Save goals
 tap Save goals
 see {calories} / {goal+100}
 home
-need Calories
+need nackly x1
 patience 90
 time widget after a new goal = {calories} / {goal+100}
 finally
-open ${app}
 quit ${app}
 open ${app}
 tap Settings
@@ -217,10 +219,10 @@ tap Goals
 field Calories · kcal = {base}
 scroll Save goals
 tap Save goals
-see {calories} / {goal}`,
+gone Save goals`,
   },
   "targets-nutrient": {
-    title: "Add a nutrient goal, unpin it and remove it",
+    title: "Add a nutrient goal that isn't pinned, and remove it",
     suites: ["targets"],
     steps: `${fresh}
 tap Settings
@@ -238,6 +240,10 @@ tap Save goals
 see Fiber
 see * / 25 g
 shot fiber
+tap Settings
+tap Goals
+scroll Pin fiber to widget
+see Pin fiber to widget = off
 finally
 quit ${app}
 open ${app}
@@ -249,8 +255,7 @@ tap Remove fiber
 end
 scroll Save goals
 tap Save goals
-see Protein
-gone Fiber`,
+gone Save goals`,
   },
   "health-export": {
     title: "A meal reaches Apple Health and leaves it again",
@@ -282,7 +287,7 @@ see {calories} / {goal}
 open com.apple.Health
 gone 137, *
 finally
-${restored}`,
+${removed}`,
   },
   "siri-read": {
     title: "Siri reads the calories that the app shows",
@@ -290,7 +295,6 @@ ${restored}`,
     steps: `${fresh}
 home
 siri Check my calories in nackly
-need Calories. *
 see Calories. {calories} kcal logged. *
 shot siri`,
   },
@@ -307,7 +311,7 @@ open ${app}
 see {calories+140} / {goal}
 see {logged+1} logged
 finally
-${restored}`,
+${removed}`,
   },
   "siri-cancel": {
     title: "A no to Siri logs nothing",
@@ -322,7 +326,7 @@ open ${app}
 see {calories} / {goal}
 see {logged} logged
 finally
-${restored}`,
+${removed}`,
   },
   "lifecycle-background": {
     title: "The diary is the same after the background and a cold start",
@@ -354,10 +358,8 @@ see {calories} / {goal}
 ${add("noodles", 160, 7)}
 tap Log meal
 patience 30
-see Log meal
+see Connection lost. *
 shot offline
-tap Log meal
-see Log meal
 ${airplane("off")}
 wait 10
 open ${app}
@@ -371,14 +373,22 @@ see {logged+1} logged
 finally
 ${airplane("off")}
 wait 5
-${restored}`,
+${removed}`,
   },
   "accessibility-labels": {
-    title: "Every control has a name and is large enough to touch",
+    title: "Controls have their names, and Apple's audit finds nothing",
     suites: ["accessibility"],
+    // The audit accepts an icon's own name, so it doesn't notice a button that lost its label.
     steps: `${fresh}
+see Settings
+see Regulars
+see Pantry
 audit
 tap *Quick add
+see Close
+see Decrease amount
+see Increase amount
+see Cancel
 see Log meal
 audit`,
   },
