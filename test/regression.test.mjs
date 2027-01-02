@@ -8,7 +8,6 @@ import {
   markdown,
   notAvailable,
   phone,
-  reachable,
   recovery,
   results,
   script,
@@ -97,6 +96,12 @@ test("every step in a case is one that the phone knows, and clean-up can find it
       id,
     );
     assert.equal(lines.includes("changes"), lines.includes("finally"), id);
+    // It may run on a later day, when the totals are different.
+    assert.doesNotMatch(
+      steps.split(/^finally$/m)[1] ?? "",
+      /^see \{(?!test\})/m,
+      id,
+    );
     for (const food of steps.matchAll(/^field Food = (.*)$/gm))
       assert.match(food[1], /^\{test\} /, id);
     // A goal or meal is only ever saved after "changes".
@@ -164,8 +169,11 @@ ${line("failed")}`;
 });
 
 test("an interrupted run is cleaned up by the next, and by the one after if that stops too", () => {
-  const text = script(["meal", "widget"], 10000, two);
-  assert.match(text, /^case meal\nset test = Test 10000\n/);
+  const text = script(["meal", "widget"], 10000, "2027-01-02", two);
+  assert.match(
+    text,
+    /^case meal\nset test = Test 10000\nset day = 2027-01-02\n/,
+  );
   assert.match(text, /^case widget\nset test = Test 10001$/m);
   // Its name and what it kept come back, and only its clean-up runs.
   const first = recovery(
@@ -196,14 +204,6 @@ test("an interrupted run is cleaned up by the next, and by the one after if that
 test("nothing turns on Airplane Mode while the Mac reaches the phone over Wi-Fi", () => {
   for (const [id, { steps, cable }] of Object.entries(cases))
     assert.equal(!!cable, /^turn Airplane Mode = on$/m.test(steps), id);
-  const ids = ["lifecycle-background", "lifecycle-offline"];
-  const [run, away] = reachable(ids, false);
-  assert.deepEqual(run, ["lifecycle-background"]);
-  assert.deepEqual(
-    away.map((c) => [c.id, c.status]),
-    [["lifecycle-offline", "unavailable"]],
-  );
-  assert.deepEqual(reachable(ids, true), [ids, []]);
 });
 
 test("something that didn't run is never counted as passed", () => {
@@ -232,7 +232,7 @@ function fake({ wired = true, old, logs = [], day = "2027-01-02" } = {}) {
     },
     journal: {
       read: () => tools.saved,
-      write: (text) => (tools.saved = { text, day, log: "" }),
+      write: (text) => (tools.saved = { text, log: "" }),
       remove: () => (tools.saved = undefined),
     },
   };
@@ -240,7 +240,7 @@ function fake({ wired = true, old, logs = [], day = "2027-01-02" } = {}) {
 }
 const meal = Object.keys(cases)[0];
 const offline = "lifecycle-offline";
-const cut = `@@ case ${meal}\n@@ keep test = Test 10000\n@@ changes`;
+const cut = `@@ case ${meal}\n@@ keep test = Test 10000\n@@ keep day = 2027-01-02\n@@ changes`;
 
 test("a phone on Wi-Fi is never sent the offline case", () => {
   const wireless = fake({ wired: false });
@@ -276,22 +276,36 @@ test("the next run finishes what a cut-off one left, and then forgets it", () =>
   assert.equal(again.saved, undefined);
 });
 
-test("a meal from a day that is over is reported, not forgotten", () => {
+test("a meal from a day that is over is reported, however many runs the clean-up takes", () => {
   const id = `recover-${meal}-10000`;
   const tools = fake({
     day: "2027-01-03",
-    old: { text: script([meal], 10000), day: "2027-01-02", log: cut },
-    logs: [`@@ case ${id}\n@@ changes\n@@ clean`],
+    old: { text: script([meal], 10000, "2027-01-02"), log: cut },
+    logs: ["", `@@ case ${id}\n@@ changes\n@@ clean`],
   });
+  assert.match(phone([meal], true, tools).left, /2027-01-02.* failed/);
   assert.match(phone([meal], true, tools).left, /2027-01-02/);
+  assert.equal(tools.saved, undefined);
+  assert.equal(phone([meal], true, tools).left, undefined);
+});
+
+test("a cut-off run whose log is gone is reported", () => {
+  const text = script([meal], 10000, "2027-01-02");
+  const gone = fake({ old: { text } });
+  assert.match(phone([meal], true, gone).left, /log is gone/);
+  // A clean-up that never had its turn doesn't need the log.
+  const waiting = fake({ old: { text: recovery(text, cut) } });
+  phone([meal], true, waiting);
+  assert.match(waiting.ran[0], /^case recover-/);
 });
 
 test("a build that fails runs nothing and keeps the last run's record", () => {
-  const old = { text: script([meal], 10000), day: "2027-01-02", log: cut };
+  const old = { text: script([meal], 10000, "2027-01-02"), log: cut };
   const tools = { ...fake(), build: () => false };
   tools.journal.read = () => old;
-  const { cases: found } = phone([meal], false, tools);
+  const { cases: found, left } = phone([meal], false, tools);
   assert.equal(found[0].status, "unavailable");
+  assert.match(left, /still waiting/);
   assert.deepEqual(tools.ran, []);
 });
 

@@ -51,13 +51,17 @@ export const casesIn = (names, cases = all) =>
     cases[id].suites.some((suite) => names.includes(suite)),
   );
 
-// The text for phone.sh. `number` makes the names of this run's meals its own.
-export const script = (ids, number, cases = all) =>
+// The text for phone.sh. `number` makes the names of this run's meals its own. The day is
+// for a clean-up that comes later.
+export const script = (ids, number, day, cases = all) =>
   ids
     .map((id, i) =>
-      [`case ${id}`, `set test = Test ${number + i}`, cases[id].steps].join(
-        "\n",
-      ),
+      [
+        `case ${id}`,
+        `set test = Test ${number + i}`,
+        `set day = ${day}`,
+        cases[id].steps,
+      ].join("\n"),
     )
     .join("\n");
 
@@ -149,11 +153,11 @@ export const unavailable = (ids, reason, status = "unavailable", cases = all) =>
   ids.map((id) => ({ id, title: cases[id].title, status, reason }));
 
 // Leaves out the cases that would cut off a phone that isn't on a cable.
-export function reachable(ids, wired, cases = all) {
-  const away = wired ? [] : ids.filter((id) => cases[id].cable);
+function reachable(ids, wired) {
+  const away = wired ? [] : ids.filter((id) => all[id].cable);
   return [
     ids.filter((id) => !away.includes(id)),
-    unavailable(away, "the phone isn't on a cable", undefined, cases),
+    unavailable(away, "the phone isn't on a cable"),
   ];
 }
 
@@ -202,29 +206,44 @@ export function phone(asked, installed, tools) {
   const { device, wired } = tools.connected();
   const [ids, away] = reachable(asked, wired);
   const old = tools.journal.read();
-  const first = old ? recovery(old.text, old.log) : "";
-  if (!ids.length && !first) return { device, cases: away };
+  const first = old ? recovery(old.text, old.log ?? "") : "";
+  const over = first
+    .split(/^(?=case )/m)
+    .filter((part) => /^while meal-/m.test(part))
+    .map((part) => part.match(/^set day = (.*)$/m)?.[1])
+    .filter((day) => day && day !== tools.day);
+  const warnings = [
+    old &&
+      old.log === undefined &&
+      /^case (?!recover-)/m.test(old.text) &&
+      "Its log is gone, so look for meals named Test, and check the goals and pins.",
+    over.length &&
+      `It ran on ${over.join(" and ")}, and a day that is over can't be changed. Its meals may still be there.`,
+  ].filter(Boolean);
+  const left = (waiting) => {
+    const text = [...warnings, first && waiting].filter(Boolean).join(" ");
+    return text && { left: text };
+  };
+  if (!ids.length && !first) return { device, cases: away, ...left() };
   if (!installed && !tools.build())
     return {
       device,
       cases: unavailable(asked, "the app didn't build or install"),
+      ...left("Its clean-up is still waiting."),
     };
-  const text = [first, script(ids, tools.number)].filter(Boolean).join("\n");
+  const text = [first, script(ids, tools.number, tools.day)]
+    .filter(Boolean)
+    .join("\n");
   tools.journal.write(text);
   const log = tools.run(text, ids.length);
   // Until every clean-up is done, the next run needs to know.
   if (!recovery(text, log)) tools.journal.remove();
-  const left = !first
-    ? ""
-    : recovery(first, log)
-      ? "Cleaning it up failed. Look at the phone."
-      : old.day !== tools.day && /^while meal-/m.test(first)
-        ? `It ran on ${old.day}, and a day that is over can't be changed. Its meals may still be there.`
-        : "";
   return {
     device,
     cases: [...results(ids, log), ...away],
-    ...(left && { left }),
+    ...left(
+      recovery(first, log) && "Cleaning it up failed. Look at the phone.",
+    ),
   };
 }
 
@@ -233,7 +252,8 @@ function realTools(dir) {
   const log = join(root, "mobile/artifacts/phone", name, "log.txt");
   // One phone, several worktrees. phone.py lets only one of them use it, and this.
   const journal = join(tmpdir(), "today-regression.json");
-  const read = (file) => (existsSync(file) ? readFileSync(file, "utf8") : "");
+  const read = (file) =>
+    existsSync(file) ? readFileSync(file, "utf8") : undefined;
   const day = new Date().toLocaleDateString("en-CA");
   return {
     connected,
@@ -245,7 +265,7 @@ function realTools(dir) {
         return old && { ...old, log: read(old.log) };
       },
       write: (text) =>
-        writeFileSync(journal, JSON.stringify({ log, day, text }), {
+        writeFileSync(journal, JSON.stringify({ log, text }), {
           mode: 0o600,
         }),
       remove: () => rmSync(journal, { force: true }),
@@ -268,7 +288,7 @@ function realTools(dir) {
         // Together with the build, less than the 90 minutes that phone.py allows.
         timeout: 45 * 60_000,
       });
-      return read(log);
+      return read(log) ?? "";
     },
   };
 }

@@ -12,23 +12,23 @@ npm run regression -- --list                         # what would run
 
 It builds and installs the app first, and waits up to 20 minutes for the phone's turn. Count on 10 to 15 minutes for the build, 1 minute for Xcode and about 1 minute for each case. The build and the cases have time limits that end before the phone's turn does.
 
-| Suite | Checks |
-| --- | --- |
-| smoke | One meal from start to finish, and the widget following it |
-| diary | Two foods, slots, favorites, a regular with two foods |
-| targets | Calorie and nutrient goals, and pins |
-| widgets | One and two Home Screen widgets after a new meal, with the time it took |
-| health | A meal in Apple Health, and its removal |
-| siri | Reading totals, and logging with a yes and a no |
-| lifecycle | Background, cold start, and a meal saved once after going offline |
-| accessibility | Names, touch sizes, large text, light and dark |
+| Suite         | Checks                                                                  |
+| ------------- | ----------------------------------------------------------------------- |
+| smoke         | One meal from start to finish, and the widget following it              |
+| diary         | Two foods, slots, favorites, a regular with two foods                   |
+| targets       | Calorie and nutrient goals, and pins                                    |
+| widgets       | One and two Home Screen widgets after a new meal, with the time it took |
+| health        | A meal in Apple Health, and its removal                                 |
+| siri          | Reading totals, and logging with a yes and a no                         |
+| lifecycle     | Background, cold start, and a meal saved once after going offline       |
+| accessibility | Names, touch sizes, large text, light and dark                          |
 
 `areas` in `scripts/regression.mjs` says which changes choose which suites. Changes to only the Worker, tests or documents need none. The phone uses the live server, so a change to `worker/` isn't on it: the integration test covers that.
 
 What a case needs beforehand, or else it's skipped:
 
 - **Widgets:** nackly widgets on the first Home Screen page. `widgets-together` needs two that show calories.
-- **A regular with two foods:** ask a chat app that is connected to the test account to save a regular named "Test regular", with "Test regular rice" (100 kcal) and "Test regular beans" (50 kcal).
+- **A regular with two foods:** ask a chat app that is connected to the test account to save a regular named "Test regular", with "Test regular rice" (100 kcal) and "Test regular beans" (50 kcal). Keep that name for this: the clean-up removes today's meals that start with it.
 - **Slots and goals:** a slot named Lunch, a protein goal and no fiber goal.
 - **Offline:** the phone on a cable. Airplane Mode over Wi-Fi also cuts off the Mac.
 
@@ -38,13 +38,13 @@ Siri must be turned on for nackly. Otherwise its cases fail.
 
 `report.md` goes into the pull request's test plan. It and `report.json` are in `mobile/artifacts/phone/regression-<time>/`. Neither holds anything that was on the screen. Pictures and the log do, in the folder beside it that ends in `-steps`, so look before you share one.
 
-| Result | Means | Do |
-| --- | --- | --- |
-| passed | Every step worked | |
-| failed | The app did something else than the step says | Fix it and run again. It holds the pull request back |
-| skipped | The phone lacks what the case needs, such as a widget | List it under "Not tested" |
-| unavailable | No phone or emulator, no cable for the offline case, or the app isn't on Android yet | List it under "Not tested" |
-| interrupted | The test stopped halfway, such as when the phone disconnected | Run it again |
+| Result      | Means                                                                                | Do                                                   |
+| ----------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| passed      | Every step worked                                                                    |                                                      |
+| failed      | The app did something else than the step says                                        | Fix it and run again. It holds the pull request back |
+| skipped     | The phone lacks what the case needs, such as a widget                                | List it under "Not tested"                           |
+| unavailable | No phone or emulator, no cable for the offline case, or the app isn't on Android yet | List it under "Not tested"                           |
+| interrupted | The test stopped halfway, such as when the phone disconnected                        | Run it again                                         |
 
 The command exits with 0 when everything passed or was skipped, 1 for a failure or something left behind, 2 for a wrong option and 3 when something didn't run. Until Android can run, `--platform all` gives at least 3. Use `--platform ios` for the phone's own answer.
 

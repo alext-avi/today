@@ -189,6 +189,7 @@ tap Regulars
 need Test regular
 under Test regular = Review foods
 changes
+scroll Log 2 foods
 tap Log 2 foods
 see {calories+150} / {goal}
 see {logged+2} logged
