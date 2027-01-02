@@ -54,8 +54,8 @@ struct Header {
       case "Within": key = "within"
       // "Nearing" also covers a total that is only ahead of pace, far from the limit.
       case "Nearing":
-        key = quantity(t.total, t.unit) == quantity(t.amount, t.unit)
-          ? "at" : t.total >= t.amount * 0.8 ? "near" : "ahead"
+        key = t.total < t.amount * 0.8 ? "ahead"
+          : quantity(t.total, t.unit) == quantity(t.amount, t.unit) ? "at" : "near"
       case "Over": key = "over"
       default: return nil
       }

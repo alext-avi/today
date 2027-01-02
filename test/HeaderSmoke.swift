@@ -145,6 +145,10 @@ import Foundation
     for (calories, state) in [(1300, "ahead"), (1600, "near"), (1999, "near"), (2000, "at")] {
       precondition(header(day([], calories: calories)).subjects[0].state == state)
     }
+    // Both of these round to 1 g, but it is less than half the limit.
+    let small = DailyTarget(
+      key: "fat", direction: "max", amount: 1.4, total: 0.6, unknown: 0, pinned: true)
+    precondition(header(day([small], calories: 200)).subjects.last { $0.id == "fat" }!.state == "ahead")
     var water = day([goal("protein", 0)], calories: 0)
     water.hasEntries = true
     precondition(group(water) == "toGo")
