@@ -128,6 +128,14 @@ test("meal cards follow diary time, keep independent toggles through refresh and
     page.getByText("85 kcal · 0 g logged", { exact: true }),
   ).toBeVisible();
   await expect(page.getByTestId("meal-Apple")).toBeVisible();
+  // A card that empties and fills again on the same day stays collapsed.
+  const wrap = data.entries[2];
+  wrap.slotId = "am";
+  await page.clock.fastForward(65000);
+  await expect(card(page, "Midday")).toHaveCount(0);
+  wrap.slotId = "lunch";
+  await page.clock.fastForward(65000);
+  await expect(card(page, "Midday")).toHaveAttribute("aria-expanded", "false");
   data.day = "2026-12-29";
   data.asOf = "2026-12-29T05:01:00.000Z";
   data.entries = [meal("New meal", "lunch", "00:01", 10, 0)];

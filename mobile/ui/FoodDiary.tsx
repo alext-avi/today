@@ -79,15 +79,18 @@ const nutrients = (meal: Entry, room: number) =>
 function MealCard({
   group,
   zone,
+  expanded,
+  toggle,
   edit,
 }: {
   group: Section;
   zone: string;
+  expanded: boolean;
+  toggle: () => void;
   edit: Edit;
 }) {
   const { s, stack, dim } = useTheme();
   const { width, fontScale } = useWindowDimensions();
-  const [expanded, setExpanded] = useState(true);
   const { name, entries } = group;
   const count = entries.length + (entries.length === 1 ? " item" : " items");
   const total = subtotal(entries);
@@ -100,7 +103,7 @@ function MealCard({
         }
         aria-expanded={expanded}
         accessibilityLabel={name + ", " + count + ", " + total.label}
-        onPress={() => setExpanded((value) => !value)}
+        onPress={toggle}
         style={{
           minHeight: 48,
           paddingVertical: 14,
@@ -202,6 +205,12 @@ export function FoodDiary({
   edit: Edit;
 }) {
   const { s } = useTheme();
+  // Kept here, so a card that empties and fills again stays as it was.
+  const [collapsed, setCollapsed] = useState<(string | null)[]>([]);
+  const toggle = (id: string | null) =>
+    setCollapsed((ids) =>
+      ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id],
+    );
   return (
     <View style={{ gap: 12 }}>
       <View style={s.row}>
@@ -217,6 +226,8 @@ export function FoodDiary({
               key={group.id === null ? "other" : "slot-" + group.id}
               group={group}
               zone={diary.zone}
+              expanded={!collapsed.includes(group.id)}
+              toggle={() => toggle(group.id)}
               edit={edit}
             />
           ))
