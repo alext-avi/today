@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 
-test("widget sees totals only and the HealthKit change feed needs the session", async ({
+test("widget sees only totals and header data and the HealthKit change feed needs the session", async ({
   request,
 }) => {
   const owner = { authorization: "Bearer demo" };
@@ -13,6 +13,8 @@ test("widget sees totals only and the HealthKit change feed needs the session", 
     request.get("/v1/" + path, { headers });
   const today = await (await read("today", owner)).json();
   const summary = await (await read("widget", widget)).json();
+  expect(summary.hasEntries).toBe(today.entries.length > 0);
+  expect(summary.missingSlots).toEqual([]);
   expect(summary.calories).toBe(today.calories);
   expect(summary.protein).toBe(today.protein);
   expect(summary).not.toHaveProperty("entries");

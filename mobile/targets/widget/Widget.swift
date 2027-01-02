@@ -7,6 +7,7 @@ struct Entry: TimelineEntry {
   let summary: Summary?
   // The day ended while signed in, which is not the same as having no account.
   var rollover = false
+  var preferred: [String] = []
 }
 // Lets the server ask iOS to refresh the widget after a change made elsewhere. The
 // push carries nothing. The timeline below still refreshes without it.
@@ -46,6 +47,35 @@ private func reportTimeline(_ id: UUID, _ request: URLRequest, result: String, s
   }.resume()
 }
 struct Provider: TimelineProvider {
+  var selected: [String]? = nil
+
+  // Remember the subject, never the words or slot name. A new reminder or a
+  // newly eligible group shouldn't displace a still-valid choice. Each row
+  // count can win ViewThatFits. Carry picks through the timeline in date order.
+  private static let lock = NSLock()
+  private func timelineEntries(_ dates: [Date], _ summary: Summary?, _ context: Context, save: Bool = true) -> [Entry] {
+    guard let summary, let defaults = UserDefaults(suiteName: group) else {
+      return dates.map { Entry(date: $0, summary: summary) }
+    }
+    let widget = widgetKey(context.family, selected)
+    let ids = WidgetChoices.current.ids
+    let key = widgetKey(context.family, selected?.compactMap { ids[$0] })
+    Self.lock.lock()
+    defer { Self.lock.unlock() }
+    var plans = defaults.dictionary(forKey: "widgetHeaders") as? [String: Data] ?? [:]
+    let previous = plans[key].flatMap { try? JSONDecoder().decode(HeaderPlan.self, from: $0) }
+    let plan = HeaderPlan(dates: dates, summary: summary, widget: widget, selected: selected ?? [],
+      capacity: capacity(context.family), previous: previous)
+    if save, !ids.isEmpty, ids == WidgetChoices.current.ids,
+      let data = try? JSONEncoder().encode(plan) {
+      plans[key] = data
+      defaults.set(plans, forKey: "widgetHeaders")
+    }
+    return dates.map { Entry(date: $0, summary: summary, preferred: plan.picks(at: $0)) }
+  }
+  func snapshot(_ context: Context) -> Entry {
+    timelineEntries([Date()], SummaryStore().cached(), context, save: false)[0]
+  }
   func placeholder(in context: Context) -> Entry {
     Entry(
       date: Date(),
@@ -56,7 +86,7 @@ struct Provider: TimelineProvider {
   func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) {
     completion(
       context.isPreview
-        ? placeholder(in: context) : Entry(date: Date(), summary: SummaryStore().cached()))
+        ? placeholder(in: context) : snapshot(context))
   }
   func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
     Task {
@@ -72,10 +102,8 @@ struct Provider: TimelineProvider {
       let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
       // iOS may refresh much later than asked. Until then, the pace keeps moving, in
       // fewer steps because each one is drawn ahead of time.
-      var entries = (Array(stride(from: 0, through: 60, by: 5)) + [90, 120, 150, 180, 210, 240]).map {
-        now.addingTimeInterval(Double($0) * 60)
-      }
-      .filter { $0 < midnight }.map { Entry(date: $0, summary: s) }
+      let dates = HeaderPlan.dates(from: now, calendar: calendar, until: midnight)
+      var entries = timelineEntries(dates, s, context)
       entries.append(Entry(date: midnight, summary: nil, rollover: s != nil))
       if let (id, request, replaced) = receipt {
         let result = fresh != nil ? "timeline" : (s?.valid(now) == true ? (replaced ? "superseded" : "cached") : "unavailable")
@@ -86,17 +114,23 @@ struct Provider: TimelineProvider {
     }
   }
 }
+private func capacity(_ family: WidgetFamily) -> Int {
+  family == .systemLarge ? 5 : family == .systemMedium ? 2 : 1
+}
+private func widgetKey(_ family: WidgetFamily, _ selected: [String]?) -> String {
+  "\(family.rawValue)." + (selected?.joined(separator: ".") ?? "today")
+}
 struct TodayView: View {
   @AppStorage("appearance", store: UserDefaults(suiteName: group)) private var appearance = "Coast"
   @Environment(\.colorScheme) private var scheme
   private var palette: TodayPalette { TodayPalette(name: appearance, systemDark: scheme == .dark) }
   let entry: Entry
-  var chosen: [String] = []
+  var chosen: [String]? = nil
   @Environment(\.widgetFamily) var family
   @Environment(\.redactionReasons) private var redacted
   @ScaledMetric(relativeTo: .caption) private var mark = 14.0
   // How many nutrients fit beside calories.
-  private var limit: Int { family == .systemLarge ? 5 : family == .systemMedium ? 2 : 1 }
+  private var limit: Int { capacity(family) }
   private var ready: Summary? {
     entry.summary.flatMap {
       ($0.day.isEmpty || $0.valid(entry.date)) && $0.goals != nil ? $0 : nil
@@ -110,6 +144,7 @@ struct TodayView: View {
         content(count, spacing: 16, inner: 6)
         content(count, spacing: 10, inner: 4)
         content(count, spacing: 4, inner: 2)
+        content(count, spacing: 4, inner: 2, allowLine: false)
       }
     }.frame(maxWidth: .infinity, maxHeight: .infinity)
       // Beyond these sizes text is cut off instead of getting easier to read.
@@ -118,47 +153,63 @@ struct TodayView: View {
         palette.background, for: .widget)
   }
   // The pace is only spoken. The bars show it.
-  private func header(_ hidden: Int) -> some View {
-    let pace = ready?.pace(entry.date)
+  private func header(_ hidden: Int, lines: [String]) -> some View {
     // Without goals, the widget asks for them. If that is old news, say so.
     let since = (ready ?? entry.summary.flatMap { $0.valid(entry.date) ? $0 : nil })?.staleSince(
       entry.date)
-    var spoken = pace?.spoken ?? "Today"
-    if hidden > 0 { spoken += ". \(hidden) more pinned in Today" }
+    var spoken = ready?.pace(entry.date) ?? "nackly"
+    if hidden > 0 { spoken += ". \(hidden) more pinned in nackly" }
     if let since { spoken += ". As of " + since.formatted(date: .omitted, time: .shortened) }
-    return HStack(spacing: 4) {
-      SunriseMark(sun: palette.calories, horizon: palette.protein).frame(height: min(mark, 18))
-      Spacer(minLength: 5)
-      if let since { Text("as of \(since, style: .time)") }
-      if hidden > 0 { Text("+\(hidden)").bold() }
-    }.font(.caption2).lineLimit(1).minimumScaleFactor(0.5)
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel(redacted.contains(.privacy) ? "Today" : spoken)
+    let secure = redacted.contains(.privacy)
+    func row(_ line: String?) -> some View {
+      HStack(spacing: 4) {
+        NacklyMark(cursor: palette.calories).frame(height: min(mark, 18))
+        if let line { Text(verbatim: line).fontWeight(.medium).fixedSize() }
+        Spacer(minLength: 0)
+        if let since { Text("as of \(since, style: .time)").minimumScaleFactor(0.5) }
+      }.font(.caption2).lineLimit(1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Header.spoken(line, details: spoken, privateData: secure))
+    }
+    return ViewThatFits(in: .horizontal) {
+      ForEach(secure ? [] : lines, id: \.self) { line in row(line) }
+      row(nil)
+    }
   }
-  private func content(_ count: Int, spacing: CGFloat, inner: CGFloat) -> some View {
+
+  private func lines(_ rows: [DailyTarget], count: Int) -> [String] {
+    guard !redacted.contains(.privacy), let ready,
+      let header = Header(ready, date: entry.date, rows: rows, widget: widgetKey(family, chosen),
+        selected: chosen ?? []),
+      let subject = header.pick(keeping: count < entry.preferred.count ? entry.preferred[count] : nil)
+    else { return [] }
+    return header.choices(subject)
+  }
+
+  private func content(_ count: Int, spacing: CGFloat, inner: CGFloat, allowLine: Bool = true) -> some View {
     VStack(alignment: .leading, spacing: spacing) {
-      let shown = ready?.shown(chosen, limit: count)
-      header(shown?.hidden ?? 0)
+      let shown = ready?.shown(chosen ?? [], limit: count)
+      header(shown?.hidden ?? 0, lines: allowLine ? lines(shown?.rows ?? [], count: count) : [])
       if let s = ready {
-        ForEach(s.shown(chosen, limit: count).rows, id: \.key) { t in
+        ForEach(shown?.rows ?? [], id: \.key) { t in
           let marker = s.marker(t, entry.date)
           VStack(alignment: .leading, spacing: inner) {
             ViewThatFits(in: .horizontal) {
               HStack(spacing: 0) {
                 t.title(redacted).bold()
                 Spacer(minLength: 5)
-                Text(t.amounts)
+                Text(t.amounts(plus: false))
               }
               // As one text, the name and amount shrink together.
-              (t.title(redacted).bold() + Text("  " + t.amounts)).minimumScaleFactor(0.45)
+              (t.title(redacted).bold() + Text("  " + t.amounts(plus: false))).minimumScaleFactor(0.45)
             }.font(.caption).lineLimit(1)
             PaceBar(s, t, marker: marker, palette: palette)
           }
         }
       } else if entry.summary?.needsGoals(entry.date) == true {
-        Text("Open Today to set your goals.").font(.subheadline)
+        Text("Open nackly to set your goals.").font(.subheadline)
       } else {
-        Text("Open Today to refresh your goals.").font(.subheadline)
+        Text("Open nackly to refresh your goals.").font(.subheadline)
       }
     }
   }
@@ -179,7 +230,7 @@ struct TodayWidget: Widget {
   }
   private var configuration: some WidgetConfiguration {
     StaticConfiguration(kind: "TodayWidget", provider: Provider()) { TodayView(entry: $0) }
-      .configurationDisplayName("Today").description("Calories and pinned daily targets.")
+      .configurationDisplayName("nackly").description("Calories and pinned daily targets.")
       .supportedFamilies([.systemSmall, .systemMedium])
   }
 }

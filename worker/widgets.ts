@@ -20,10 +20,20 @@ type Totals = Awaited<ReturnType<ReturnType<typeof diary>["totals"]>>;
 export const widgetInput = z.strictObject({ token: pushToken.nullable() });
 
 // Only what a widget draws, so other changes don't use up its refreshes.
-function digest({ day, zone, calories, goals, targets }: Totals) {
+function digest({
+  day,
+  zone,
+  calories,
+  goals,
+  targets,
+  hasEntries,
+  missingSlots,
+}: Totals) {
   const shown = [
     day,
     zone,
+    hasEntries,
+    hasEntries ? missingSlots?.at(-1) : null,
     calories,
     goals && [
       goals.calories,
@@ -170,7 +180,7 @@ async function forgetPushed(db: D1Database, userId: string, now: number) {
     }>();
   if (!results.length) return;
   const next = digest(
-    await diary(db, userId, results[0].zone, new Date(now)).totals(),
+    await diary(db, userId, results[0].zone, new Date(now)).totals(true),
   );
   // Match that push by time and digest, as Apple may answer meanwhile. Check again
   // too, in case this write is slow and an undo has already been checked.
@@ -260,7 +270,7 @@ export async function refreshWidgets(
       if (!current.has(user_id))
         current.set(
           user_id,
-          diary(db, user_id, zone, new Date(now)).totals().then(digest),
+          diary(db, user_id, zone, new Date(now)).totals(true).then(digest),
         );
       const next = await current.get(user_id)!;
       // Back to what the widget shows: whatever it was told no longer counts.

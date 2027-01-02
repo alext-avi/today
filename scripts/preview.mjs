@@ -144,7 +144,7 @@ createServer(async (req, res) => {
       if (path === "/v1/widget") {
         if (req.headers.authorization !== "Bearer " + tokens.widget)
           return send(401, {});
-        return send(200, await service().totals());
+        return send(200, await service().totals(true));
       }
       const op = path.slice(4);
       if (voiceRoute(op)) {
@@ -213,8 +213,19 @@ createServer(async (req, res) => {
         return send(200, await service().welcomeGoals(JSON.parse(body)));
       if (action === "activity")
         return send(200, await service().saveActivity(JSON.parse(body)));
-      const result = await service().apply(action, JSON.parse(body));
-      return send(200, siri ? asShown(result) : result);
+      const result = await service().apply(
+        action,
+        JSON.parse(body),
+        undefined,
+        false,
+        true,
+      );
+      return send(
+        200,
+        siri
+          ? { ...asShown(result), hasEntries: result.entries.length > 0 }
+          : result,
+      );
     }
     if (persistent) return send(404, {});
     const file =

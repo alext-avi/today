@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { Conflict, diary, schemas, storedSlot } from "./diary.ts";
+import { asShown } from "../mobile/activity.ts";
+import { Conflict, diary, schemas, storedExtras } from "./diary.ts";
 import { decode, values } from "./nutrients.ts";
 
 // Private iPhone transport. These credentials cannot invoke general diary actions.
@@ -14,7 +15,11 @@ export function voiceRoute(name: string): name is Route {
   return Object.hasOwn(voiceRoutes, name);
 }
 const name = schemas.remove_saved.shape.name;
-const food = schemas.save_meal.omit({ name: true, protein: true });
+const food = schemas.save_meal.omit({
+  name: true,
+  protein: true,
+  portion: true,
+});
 const ref = z.strictObject({
   name,
   version: z.string().regex(/^[a-f0-9]{64}$/),
@@ -105,6 +110,7 @@ export function voice(db: D1Database, store: ReturnType<typeof diary>) {
           ...("name" in cmd ? { favorite: cmd.name } : {}),
         });
       }
+      if (!("entries" in result)) throw new Error();
       // A replay acknowledges the original request even after reattribution. One
       // food still in the slot is enough to confirm it.
       const { logged = [] } = result as {
@@ -113,7 +119,8 @@ export function voice(db: D1Database, store: ReturnType<typeof diary>) {
       const inSlot =
         !!cmd.slotId && logged.some((e) => e.slotId === cmd.slotId);
       return {
-        ...(await store.totals()),
+        ...asShown(result),
+        hasEntries: result.entries.length > 0,
         confirmedSlotId: inSlot ? cmd.slotId : null,
       };
     }
@@ -166,7 +173,7 @@ export function voice(db: D1Database, store: ReturnType<typeof diary>) {
               data,
             )
           : sql(
-              `UPDATE OR IGNORE regulars SET name=?2,food=${keepFoods ? "food" : `json_patch(?3,${storedSlot})`} WHERE user_id=?1 AND name=?4 COLLATE BINARY AND version=?5`,
+              `UPDATE OR IGNORE regulars SET name=?2,food=${keepFoods ? "food" : `json_patch(?3,${storedExtras})`} WHERE user_id=?1 AND name=?4 COLLATE BINARY AND version=?5`,
               store.user,
               cmd.name,
               data,

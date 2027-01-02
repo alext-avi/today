@@ -20,12 +20,14 @@ import {
 } from "../mobile/nutrients.ts";
 import {
   asShown,
+  widgetHeader,
   credit,
   levels,
   share,
   type Activity,
   type Level,
 } from "../mobile/activity.ts";
+import { describes, units, type Portion } from "../mobile/portion.ts";
 import {
   clockTime,
   slotId,
@@ -39,7 +41,17 @@ import {
 import { z } from "zod";
 const label = z.string().trim().min(1).max(160);
 const id = z.string().regex(/^[A-Za-z0-9_-]{8,80}$/);
-const food = z
+const portionAmount = z.number().positive().max(1000000).multipleOf(0.001);
+const portion = z.strictObject({
+  amount: portionAmount,
+  unit: z.enum(units),
+  reference: z.strictObject({
+    amount: portionAmount,
+    calories: z.int().min(0).max(50000),
+    nutrients,
+  }),
+});
+const plainFood = z
   .object({
     description: label,
     serving: label,
@@ -49,10 +61,12 @@ const food = z
     estimated: z.boolean(),
   })
   .strict();
+// For one food, from the iPhone app. Chat apps send the text and totals only.
+const food = plainFood.extend({ portion: portion.optional() });
 // Foods eaten or saved together. New actions take the nutrient map only.
 export const MAX_ITEMS = 20;
 const items = z
-  .array(food.omit({ protein: true }))
+  .array(plainFood.omit({ protein: true }))
   .min(1)
   .max(MAX_ITEMS);
 type Item = z.infer<typeof items>[number];
@@ -203,10 +217,65 @@ function localStamps() {
 }
 const fields =
   "id,eaten,description,serving,calories,protein,nutrients,estimated,revision";
-type Meal = Omit<z.infer<typeof schemas.update_meal>, "nutrients"> & {
+type Meal = Omit<
+  z.infer<typeof schemas.update_meal>,
+  "nutrients" | "portion"
+> & {
   eaten: string;
   nutrients: string | null;
+  portion: string | null;
 };
+// A stored food. Leaves the portion out if a client that doesn't know about it has
+// changed the food.
+function current<
+  T extends {
+    serving: string;
+    calories: number;
+    protein?: number;
+    nutrients?: unknown;
+    portion?: unknown;
+  },
+>({ portion: raw, ...row }: T) {
+  const food = decode(row);
+  const { data } = portion.safeParse(
+    typeof raw === "string" ? JSON.parse(raw) : raw,
+  );
+  return {
+    ...food,
+    ...(data && describes(data, food) ? { portion: data } : {}),
+  };
+}
+// A food logged several times, with the newest portion that still fits it.
+function newest<T extends Parameters<typeof current>[0]>(
+  food: T,
+  portions: string,
+) {
+  const logged: { eaten: string; portion: unknown }[] = JSON.parse(portions);
+  logged.sort((a, b) => b.eaten.localeCompare(a.eaten));
+  const portion = logged.find(
+    (m) => current({ ...food, ...m }).portion,
+  )?.portion;
+  return current({ ...food, portion });
+}
+// Chat apps and meal chat read the same from the serving text and totals.
+export function withoutPortions<T extends object>(value: T): T {
+  const { portions, ...rest } = value as Record<string, unknown>;
+  for (const [key, list] of Object.entries(rest))
+    if (Array.isArray(list))
+      rest[key] = list.map((item) => {
+        if (!item || typeof item !== "object") return item;
+        const { portion, ...food } = item;
+        return food;
+      });
+  return rest as T;
+}
+function checkPortion(item: z.infer<typeof food>) {
+  if (
+    item.portion &&
+    !describes(item.portion, { ...item, nutrients: values(item) })
+  )
+    throw new SyntaxError("The portion doesn't match the food");
+}
 // One portion standing for several foods, for clients that show a regular as one
 // line. A nutrient unknown in any item stays unknown in the sum.
 function combine(list: Item[]) {
@@ -236,12 +305,13 @@ function library(rows: Record<string, unknown>[], pantry: boolean) {
   return rows.flatMap((r) => {
     try {
       const raw = JSON.parse(String(r.food));
-      const parsed = schema.parse({ ...raw, name: r.name });
+      const { portion: measured, ...rest } = raw;
+      const parsed = schema.parse({ ...rest, name: r.name });
       const list = pantry || !raw.items ? null : items.parse(raw.items);
       const slot = pantry ? undefined : slotId.safeParse(raw.slotId).data;
       return [
         {
-          ...decode(parsed),
+          ...current({ ...parsed, portion: measured }),
           // Keep nested foods valid inputs for save_items and log_items.
           // Only the outer legacy portion needs a protein placeholder.
           ...(list ? { items: list } : {}),
@@ -302,8 +372,12 @@ async function originalRequest(
 // Regulars may hold rows an older version wrote badly, so test before reading JSON.
 const hasItems =
   "CASE WHEN json_valid(food) THEN json_type(food,'$.items') END IS NOT NULL";
-export const storedSlot =
-  "CASE WHEN json_valid(food) THEN json_object('slotId',json_extract(food,'$.slotId')) ELSE '{}' END";
+const stored = (...fields: string[]) =>
+  `CASE WHEN json_valid(food) THEN json_object(${fields.map((f) => `'${f}',json_extract(food,'$.${f}')`)}) ELSE '{}' END`;
+const storedSlot = stored("slotId");
+// For a change that says nothing about the portion. It is left out when read if it no
+// longer matches.
+export const storedExtras = stored("slotId", "portion");
 // Every statement below is scoped by user_id. Keep it first in each WHERE clause.
 // The goals that apply on the current day, for later. The same goals write nothing.
 export const keepGoals = (
@@ -364,6 +438,7 @@ export function diary(
       calories: item.calories,
       nutrients: values(item),
       estimated: item.estimated,
+      portion: item.portion,
     });
     return change(
       statement,
@@ -386,7 +461,7 @@ export function diary(
       "SELECT key,amount,direction,pinned FROM nutrient_targets WHERE user_id=? ORDER BY rowid",
       user,
     );
-  // Both routes use the same rollup. Only aggregate fields can leave via widget credentials.
+  // Both routes use the same rollup. The widget separately adds logging status and overdue reminder names.
   function summary(
     goals: Record<string, unknown>[],
     rows: Record<string, unknown>[],
@@ -455,25 +530,48 @@ export function diary(
         : null,
     };
   }
-  async function totals() {
-    const [goals, rows, meals] = await db.batch<Record<string, unknown>>([
+  async function totals(widget = false) {
+    const [goals, rows, meals, reminders] = await db.batch<
+      Record<string, unknown>
+    >([
       goalsQuery(),
       targetsQuery(),
       sql(
-        "SELECT calories,protein,nutrients FROM entries WHERE user_id=? AND day=? AND deleted=0",
+        "SELECT calories,protein,nutrients,slot_id AS slotId FROM entries WHERE user_id=? AND day=? AND deleted=0",
         user,
         day,
       ),
+      ...(widget
+        ? [
+            sql(
+              "SELECT id,name,time,remind,remind_at FROM slots WHERE user_id=? AND remind=1 ORDER BY time,name",
+              user,
+            ),
+          ]
+        : []),
     ]);
-    return asShown(
-      summary(
-        goals.results,
-        rows.results,
-        (
-          meals.results as Pick<Meal, "calories" | "protein" | "nutrients">[]
-        ).map(decode),
+    const header: Partial<ReturnType<typeof widgetHeader>> = reminders
+      ? widgetHeader(
+          meals.results,
+          summarize(
+            reminders.results,
+            meals.results,
+            minutesOf(localTime(now, zone)),
+          ),
+        )
+      : {};
+    return {
+      ...header,
+      ...asShown(
+        summary(
+          goals.results,
+          rows.results,
+          (
+            meals.results as Pick<Meal, "calories" | "protein" | "nutrients">[]
+          ).map(decode),
+        ),
       ),
-    );
+    };
   }
   async function today() {
     const [goals, meals, saved, frequent, pantryRows, slotRows, targetRows] =
@@ -482,7 +580,7 @@ export function diary(
         sql(
           "SELECT " +
             fields +
-            ",zone,slot_id AS slotId FROM entries WHERE user_id=? AND day=? AND deleted=0 ORDER BY eaten,id",
+            ",portion,zone,slot_id AS slotId FROM entries WHERE user_id=? AND day=? AND deleted=0 ORDER BY eaten,id",
           user,
           day,
         ),
@@ -491,7 +589,7 @@ export function diary(
           user,
         ),
         sql(
-          "SELECT description,serving,calories,protein,nutrients,estimated FROM entries WHERE user_id=? AND day BETWEEN ? AND ? AND deleted=0 GROUP BY description,serving,calories,protein,nutrients,estimated HAVING count(*)>=2 ORDER BY count(*) DESC,max(eaten) DESC LIMIT 5",
+          "SELECT description,serving,calories,protein,nutrients,estimated,json_group_array(json_object('eaten',eaten,'portion',json(portion))) FILTER (WHERE portion IS NOT NULL) AS portions FROM entries WHERE user_id=? AND day BETWEEN ? AND ? AND deleted=0 GROUP BY description,serving,calories,protein,nutrients,estimated HAVING count(*)>=2 ORDER BY count(*) DESC,max(eaten) DESC LIMIT 5",
           user,
           recent,
           day,
@@ -509,7 +607,7 @@ export function diary(
     const stamp = localStamps();
     const entries = (meals.results as (Meal & { zone: string | null })[]).map(
       ({ zone: logged, ...m }) => ({
-        ...decode(m),
+        ...current(m),
         eaten: stamp(m.eaten, logged ?? zone),
         estimated: !!m.estimated,
       }),
@@ -580,10 +678,16 @@ export function diary(
             ? { ...item, slotId }
             : item,
       ),
-      frequent: frequent.results.map((r) => ({
-        ...decode(r),
-        estimated: !!r.estimated,
+      frequent: (
+        frequent.results as (Omit<Meal, "eaten" | "portion"> & {
+          portions: string;
+        })[]
+      ).map(({ portions, ...m }) => ({
+        ...newest(m, portions),
+        estimated: !!m.estimated,
       })),
+      // Tells the app that it may send one.
+      portions: true,
     };
   }
   const upsert = (t: z.infer<typeof targetSchema>) =>
@@ -617,6 +721,9 @@ export function diary(
     // Chat apps leave the slot out when nobody named one. The iPhone app leaves
     // it out to mean No slot.
     slotByTime = false,
+    // The iPhone app sends when a meal was started, so a form left open past midnight
+    // is saved on its own day.
+    pastDays = false,
   ) {
     switch (action) {
       case "get_today":
@@ -786,15 +893,12 @@ export function diary(
           const prior = library(previous.results, action === "save_pantry")[0];
           if (prior) preserveNutrients(item, prior.nutrients);
         }
+        checkPortion(item);
         // This action can't show or send several foods or a default slot. Keep the
         // slot, and leave replacing the foods to save_items.
         const regular = action === "save_meal";
         const saved = await sql(
-          `INSERT OR REPLACE INTO ${table}(user_id,name,food) SELECT ?1,?2,${
-            regular
-              ? `json_patch(?3,coalesce((SELECT ${storedSlot} FROM regulars WHERE user_id=?1 AND name=?2),'{}'))`
-              : "?3"
-          } WHERE ((SELECT count(*) FROM ${table} WHERE user_id=?1)<100 OR EXISTS(SELECT 1 FROM ${table} WHERE user_id=?1 AND name=?2))${
+          `INSERT OR REPLACE INTO ${table}(user_id,name,food) SELECT ?1,?2,json_patch(?3,coalesce((SELECT ${item.portion ? storedSlot : storedExtras} FROM ${table} WHERE user_id=?1 AND name=?2),'{}')) WHERE ((SELECT count(*) FROM ${table} WHERE user_id=?1)<100 OR EXISTS(SELECT 1 FROM ${table} WHERE user_id=?1 AND name=?2))${
             regular
               ? ` AND NOT EXISTS(SELECT 1 FROM regulars WHERE user_id=?1 AND name=?2 AND ${hasItems})`
               : ""
@@ -847,6 +951,8 @@ export function diary(
       case "log_items":
       case "log_meal": {
         const args = schemas[action].parse(input);
+        if ("portion" in args) checkPortion(args);
+        const anyDay = pastDays && !!args.eaten;
         const original =
           reviewedVersion === undefined
             ? await originalRequest(args)
@@ -862,11 +968,12 @@ export function diary(
         const committed = async () =>
           (
             await sql(
-              "SELECT id FROM entries WHERE user_id=? AND id IN (SELECT value FROM json_each(?)) AND original=? AND day=? AND deleted=0",
+              "SELECT id FROM entries WHERE user_id=? AND id IN (SELECT value FROM json_each(?)) AND original=? AND (day=? OR ?) AND deleted=0",
               user,
               requestIds(),
               original,
               day,
+              +anyDay,
             ).all<{ id: string }>()
           ).results.map((r) => r.id);
         // Midnight or a trip can put a retry on another day than its meal. Say so,
@@ -931,9 +1038,11 @@ export function diary(
           if (prior.length) return reply(prior);
           throw await refuse("Use a shorter request ID for this regular.");
         }
-        const eaten =
-          "eaten" in args && args.eaten ? new Date(args.eaten) : now;
-        if (localDay(eaten, zone) !== day) {
+        let eaten = args.eaten ? new Date(args.eaten) : now;
+        // A phone's clock may be ahead.
+        if (anyDay && eaten > now) eaten = now;
+        const on = localDay(eaten, zone);
+        if (on !== day && !anyDay) {
           // After a trip, today's own meal can fall on another day here.
           const prior = await committed();
           if (prior.length) return reply(prior);
@@ -957,7 +1066,7 @@ export function diary(
         // One statement writes every item or none of them.
         const result = await writeMeal(
           sql(
-            "INSERT INTO entries (user_id,id,day,eaten,description,serving,calories,protein,nutrients,estimated,original,slot_id,zone) SELECT ?1,json_extract(item.value,'$.id'),?2,?3,json_extract(item.value,'$.description'),json_extract(item.value,'$.serving'),json_extract(item.value,'$.calories'),json_extract(item.value,'$.protein'),json_extract(item.value,'$.nutrients'),json_extract(item.value,'$.estimated'),?4,(SELECT id FROM slots WHERE user_id=?1 AND id=?5),?7 FROM json_each(?6) AS item WHERE EXISTS(SELECT 1 FROM users WHERE id=?1 AND zone=?7) AND (?8 IS NULL OR EXISTS(SELECT 1 FROM slots WHERE user_id=?1 AND id=?8)) AND NOT EXISTS(SELECT 1 FROM entries WHERE user_id=?1 AND id IN (SELECT value FROM json_each(?9)))" +
+            "INSERT INTO entries (user_id,id,day,eaten,description,serving,calories,protein,nutrients,estimated,portion,original,slot_id,zone) SELECT ?1,json_extract(item.value,'$.id'),?2,?3,json_extract(item.value,'$.description'),json_extract(item.value,'$.serving'),json_extract(item.value,'$.calories'),json_extract(item.value,'$.protein'),json_extract(item.value,'$.nutrients'),json_extract(item.value,'$.estimated'),json_extract(item.value,'$.portion'),?4,(SELECT id FROM slots WHERE user_id=?1 AND id=?5),?7 FROM json_each(?6) AS item WHERE EXISTS(SELECT 1 FROM users WHERE id=?1 AND zone=?7) AND (?8 IS NULL OR EXISTS(SELECT 1 FROM slots WHERE user_id=?1 AND id=?8)) AND NOT EXISTS(SELECT 1 FROM entries WHERE user_id=?1 AND id IN (SELECT value FROM json_each(?9)))" +
               (favorite
                 ? " AND NOT EXISTS (SELECT 1 FROM regulars WHERE user_id=?1 AND name=?10) AND (SELECT count(*) FROM regulars WHERE user_id=?1)<100"
                 : "") +
@@ -965,7 +1074,7 @@ export function diary(
                 ? " AND EXISTS(SELECT 1 FROM regulars WHERE user_id=?1 AND name=?10 COLLATE BINARY AND version=?11)"
                 : ""),
             user,
-            day,
+            on,
             eaten.toISOString(),
             original,
             slot,
@@ -980,6 +1089,7 @@ export function diary(
                   protein: map.protein ?? 0,
                   nutrients: map,
                   estimated: +p.estimated,
+                  portion: p.portion,
                 };
               }),
             ),
@@ -1032,15 +1142,17 @@ export function diary(
               decode({ nutrients: raw }).nutrients,
             );
         }
+        if (replacement) checkPortion(replacement);
         const update = replacement
           ? [
-              "description=?,serving=?,calories=?,protein=?,nutrients=?,estimated=?",
+              "description=?,serving=?,calories=?,protein=?,nutrients=?,estimated=?,portion=coalesce(?,portion)",
               replacement.description,
               replacement.serving,
               replacement.calories,
               values(replacement).protein ?? 0,
               JSON.stringify(values(replacement)),
               +replacement.estimated,
+              replacement.portion ? JSON.stringify(replacement.portion) : null,
             ]
           : ["deleted=1"];
         const favorite = replacement?.favorite;

@@ -248,6 +248,7 @@ public final class TodayModule: Module {
           [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
         } + [query]
       // Signing in or out always sends an empty snapshot first.
+      if json.isEmpty { defaults.removeObject(forKey: "widgetHeaders") }
       defaults.set(
         WidgetChoices.next(WidgetChoices.current.ids, signedIn: !json.isEmpty),
         forKey: WidgetChoices.storageKey)

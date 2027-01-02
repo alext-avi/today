@@ -253,12 +253,17 @@ test("grams are shown whole", () => {
   // Multiplied, 14.5 comes out as 14.499999999999998.
   assert.equal(shown((580 / 2000) * 50, "g"), "15");
   assert.equal(shownGap(20, (580 / 2000) * 50, "g"), "5");
-  assert.equal(shownTotal(0.7 * 10 + 0.1 * 30, "g", 1), "10+");
-  assert.equal(shownTotal((0.1 + 0.7) * 10, "g", 1), "8+");
+  assert.equal(shownTotal(0.7 * 10 + 0.1 * 30, "g", 1), "10");
+  assert.equal(shownTotal((0.1 + 0.7) * 10, "g", 1), "8");
   // At least 29 is known, not 30.
-  assert.equal(shownTotal(29.6, "g", 1), "29+");
+  assert.equal(shownTotal(29.6, "g", 1), "29");
   assert.equal(shownTotal(29.6, "g", 0), "30");
-  assert.equal(shownTotal(0.3, "g", 1), "0+");
+  assert.equal(shownTotal(0.3, "g", 1), "0");
+  assert.equal(shownTotal(29.6, "g", 3), "29");
+  for (const unit of ["g", "mg", "µg"])
+    assert.equal(shownTotal(0, unit, 2), "0", "nothing known in " + unit);
+  assert.equal(shownTotal(1.44, "mg", 1), "1.44");
+  assert.equal(shownTotal(1200.5, "µg", 2), "1,200.5");
   assert.equal(shown(1.44, "mg"), "1.44");
   assert.equal(shown(1200.44, "mg"), "1,200.44");
   assert.equal(shownGap(10.49, 10.01, "mg"), "0.48");

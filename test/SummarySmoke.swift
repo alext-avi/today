@@ -43,7 +43,7 @@ struct SummarySmoke {
     }
     let new = try summary("null")
     precondition(new.needsGoals(now))
-    for notice in ["Syncing…", "Couldn’t refresh. Showing last sync.", "Open Today on iPhone to refresh."] {
+    for notice in ["Syncing…", "Couldn’t refresh. Showing last sync.", "Open nackly on iPhone to refresh."] {
       precondition(!new.needsGoals(now, refreshNotice: notice))
     }
     precondition(!new.needsGoals(now.addingTimeInterval(86400)))
@@ -120,6 +120,17 @@ struct SummarySmoke {
     precondition(quantityTotal((0.1 + 0.7) * 10, "g", unknown: 1) == "8+")
     precondition(quantityTotal(0.3, "g", unknown: 1) == "0+")
     precondition(quantityTotal(29.6, "g", unknown: 1) == "29+")
+    // The Home Screen widgets draw no plus. The bar below the row speaks the unknown count.
+    for (total, unknown, row, shared) in [
+      (12, 0, "12 / 30 g", "12 / 30 g"), (12, 1, "12 / 30 g", "12+ / 30 g"),
+      (12.9, 3, "12 / 30 g", "12+ / 30 g"), (0, 1, "0 / 30 g", "0+ / 30 g"),
+    ] as [(Double, Int, String, String)] {
+      let t = DailyTarget(
+        key: "fiber", direction: "min", amount: 30, total: total, unknown: unknown, pinned: true)
+      precondition(t.amounts(plus: false) == row && t.amounts == shared, "\(total), \(unknown)")
+      let spoken = try bar(active, t, marker: 0.7).spoken
+      precondition(spoken.contains(", Incomplete, \(unknown) unknown.") == (unknown > 0), spoken)
+    }
     // With the phone's own decimal sign.
     let (iron, left) = (1.44.formatted(), 16.56.formatted())
     precondition(detail(18, 1.44, "iron") == ("\(iron) / 18 mg", "Within · \(left) mg left"))
@@ -155,7 +166,7 @@ struct SummarySmoke {
     check(three, ["fiber", "fiber", "iron", "sodium"], 2, ["calories", "fiber"], 0)
     check(three, ["iron", "sodium"], 1, ["calories", "protein"], 2)
     precondition(three.shown(["vitaminD"], limit: 1).rows[1].amounts == "2+ / 10 µg")
-    // Pace in the widget header. Waking hours are 07:00 to 23:00, so half are gone at 15:00.
+    // The pace VoiceOver reads in the widget header. Waking hours are 07:00 to 23:00, so half are gone at 15:00.
     let clock = ISO8601DateFormatter()
     let mid = clock.date(from: "2026-12-28T15:00:00Z")!
     func day(
@@ -176,154 +187,116 @@ struct SummarySmoke {
         key: key, direction: direction, amount: amount, total: total, unknown: unknown,
         pinned: pinned)
     }
-    func pace(
-      _ s: Summary, _ key: String?, _ text: String, _ spoken: String? = nil, at date: Date? = nil
-    ) {
-      // With a key, that metric's own wording. Without one, what a widget speaks.
-      let at = date ?? mid
-      let got =
-        key == nil
-        ? s.pace(at)
-        : s.metrics.first { $0.key == key }.map {
-          HeaderPace($0, label: HeaderPace.label($0.key)!, fraction: s.marker($0, at))
-        }
-      let line = got.map { $0.label + " · " + $0.gap } ?? "none"
-      precondition(line == text, "\(line) is not \(text)")
-      if let spoken { precondition(got?.spoken == spoken, "\(got?.spoken ?? "") is not \(spoken)") }
+    func pace(_ s: Summary, _ spoken: String?, at date: Date? = nil) {
+      let got = s.pace(date ?? mid)
+      precondition(got == spoken, "\(got ?? "none") is not \(spoken ?? "none")")
+    }
+    func least(_ amount: Double, _ total: Double, unknown: Int = 0) -> [DailyTarget] {
+      [goal("protein", "min", amount, total, unknown: unknown)]
+    }
+    func most(_ amount: Double, _ total: Double, unknown: Int = 0) -> [DailyTarget] {
+      [goal("protein", "max", amount, total, unknown: unknown)]
     }
     // The ticket's example: half the calories eaten, 60 g of 140 g.
     let protein = goal("protein", "min", 140, 60)
-    pace(day(1000, [protein]), nil, "Protein pace · 10 g behind", "Protein pace, 10 grams behind")
-    pace(day(1000, [protein]), "protein", "Protein pace · 10 g behind")
+    pace(day(1000, [protein]), "Protein pace, 10 grams behind")
     // Nutrients follow the calories eaten, not the clock: a quarter eaten with half the day gone.
-    pace(day(500, [protein]), nil, "Protein pace · 25 g ahead")
-    pace(day(500, [goal("protein", "min", 140, 20)]), nil, "Protein pace · 15 g behind")
+    pace(day(500, [protein]), "Protein pace, 25 grams ahead")
+    pace(day(500, least(140, 20)), "Protein pace, 15 grams behind")
     // Eating past the budget never asks for more than the whole goal.
-    pace(day(2400, [protein]), nil, "Protein pace · 80 g behind")
-    // Without a pinned protein goal, the default is calories.
-    pace(day(1200, []), nil, "Calorie pace · 200 kcal over pace")
-    pace(
-      day(1200, [goal("protein", "min", 140, 60, pinned: false)]), nil,
-      "Calorie pace · 200 kcal over pace", "Calorie pace, 200 calories over pace")
-    // Calories follow the clock, not what was eaten.
-    pace(day(700, [protein]), "calories", "Calorie pace · 300 kcal under pace")
-    pace(
-      day(700, []), "calories", "Calorie pace · 700 kcal over pace",
-      at: clock.date(from: "2026-12-28T06:00:00Z"))
-    pace(day(2050, []), "calories", "Calorie pace · 50 kcal over limit")
-    pace(day(700, [], direction: "min"), "calories", "Calorie pace · 300 kcal behind")
-    pace(day(1000, []), "calories", "Calorie pace · on pace")
-    // Minimums and maximums.
-    pace(day(1000, [goal("fiber", "min", 30, 20)]), "fiber", "Fiber pace · 5 g ahead")
+    pace(day(2400, [protein]), "Protein pace, 80 grams behind")
     // Protein comes first, wherever it is in the list.
-    pace(day(1000, [goal("fiber", "min", 30, 20), protein]), nil, "Protein pace · 10 g behind")
-    pace(day(1000, [goal("fiber", "min", 30, 30)]), "fiber", "Fiber pace · 15 g ahead")
-    pace(day(1000, [goal("sodium", "max", 2300, 900)]), "sodium", "Sodium pace · 250 mg under pace")
-    pace(day(1000, [goal("sodium", "max", 2300, 1200)]), "sodium", "Sodium pace · 50 mg over pace")
+    pace(day(1000, [goal("fiber", "min", 30, 20), protein]), "Protein pace, 10 grams behind")
+    // Without a pinned protein goal, it's calories, even with another nutrient pinned.
+    pace(day(1200, []), "Calorie pace, 200 calories over pace")
+    pace(day(1200, [goal("fiber", "min", 30, 20)]), "Calorie pace, 200 calories over pace")
     pace(
-      day(1000, [goal("sodium", "max", 2300, 2400)]), "sodium", "Sodium pace · 100 mg over limit",
-      "Sodium pace, 100 milligrams over limit")
-    // Small amounts of mg and µg keep one decimal. Larger ones and grams are whole.
+      day(1200, [goal("protein", "min", 140, 60, pinned: false)]),
+      "Calorie pace, 200 calories over pace")
+    // Calories follow the clock, not what was eaten.
+    pace(day(700, []), "Calorie pace, 300 calories under pace")
     pace(
-      day(1000, [goal("vitaminD", "min", 20, 7.24)]), "vitaminD", "Vitamin D pace · 2.8 µg behind",
-      "Vitamin D pace, 2.8 micrograms behind")
-    pace(day(1000, [goal("fat", "max", 65, 10.1)]), "fat", "Fat pace · 22 g under pace")
-    pace(day(1000, [goal("iron", "min", 18, 8.98)]), "iron", "Iron pace · just behind")
-    pace(day(1000, [goal("iron", "min", 18, 9.02)]), "iron", "Iron pace · on pace")
-    pace(day(1000, [goal("iron", "max", 18, 9.02)]), "iron", "Iron pace · just over pace")
+      day(700, []), "Calorie pace, 700 calories over pace",
+      at: clock.date(from: "2026-12-28T06:00:00Z"))
+    pace(day(2050, []), "Calorie pace, 50 calories over limit")
+    pace(day(2001, []), "Calorie pace, 1 calorie over limit")
+    pace(day(1000, []), "Calorie pace, on pace")
+    pace(day(1005, []), "Calorie pace, 3 calories over pace", at: mid.addingTimeInterval(60))
+    pace(day(700, [], direction: "min"), "Calorie pace, 300 calories behind")
     pace(
-      day(1000, [goal("iron", "max", 18, 9.02, unknown: 1)]), "iron",
-      "Iron pace · just over pace, 1 unknown")
-    pace(day(1000, [goal("iron", "max", 18, 18.001)]), "iron", "Iron pace · 0.001 mg over limit")
-    pace(day(1005, []), nil, "Calorie pace · 3 kcal over pace", at: mid.addingTimeInterval(60))
-    pace(day(1000, [goal("iron", "max", 18, 18.02)]), "iron", "Iron pace · 0.02 mg over limit")
-    pace(day(1000, [goal("iron", "min", 18, 8.98, unknown: 1)]), "iron",
-      "Iron pace · up to 0.1 mg behind")
-    pace(
-      day(1000, [goal("iron", "min", 18, 9, unknown: 1)]), "iron", "Iron pace · on pace or ahead")
-    // The same whole grams as the row below it, and one gram is singular.
-    pace(day(1000, [goal("fat", "max", 65, 75.4)]), "fat", "Fat pace · 10 g over limit")
-    pace(day(1000, [goal("fat", "max", 65.5, 75.4)]), "fat", "Fat pace · 9 g over limit")
-    pace(
-      day(1000, [goal("fat", "max", 65, 65.4)]), "fat", "Fat pace · <1 g over limit",
-      "Fat pace, less than 1 gram over limit")
-    pace(
-      day(1000, [goal("fat", "max", 65, 75.6, unknown: 1)]), "fat", "Fat pace · 10+ g over limit")
-    // Once the day's calories are eaten, what's behind is also what's left.
-    pace(day(2000, [goal("fiber", "min", 30, 18.5)]), "fiber", "Fiber pace · 11 g behind")
-    pace(day(2000, [goal("fiber", "min", 30, 29.5)]), "fiber", "Fiber pace · <1 g behind")
-    pace(day(2000, [goal("fat", "max", 65, 40.5)]), "fat", "Fat pace · 24 g under pace")
-    pace(day(1000, [goal("fiber", "min", 30, 12.7)]), "fiber", "Fiber pace · 2 g behind")
-    pace(day(1000, [goal("fiber", "min", 30, 14.7)]), "fiber", "Fiber pace · just behind")
-    pace(
-      day(1000, [goal("fiber", "min", 30, 14)]), "fiber", "Fiber pace · 1 g behind",
-      "Fiber pace, 1 gram behind")
+      day(2000, [], direction: "min"), "Calorie pace, \(quantity(1000, "kcal")) calories ahead")
     // Outside waking hours.
-    pace(day(0, []), nil, "Calorie pace · on pace", at: clock.date(from: "2026-12-28T06:00:00Z"))
+    pace(day(0, []), "Calorie pace, on pace", at: clock.date(from: "2026-12-28T06:00:00Z"))
     pace(
-      day(1800, []), nil, "Calorie pace · 200 kcal under pace",
+      day(1800, []), "Calorie pace, 200 calories under pace",
       at: clock.date(from: "2026-12-28T23:30:00Z"))
+    // Whole grams, and one gram is singular.
+    pace(day(1000, most(65, 10.1)), "Protein pace, 22 grams under pace")
+    pace(day(1000, most(65, 40)), "Protein pace, 8 grams over pace")
+    pace(day(1000, least(30, 12.7)), "Protein pace, 2 grams behind")
+    pace(day(1000, least(30, 14)), "Protein pace, 1 gram behind")
+    // Too little to say.
+    pace(day(1000, least(30, 14.7)), "Protein pace, just behind")
+    pace(day(1000, least(30, 15.3)), "Protein pace, on pace")
+    pace(day(1000, most(30, 14.7)), "Protein pace, on pace")
+    pace(day(1000, most(30, 15.3)), "Protein pace, just over pace")
+    // Over the limit, the same whole grams as the row below it.
+    pace(day(1000, most(65, 75.4)), "Protein pace, 10 grams over limit")
+    pace(day(1000, most(65.5, 75.4)), "Protein pace, 9 grams over limit")
+    pace(day(1000, most(65, 65.4)), "Protein pace, less than 1 gram over limit")
+    // Once the day's calories are eaten, what's behind is also what's left.
+    pace(day(2000, least(30, 18.5)), "Protein pace, 11 grams behind")
+    pace(day(2000, least(30, 29.5)), "Protein pace, less than 1 gram behind")
+    pace(day(2000, most(65, 40.5)), "Protein pace, 24 grams under pace")
     // Foods with unknown amounts can only raise the total. For a maximum that is bad news.
-    pace(
-      day(1000, [goal("fiber", "min", 30, 5, unknown: 2)]), "fiber",
-      "Fiber pace · up to 10 g behind", "Fiber pace, up to 10 grams behind")
-    pace(
-      day(1000, [goal("fiber", "min", 30, 20, unknown: 2)]), "fiber", "Fiber pace · 5+ g ahead",
-      "Fiber pace, at least 5 grams ahead")
-    pace(
-      day(1000, [goal("sodium", "max", 2300, 900, unknown: 1)]), "sodium",
-      "Sodium pace · 250 mg under, 1 unknown",
-      "Sodium pace, 250 milligrams under, 1 unknown")
-    pace(
-      day(1000, [goal("sodium", "max", 2300, 2400, unknown: 1)]), "sodium",
-      "Sodium pace · 100+ mg over limit")
-    pace(
-      day(1000, [goal("sodium", "max", 2300, 1200, unknown: 1)]), "sodium",
-      "Sodium pace · 50+ mg over pace")
-    pace(
-      day(1000, [goal("fat", "max", 68, 44.6, unknown: 1)]), "fat", "Fat pace · 10+ g over pace")
-    pace(
-      day(1000, [goal("fat", "max", 65, 32.13, unknown: 2)]), "fat",
-      "Fat pace · just under, 2 unknown")
-    pace(
-      day(1000, [goal("iron", "max", 18, 8.98, unknown: 1)]), "iron",
-      "Iron pace · just under, 1 unknown")
+    // They round so that "up to" and "at least" stay true.
+    pace(day(1000, least(30, 5, unknown: 2)), "Protein pace, up to 10 grams behind")
+    pace(day(1000, least(40, 9.6, unknown: 1)), "Protein pace, up to 11 grams behind")
+    pace(day(527, least(30, 7.90496, unknown: 1)), "Protein pace, up to 1 gram behind")
+    pace(day(1000, least(40, 30.8, unknown: 1)), "Protein pace, at least 10 grams ahead")
+    pace(day(1000, least(30, 15, unknown: 1)), "Protein pace, on pace or ahead")
+    pace(day(1000, most(65, 22.1, unknown: 1)), "Protein pace, 10 grams under, 1 unknown")
+    pace(day(1000, most(65, 32.13, unknown: 2)), "Protein pace, just under, 2 unknown")
     // At the maximum's pace already, with more to come.
-    pace(
-      day(1000, [goal("sodium", "max", 2300, 1150, unknown: 1)]), "sodium",
-      "Sodium pace · on pace or over")
-    // An unknown amount rounds so that "up to" and "+" stay true.
-    pace(
-      day(527, [goal("fiber", "min", 30, 7.90496, unknown: 1)]), "fiber",
-      "Fiber pace · up to 1 g behind")
-    pace(
-      day(1000, [goal("fiber", "min", 40, 9.6, unknown: 1)]), "fiber",
-      "Fiber pace · up to 11 g behind")
-    pace(
-      day(1000, [goal("fiber", "min", 40, 30.8, unknown: 1)]), "fiber", "Fiber pace · 10+ g ahead")
-    pace(
-      day(1000, [goal("iron", "min", 18, 8.7, unknown: 1)]), "iron",
-      "Iron pace · up to 0.3 mg behind")
+    pace(day(1000, most(65, 32.5, unknown: 1)), "Protein pace, on pace or over")
+    pace(day(1000, most(65, 32.9, unknown: 1)), "Protein pace, just over pace, 1 unknown")
+    pace(day(1000, most(68, 44.6, unknown: 1)), "Protein pace, at least 10 grams over pace")
+    pace(day(1000, most(65, 75.6, unknown: 1)), "Protein pace, at least 10 grams over limit")
+    pace(day(1000, most(65, 65.4, unknown: 1)), "Protein pace, over limit")
+    // 70.1 - 60.1 is a hair less than 10.
+    pace(day(1000, most(60.1, 70.1, unknown: 1)), "Protein pace, at least 10 grams over limit")
     // 55 g of 100 g at 1,100 of 2,000 kcal is on pace, though 100 * 0.55 is a hair more than 55.
     let exact = goal("protein", "min", 100, 55)
-    pace(day(1100, [exact]), nil, "Protein pace · on pace")
+    pace(day(1100, [exact]), "Protein pace, on pace")
     precondition(exact.state(day(1100, [exact]).proteinFraction) == "On pace")
-    pace(day(1100, [goal("fat", "max", 100, 55)]), "fat", "Fat pace · on pace")
+    pace(day(1100, most(100, 55)), "Protein pace, on pace")
     // 3 * 0.6 is a hair less than 1.8.
     precondition(goal("iron", "max", 3, 1.8).state(day(1200, []).proteinFraction) == "Within")
-    pace(day(2000, [], direction: "min"), "calories", "Calorie pace · " + quantity(1000, "kcal") + " kcal ahead")
-    pace(day(0, [], budget: 0), nil, "none")
+    pace(day(0, [], budget: 0), nil)
+    // No goals yet, the sample in the widget gallery, and a server that sends no targets.
+    func plain(_ date: String, _ goals: Goals?, _ targets: [DailyTarget]? = nil) -> Summary {
+      Summary(
+        day: date, zone: "UTC", asOf: "", calories: 1000, protein: 60, goals: goals,
+        targets: targets)
+    }
+    let goals = Goals(calories: 2000, protein: 140)
+    pace(plain("2026-12-28", nil, [protein]), nil)
+    pace(plain("", goals), "Protein pace, 10 grams behind")
+    pace(plain("2026-12-28", goals), "Protein pace, 10 grams behind")
     // Yesterday's totals say nothing about today.
     let tomorrow = mid.addingTimeInterval(86400)
-    pace(day(1000, [protein]), nil, "none", at: tomorrow)
+    pace(day(1000, [protein]), nil, at: tomorrow)
     // A widget refreshes about every 20 minutes. Only show the time when that stopped.
     let s = day(1000, [])
     precondition(s.staleSince(mid) == nil)
     precondition(s.staleSince(mid.addingTimeInterval(55 * 60 - 1)) == nil)
     precondition(s.staleSince(mid.addingTimeInterval(55 * 60)) == mid)
     precondition(day(1000, [], asOf: "").staleSince(mid) == nil)
-    precondition(HeaderPace.label("calories") == "Calorie pace")
-    precondition(HeaderPace.label("retired") == nil)
+    // Fresh totals can carry older reminders. Use the reminder time only for staleness.
+    let later = mid.addingTimeInterval(55 * 60)
+    let fresh = day(1000, [], asOf: later.ISO8601Format(.init(includingFractionalSeconds: true)))
+    precondition(fresh.staleSince(later) == nil)
+    precondition(fresh.staleSince(later, timestamp: s.asOf) == mid)
     // Two widgets refresh together, and a meal is logged between their requests.
     func answer(_ calories: Int, _ second: Double) -> Summary {
       day(calories, [], asOf: mid.addingTimeInterval(second).ISO8601Format(.init(includingFractionalSeconds: true)))

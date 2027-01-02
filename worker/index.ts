@@ -16,6 +16,7 @@ import {
 import { createMcpHandler } from "agents/mcp/server";
 import { z } from "zod";
 import { authorize, canWrite } from "./auth.ts";
+import { stopPage } from "./pages.ts";
 import {
   account,
   allowed as within,
@@ -306,7 +307,9 @@ const routes = {
             ? 20
             : 0;
       if (budget && !(await within(env, path, from, budget)))
-        return json({ error: "Too many tries. Wait an hour." }, 429);
+        return path === "/authorize"
+          ? stopPage("hour")
+          : json({ error: "Too many tries. Wait an hour." }, 429);
       if (operator) {
         // Issues invites and reads telemetry. It has no route to anyone's diary.
         if (!matches(env.OPERATOR_KEY, bearer(request)))
@@ -418,7 +421,7 @@ const routes = {
             who.kind === "widget" && request.method === "POST"
               ? widgetInput.safeParse(await readJson(request, 1024)).data
               : null;
-          const totals = await store.totals();
+          const totals = await store.totals(true);
           if (who.kind === "widget" && request.method === "POST") {
             const registration =
               device && who.parent
@@ -461,14 +464,20 @@ const routes = {
             // Tells a closed app to stop its hourly updates.
             if (saved.activity?.id !== (input as { id?: string }).id)
               throw new Conflict("Activity isn't counted.");
-            return json(asShown(saved));
+            return json({
+              ...asShown(saved),
+              hasEntries: saved.entries.length > 0,
+            });
           }
           const result = await store.apply(
             path === "/v1/set_target" ? "set_target" : "remove_target",
             input,
           );
           if (!("day" in result)) throw new Error();
-          return json(asShown(result));
+          return json({
+            ...asShown(result),
+            hasEntries: result.entries.length > 0,
+          });
         }
         const me = account(env, who);
         if (path === "/v1/account" && request.method === "GET")
@@ -579,7 +588,15 @@ const routes = {
             return json(await chat(env, input, await store.today()));
           if (Object.hasOwn(schemas, action))
             return json({
-              ...nativeSummary(await store.apply(action as Action, input)),
+              ...nativeSummary(
+                await store.apply(
+                  action as Action,
+                  input,
+                  undefined,
+                  false,
+                  true,
+                ),
+              ),
               chatEnabled: chatOn(env),
               pushAvailable: configured(env),
             });
@@ -589,7 +606,7 @@ const routes = {
       const resource = env.ORIGIN + "/mcp";
       const oauth = authorizationServer(env);
       if (path === "/authorize" || path === "/apple/callback")
-        return await authorize(request, env, oauth.getOAuthApi(env));
+        return await authorize(request, env, oauth.getOAuthApi(env), trace);
       const tools = async (
         req: Request,
         context: ExecutionContext,
@@ -650,7 +667,11 @@ const routes = {
         path.startsWith("/.well-known/oauth-protected-resource")
       ) {
         const api = new OAuthResourceServer({
-          resourceMetadata: { resource, authorization_servers: [env.ORIGIN] },
+          resourceMetadata: {
+            resource,
+            resource_name: "nackly",
+            authorization_servers: [env.ORIGIN],
+          },
           requiredScopes: ["diary:read"],
           // KV can keep accepting a revoked grant for a minute or more, so the
           // connection must also exist in D1 on every request.
@@ -684,7 +705,9 @@ const routes = {
       if (e instanceof TooLarge)
         return json({ error: "Request too large" }, 413);
       if (e instanceof TooMany)
-        return json({ error: "Too many requests. Wait a minute." }, 429);
+        return path === "/authorize" || path === "/apple/callback"
+          ? stopPage("minute")
+          : json({ error: "Too many requests. Wait a minute." }, 429);
       if (e instanceof Denied)
         return json({ error: e.message, code: e.code }, e.status);
       if (e instanceof Conflict) return json({ error: e.message }, 409);
