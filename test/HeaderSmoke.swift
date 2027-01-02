@@ -19,6 +19,91 @@ import Foundation
     func header(_ s: Summary, _ limit: Int = 5, _ widget: String = "Today") -> Header {
       Header(s, date: date, rows: s.shown([], limit: limit).rows, widget: widget, selected: [])!
     }
+    // A day at a New York hour, and what 64 widgets would say then.
+    func at(
+      _ hour: Int, _ calories: Int, _ goals: [DailyTarget], direction: String = "max",
+      slot: String? = nil
+    ) -> (Summary, Date) {
+      let instant = date.addingTimeInterval(Double(hour - 12) * 3600)
+      return (Summary(
+        day: "2026-12-28", zone: "America/New_York",
+        asOf: instant.ISO8601Format(.init(includingFractionalSeconds: true)), calories: calories,
+        protein: 0, goals: Goals(calories: 2000, protein: 0, calorieDirection: direction),
+        targets: goals, hasEntries: true, missingSlots: slot.map { [$0] }), instant)
+    }
+    func target(_ key: String, _ total: Double, _ amount: Double, _ direction: String = "min",
+      unknown: Int = 0) -> DailyTarget {
+      DailyTarget(
+        key: key, direction: direction, amount: amount, total: total, unknown: unknown, pinned: true)
+    }
+    func heads(_ s: (Summary, Date), _ widget: String = "Today") -> Header {
+      Header(s.0, date: s.1, rows: s.0.metrics, widget: widget, selected: [])!
+    }
+    func told(_ s: (Summary, Date), after previous: (Summary, Date)? = nil) -> Set<String> {
+      Set((0..<64).map { i in
+        let h = heads(s, String(i))
+        let kept = previous.flatMap { heads($0, String(i)).pick(keeping: nil) }.map(h.token)
+        let winner = h.pick(keeping: kept)
+        return winner.map { ([$0.id + " " + $0.state] + ($0.partner.map { [$0.id + " " + $0.state] } ?? []))
+          .joined(separator: ", ") } ?? ""
+      })
+    }
+    // A made-up morning: calories and protein are routine, and fiber is the story.
+    let fiberStart = at(9, 400, [target("protein", 25, 200), target("fiber", 27, 45)])
+    precondition(told(fiberStart) == ["fiber standout"])
+    let early = heads(fiberStart)
+    precondition(early.choices(early.subjects[0]).contains { $0.hasPrefix("Half your fiber") })
+    // By noon that is no longer "before lunch".
+    let noonStart = heads(at(12, 400, [target("fiber", 27, 45)]))
+    precondition(!noonStart.choices(noonStart.subjects[0]).contains { $0.contains("Half") })
+    // An ordinary day, a small start and a slow morning all say nothing.
+    precondition(told(at(9, 300, [target("protein", 25, 200), target("fiber", 8, 45)])) == [""])
+    precondition(told(at(9, 100, [target("fiber", 22, 45)])) == [""])
+    precondition(told(at(11, 900, [target("protein", 10, 200)])) == [""])
+    precondition(told(at(15, 1000, [target("protein", 90, 200), target("sugar", 10, 50, "max")])) == [""])
+    // A total may be higher than it looks. That is no gap and no room.
+    precondition(told(at(18, 1000, [target("protein", 20, 200, unknown: 1)])) == [""])
+    precondition(told(at(18, 1000, [target("sugar", 45, 50, "max", unknown: 1)])) == [""])
+    // Without a win, a real gap, a limit or a missing meal is worth a line.
+    let gap = at(18, 1300, [target("protein", 60, 200), target("fiber", 30, 45)])
+    precondition(told(gap) == ["protein behind"])
+    for (calories, state) in [(1600, ""), (1700, "calories near"), (1999, "calories near"),
+      (2000, "calories at"), (2300, "calories over")] {
+      precondition(told(at(18, calories, [target("sugar", 10, 50, "max")])) == [state])
+    }
+    precondition(told(at(14, 600, [], slot: "Lunch")) == ["slot slot"])
+    // A win comes first whatever else is going on, and can share the line with it.
+    precondition(told(at(14, 2100, [target("protein", 60, 200), target("fiber", 46, 45)], slot: "Lunch"))
+      == ["fiber met", "fiber met, protein behind", "calories over, fiber met"])
+    precondition(told(at(14, 600, [target("protein", 20, 200), target("fiber", 30, 45)], slot: "Lunch"))
+      == ["fiber standout"])
+    precondition(told(at(18, 1300, [target("protein", 200, 200), target("fiber", 46, 45)]))
+      == ["protein met", "fiber met", "all met", "fiber met, protein met"])
+    precondition(told(at(18, 1300, [], direction: "min")) == [""])
+    precondition(told(at(18, 2000, [], direction: "min")) == ["calories met", "all met"])
+    // Something better takes the turn. Something as good doesn't.
+    precondition(told(at(18, 1300, gap.0.targets! + [target("iron", 18, 18)], slot: "Dinner"), after: gap)
+      == ["iron met", "iron met, protein behind"])
+    precondition(told(at(9, 1750, [target("fiber", 45, 45)]), after: at(9, 1750, [])) ==
+      ["fiber met", "all met"])
+    let strong = at(18, 400, [target("iron", 12, 18), target("sugar", 45, 50, "max")])
+    precondition(told(strong, after: at(18, 400, [target("sugar", 45, 50, "max")])) == ["iron standout"])
+    precondition(told(at(18, 1750, gap.0.targets!, slot: "Dinner"), after: gap) == ["protein behind"])
+    // A little noise around a mark neither takes a turn nor gives one.
+    for (strong, slipping, story) in [
+      (at(9, 400, [target("fiber", 27, 45)]), at(9, 900, [target("fiber", 27, 45)]), "fiber standout"),
+      (gap, at(18, 1000, [target("protein", 70, 200)]), "protein behind"),
+      (at(18, 1700, []), at(18, 1650, []), "calories near"),
+    ] {
+      precondition(told(slipping) == [""] && told(slipping, after: strong) == [story])
+    }
+    precondition(told(at(9, 1100, [target("fiber", 27, 45)]), after: fiberStart) == [""])
+    precondition(told(at(15, 1500, [target("protein", 120, 200)]),
+      after: at(13, 600, [target("protein", 120, 200)])) == [""])
+    // One that only just slipped doesn't keep others from their turn either.
+    let fading = target("fiber", 27, 45)
+    precondition(told(at(14, 900, [fading], slot: "Lunch")) == ["slot slot"])
+    precondition(told(at(18, 1000, [target("protein", 70, 200), target("iron", 18, 18)])) == ["iron met"])
     func group(_ s: Summary) -> String? {
       header(s, 0).subjects.first { $0.id == "all" }?.state
     }
@@ -35,17 +120,17 @@ import Foundation
     precondition(group(day([met, incomplete])) == nil)
     precondition(group(day([met], calories: 2100)) == nil)
     precondition(group(day([met, goal("iron", 0, pinned: false)])) == "met")
-    precondition(group(day([behind])) == "toGo")
-    precondition(group(day([met, onPace])) == "onTrack")
-    precondition(group(day([])) == "onTrack")
+    precondition(group(day([met, onPace])) == nil)
+    precondition(group(day([])) == nil)
     // A template binds its roles by state, independent of target order.
     let pairDay = day([met, behind])
     let matched = (0..<256).compactMap { i -> String? in
       let h = header(pairDay, 5, "two-\(i)")
       return h.pick(keeping: nil).flatMap { h.choices($0).first }
     }
-    precondition(matched.contains("Fiber nailed. Protein, you’re up."))
-    precondition(Set(matched.filter { $0.localizedCaseInsensitiveContains("fiber") && $0.localizedCaseInsensitiveContains("protein") }).count == 12)
+    // The line written for this very pair comes before the ones for any pair.
+    precondition(matched.contains("Fiber met. Paging the protein department"))
+    precondition(!matched.contains { $0.hasPrefix("Fiber done.") })
     let pairHeader = header(pairDay)
     let pair = pairHeader.pairs.first!
     let keptPair = pairHeader.token(pair)
@@ -69,45 +154,47 @@ import Foundation
     let withoutSelection = Header(unpinned, date: date,
       rows: unpinned.shown(["protein"], limit: 2).rows, widget: "custom", selected: ["protein"])!
     precondition(withoutSelection.pairs.isEmpty)
-    precondition(withoutSelection.subjects.map(\.id) == ["calories"])
+    precondition(withoutSelection.subjects.isEmpty)
     let hidden = header(pairDay, 0)
-    precondition(hidden.choices(hidden.pairs[0]).first == pairHeader.choices(pair).first)
-    precondition(hidden.choices(hidden.pairs[0]).dropFirst().allSatisfy {
-      !($0.lowercased().contains("fiber") || $0.lowercased().contains("protein"))
-    })
-    let visible = header(pairDay, 1)
-    precondition(Array(visible.choices(visible.pairs[0]).dropFirst()) ==
-      visible.choices(visible.subjects.first { $0.id == "fiber" }!))
-    var due = pairDay
-    due.hasEntries = true
-    due.missingSlots = ["Lunch"]
-    var many = day([met, behind, goal("iron", 100), goal("fat", 100), goal("sugar", 10)])
-    many.hasEntries = true
-    many.missingSlots = ["Lunch"]
-    var noPairs = day([behind, goal("iron", 50)])
-    noPairs.hasEntries = true
-    noPairs.missingSlots = ["Lunch"]
-    var wins = Set<String>()
-    for index in 0..<256 {
-      let widget = "draw-\(index)"
-      let allMet = header(day([met, goal("iron", 100)]), 0, widget)
-      let allOnPace = header(day([met, onPace]), 0, widget)
-      precondition(!allMet.pairs.isEmpty && allOnPace.pairs.isEmpty)
-      precondition((allMet.pick(keeping: nil)?.id == "all") ==
-        (allOnPace.pick(keeping: nil)?.id == "all"))
-      let before = header(pairDay, 0, widget)
-      let after = header(due, 0, widget)
-      precondition(before.choices(before.pairs[0]) == after.choices(after.pairs[0]))
-      let crowded = header(many, 0, widget)
-      let winner = crowded.pick(keeping: nil)!
-      wins.insert(winner.identity)
-      let baseline = header(noPairs, 0, widget).pick(keeping: nil)!
-      precondition((winner.id == "slot") == (baseline.id == "slot"))
-      // The same number of visible single subjects, regardless of pair count.
-      precondition((winner.partner != nil) == (after.pick(keeping: nil)?.partner != nil))
+    // Every line naming both goals comes first, then those of a goal the widget shows.
+    func afterPair(_ h: Header) -> [String] {
+      let choices = h.choices(h.pairs[0])
+      let both = choices.prefix {
+        $0.lowercased().contains("fiber") && $0.lowercased().contains("protein")
+      }
+      precondition(both.count == 4)
+      return Array(choices.dropFirst(both.count))
     }
-    precondition(wins.contains("slot"))
-    precondition(Set(header(many, 0).pairs.map(\.identity)).isSubset(of: wins))
+    precondition(hidden.choices(hidden.pairs[0]).first == pairHeader.choices(pair).first)
+    // Too wide a pair gives way to its win, which has to be named without a row for it.
+    for (h, named) in [(hidden, true), (header(pairDay, 1), false)] {
+      let win = h.subjects.first { $0.id == "fiber" }!
+      precondition(afterPair(h) == h.choices(win) && h.choices(win).contains("Fiber met"))
+      precondition(h.choices(win).map { $0.lowercased() }.allSatisfy {
+        $0.contains("fiber") || $0.contains("protein")
+      } == named)
+    }
+    let smallWin = header(day([goal("protein", 90), met], calories: 2100), 1)
+    let smallLines = smallWin.choices(smallWin.pairs[0])
+    precondition(smallLines.firstIndex(of: "Fiber met")! < smallLines.firstIndex(of: "One day of many")!)
+    // The name of a goal without a row can be too wide. Then the best visible one follows.
+    let wide = at(18, 800, [target("protein", 20, 200), target("carbohydrate", 180, 250)], slot: "Dinner")
+    let wideHeader = Header(wide.0, date: wide.1, rows: wide.0.shown([], limit: 1).rows,
+      widget: "Today", selected: [])!
+    let carbs = wideHeader.pick(keeping: nil)!
+    precondition(carbs.id == "carbohydrate" && carbs.hidden)
+    precondition(wideHeader.choices(carbs).contains("Chicken on alert"))
+    // Another win without a row still comes before a visible gap.
+    let two = at(18, 800, wide.0.targets! + [target("iron", 13, 18)])
+    let twoHeader = Header(two.0, date: two.1, rows: two.0.shown([], limit: 1).rows,
+      widget: "Today", selected: [])!
+    let wideLines = twoHeader.choices(twoHeader.subjects.first { $0.id == "carbohydrate" }!)
+    precondition(wideLines.firstIndex(of: "Iron: way ahead")! < wideLines.firstIndex(of: "Chicken on alert")!)
+    // Any number of pairs gets at most half of the turns, and each one some.
+    let many = day([met, behind, goal("iron", 100), goal("fat", 100), goal("sugar", 10)])
+    let wins = (0..<256).map { header(many, 5, "draw-\($0)").pick(keeping: nil)! }
+    precondition((96...160).contains(wins.filter { $0.partner != nil }.count))
+    precondition(Set(header(many).pairs.map(\.identity)).isSubset(of: wins.map(\.identity)))
     let over = header(day([met], calories: 2100))
     let overLine = over.choices(over.pairs[0])[0].lowercased()
     precondition(overLine.contains("calories") && overLine.contains("fiber") && overLine.contains("over"))
@@ -122,33 +209,30 @@ import Foundation
     let uncertain = day([met, goal("sodium", 90, "max", unknown: 1)])
     precondition(group(uncertain) == nil)
     precondition(!header(uncertain).subjects.contains { $0.id == "sodium" })
-    precondition(header(day([goal("fat", 99.7, "max")])).subjects.last { $0.id == "fat" }!.exact)
+    // 99.7 g shows as 100, but there is still room.
+    for (total, state) in [(99.7, "near"), (100, "at"), (100.3, "over")] {
+      precondition(header(day([goal("fat", total, "max")])).subjects.first { $0.id == "fat" }?.state == state)
+    }
     let mixed = header(
-      day([met, onPace, behind, incomplete, goal("fat", 101, "max"), goal("vitaminD", 5, "max")]), 6
-    )
-    precondition(
-      mixed.subjects.map(\.state) == ["near", "met", "onPace", "behind", "over", "within"])
+      day([met, onPace, behind, incomplete, goal("fat", 101, "max"), goal("vitaminD", 95)],
+        calories: 1000), 6)
+    precondition(mixed.subjects.map(\.state) == ["met", "behind", "over", "standout"])
     precondition(mixed.subjects.last?.name == "vitamin D")
     for subject in mixed.subjects {
       let choices = mixed.choices(subject)
-      precondition(choices.count >= 12 && !choices.joined().contains("{goal}"))
+      precondition(!choices.isEmpty && !choices.joined().contains("{goal}"))
     }
-    for index in 0..<100 {
-      let h = header(day([], calories: 2000), 0, "widget-\(index)")
-      let lines = h.choices(h.subjects[0])
-      precondition(
-        !lines.isEmpty
-          && lines.allSatisfy { line in
-            !["under", "left", "room"].contains(where: line.lowercased().contains)
-          })
-    }
+    // Both of these round to 1 g, but it is less than half the limit.
+    let small = DailyTarget(
+      key: "fat", direction: "max", amount: 1.4, total: 0.6, unknown: 0, pinned: true)
+    precondition(header(day([small], calories: 200)).subjects.isEmpty)
+    // Water before anything else: nothing to praise, nothing to chase.
     var water = day([goal("protein", 0)], calories: 0)
     water.hasEntries = true
-    precondition(group(water) == "toGo")
-    precondition(header(water).subjects.first { $0.id == "protein" }?.state == "behind")
+    precondition(header(water).subjects.isEmpty)
     let catalog = try JSONSerialization.jsonObject(with: Data(widgetLines.utf8))
     func lines(_ path: [String]) -> [String: [String]] {
-      path.reduce(catalog) { ($0 as! [String: Any])[$1]! } as! [String: [String]]
+      path.reduce(catalog as Any?) { ($0 as? [String: Any])?[$1] } as? [String: [String]] ?? [:]
     }
     var periods = Set<String>()
     for (hour, period) in [(11, "morning"), (12, "afternoon"), (17, "evening")] {
@@ -157,34 +241,31 @@ import Foundation
         day: "2026-12-28", zone: "America/New_York",
         asOf: instant.ISO8601Format(.init(includingFractionalSeconds: true)), calories: 0,
         protein: 0,
-        goals: Goals(calories: 2000, protein: 0), hasEntries: true)
+        goals: Goals(calories: 2000, protein: 0, calorieDirection: "min"), targets: [met],
+        hasEntries: true)
       let h = Header(current, date: instant, rows: current.metrics, widget: "test", selected: [])!
       periods.insert(h.token(h.subjects[0]))
-      func check(_ id: String, _ state: String, _ path: [String], special: Bool = false) {
-        let base = lines(path + [period])
-        let extra = special ? lines(["special", id, state]) : [:]
-        let choices = h.choices(.init(id: id, state: state, name: id == "slot" ? "{slot}" : "{goal}"))
-        precondition((base["long"]! + (extra["long"] ?? [])).contains(choices.first!))
-        precondition(choices.dropFirst().sorted() == (base["short"]! + (extra["short"] ?? [])).sorted())
-      }
-      for state in ["met", "onTrack", "toGo"] { check("all", state, ["allGoals", state]) }
-      check("empty", "empty", ["nothingLogged"])
-      check("slot", "slot", ["slotMissing"])
-      for state in ["near", "within", "over"] {
-        check("fat", state, ["limit", state])
-        check("calories", state, ["limit", state], special: true)
-      }
-      for state in ["behind", "onPace", "met"] {
-        for id in ["iron", "protein", "fiber"] {
-          check(id, state, ["goalToReach", state], special: id != "iron")
+      // Every line of a group has its turn before the next group starts.
+      func check(_ id: String, _ state: String, _ groups: [[[String]]]) {
+        var rest = h.choices(.init(id: id, state: state, name: id == "slot" ? "{slot}" : "{goal}"))[...]
+        for paths in groups {
+          for size in ["long", "short", "fallback"] {
+            let expected = paths.flatMap {
+              (lines($0)[size] ?? [])
+                + (size == "long" && period == "morning" ? lines($0)["morning"] ?? [] : [])
+            }
+            precondition(rest.prefix(expected.count).sorted() == expected.sorted())
+            rest = rest.dropFirst(expected.count)
+          }
         }
+        precondition(rest.isEmpty)
       }
-      if hour == 11 {
-        let greetings = (0..<160).flatMap { i in
-          Header(current, date: instant, rows: current.metrics, widget: String(i), selected: [])!
-            .choices(.init(id: "iron", state: "behind", name: "iron"))
+      check("all", "met", [[["all", "met"]]])
+      for id in ["empty", "slot"] { check(id, id, [[[id, "any"], [id, period]]]) }
+      for state in ["near", "at", "over", "behind", "standout", "met"] {
+        for id in ["calories", "protein", "fiber", "sodium", "fat"] {
+          check(id, state, [[["goals", id, state]], [["goals", "any", state]]])
         }
-        precondition(greetings.contains("Good morning! Iron can wait"))
       }
       let start = instant.addingTimeInterval(-420)
       let midnight = current.calendar.startOfDay(for: instant).addingTimeInterval(86400)
@@ -196,7 +277,7 @@ import Foundation
     }
     precondition(periods.count == 3)
     let winners = (0..<128).map { i in header(day([met]), 5, String(i)).pick(keeping: nil)!.id }
-    precondition(Set(winners) == Set(header(day([met])).subjects.map(\.id)))
+    precondition(Set(winners) == ["fiber", "all"])
     let days = (0..<32).map { i -> String in
       let instant = date.addingTimeInterval(Double(i) * 86400)
       let stamp = instant.ISO8601Format(.init(includingFractionalSeconds: true))
@@ -216,8 +297,19 @@ import Foundation
     s.hasEntries = true
     let h = header(s)
     precondition(h.subjects.filter { $0.id == "slot" }.map(\.name) == [long])
-    let slot = h.choices(h.subjects.last!)
-    precondition(slot.first!.contains(long) && !slot.dropFirst().joined().contains(long))
+    // No line has room for a 40-letter name. A shorter name comes before the unnamed one.
+    precondition(h.choices(h.subjects.last!) == ["Meal to log?"])
+    let named = h.choices(.init(id: "slot", state: "slot", name: "Lunch"))
+    precondition(named.suffix(2) == ["Log Lunch?", "Meal to log?"])
+    precondition(named.dropLast().allSatisfy { $0.contains("Lunch") })
+    // Nothing to say is fine, and long names never push a line past its limit.
+    precondition(h.choices(.init(id: "iron", state: "unknown", name: "iron")).isEmpty)
+    for key in NutrientKey.allCases {
+      for state in ["near", "at", "over", "behind", "standout", "met"] {
+        let choices = h.choices(.init(id: key.rawValue, state: state, name: key.label.lowercased()))
+        precondition(!choices.isEmpty && choices.allSatisfy { $0.count <= 40 })
+      }
+    }
     let noon = Header.winners(
       day([met], calories: 0), at: date, widget: "Today", selected: [], capacity: 2, previous: [])
     let later = Header.winners(
@@ -235,37 +327,29 @@ import Foundation
     let stale = HeaderPlan(dates: [offline], summary: s, widget: "Today", selected: [],
       capacity: 2, previous: saved)
     precondition(stale.picks(at: offline) == noon)
-    // At noon 640 kcal is ahead of a 2000 kcal minimum. Half an hour
-    // later the marker has passed it and the group is no longer on track.
-    func minimum(_ calories: Int) -> Summary {
+    // At noon 240 kcal is a little behind a 2000 kcal minimum. Half an hour later the
+    // marker has moved far enough ahead to say so.
+    func minimum(_ calories: Int, _ targets: [DailyTarget] = []) -> Summary {
       Summary(day: s.day, zone: s.zone, asOf: now, calories: calories, protein: 0,
-        goals: Goals(calories: 2000, protein: 0, calorieDirection: "min"), targets: [met])
+        goals: Goals(calories: 2000, protein: 0, calorieDirection: "min"), targets: targets)
     }
     let passing = date.addingTimeInterval(1800)
     let restored = date.addingTimeInterval(2400)
-    // Choose a replacement that stays eligible after the next meal. A
-    // met/behind pair is no longer true when calories catch up.
-    let example = (0..<100).map { String($0) }.first { widget in
-      let meal = minimum(640)
-      let later = Header(meal, date: passing, rows: meal.metrics, widget: widget, selected: [])!
-      return header(meal, 1, widget).pick(keeping: nil)?.id == "all"
-        && later.pick(keeping: nil)?.partner == nil
-    }!
-    let progress = HeaderPlan(dates: [date, passing], summary: minimum(640),
-      widget: example, selected: [], capacity: 1, previous: nil)
-    precondition(progress.picks(at: date)[1] != progress.picks(at: passing)[1])
-    let resumed = HeaderPlan(dates: [restored], summary: minimum(800),
-      widget: example, selected: [], capacity: 1, previous: progress)
-    precondition(resumed.picks(at: restored)[1] == progress.picks(at: passing)[1])
+    let progress = HeaderPlan(dates: [date, passing], summary: minimum(240),
+      widget: "Today", selected: [], capacity: 1, previous: nil)
+    precondition(progress.picks(at: date) == ["", ""] && progress.picks(at: passing)[1] != "")
+    let resumed = HeaderPlan(dates: [restored], summary: minimum(400),
+      widget: "Today", selected: [], capacity: 1, previous: progress)
+    precondition(resumed.picks(at: restored) == progress.picks(at: passing))
     // A goal that remains eligible must win even if a fresh draw would change.
-    let steady = (0..<100).map { String($0) }.first { widget in
-      let meal = minimum(640)
-      let redraw = Header(meal, date: passing, rows: meal.metrics, widget: widget, selected: [])!
-      return header(meal, 1, widget).pick(keeping: nil)?.id == "fiber"
-        && redraw.pick(keeping: nil)?.id == "calories"
+    let pressed = minimum(240, [goal("fat", 101, "max")])
+    let steady = (0..<100).map { String($0) }.first {
+      Header(pressed, date: passing, rows: pressed.metrics, widget: $0, selected: [])!
+        .pick(keeping: nil)?.id == "calories"
     }!
-    let timeline = HeaderPlan(dates: [date, passing], summary: minimum(640),
+    let timeline = HeaderPlan(dates: [date, passing], summary: pressed,
       widget: steady, selected: [], capacity: 1, previous: nil)
+    precondition(timeline.picks(at: date)[1] != "")
     precondition(timeline.picks(at: date)[1] == timeline.picks(at: passing)[1])
     var limited = s
     limited.missingSlots = nil
@@ -311,14 +395,17 @@ import Foundation
     }
     precondition(!second.watchJSON.contains("remindersAsOf"))
     precondition(hasSlot(54) && !hasSlot(55))
+    // A higher limit keeps the goal's turn but not the words for being exactly at it.
+    var opening = Set<String>()
     for index in 0..<50 {
-      let widget = String(index)
-      let exact = header(day([], calories: 2000), 0, widget)
-      let near = header(day([], calories: 1900), 0, widget)
-      let calories = exact.subjects.first { $0.id == "calories" }!
-      let retained = near.pick(keeping: exact.token(calories))!
-      precondition(near.choices(retained) == exact.choices(calories))
+      let exact = header(day([], calories: 2000), 0, String(index))
+      let near = header(day([], calories: 1900), 0, String(index))
+      let retained = near.pick(keeping: exact.token(exact.subjects[0]))!
+      precondition(retained.id == "calories" && retained.state == "near")
+      opening.insert(near.choices(.init(id: "protein", state: "behind", name: "protein"))[0])
     }
+    // Widgets, days and parts of the day don't all start with the same line.
+    precondition(opening.count == lines(["goals", "protein", "behind"])["long"]!.count)
     let watch = try JSONDecoder().decode(Summary.self, from: Data(s.watchJSON.utf8))
     precondition(watch.missingSlots == nil && watch.hasEntries == nil && watch.calories == 0)
     precondition(header(watch).subjects.allSatisfy { !["slot", "empty"].contains($0.id) })

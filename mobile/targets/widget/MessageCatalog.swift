@@ -16,31 +16,26 @@ final class MessageCatalog {
       return nil
     }
     db = handle
-    // Normalize the existing time-specific sets, nutrient-only extras and
-    // two-goal templates once. An empty period or goal means any.
+    // One row per line. An empty period or goal means any. "morning" is a long line
+    // that is only true before noon.
     guard run("""
       CREATE TABLE message AS
       WITH groups(kind, state, partner, goal, period, lines) AS (
-        SELECT 'goal', g.key, '', '', p.key, p.value
-        FROM json_each(?1, '$.goalToReach') g, json_each(g.value) p
-        UNION ALL
-        SELECT 'goal', g.key, '', '', p.key, p.value
-        FROM json_each(?1, '$.limit') g, json_each(g.value) p
-        UNION ALL
         SELECT 'goal', s.key, '', g.key, '', s.value
-        FROM json_each(?1, '$.special') g, json_each(g.value) s
+        FROM json_each(?1, '$.goals') g, json_each(g.value) s
         UNION ALL
-        SELECT 'all', g.key, '', '', p.key, p.value
-        FROM json_each(?1, '$.allGoals') g, json_each(g.value) p
+        SELECT 'all', key, '', '', '', value FROM json_each(?1, '$.all')
         UNION ALL
-        SELECT 'empty', 'empty', '', '', key, value FROM json_each(?1, '$.nothingLogged')
+        SELECT 'empty', 'empty', '', '', key, value FROM json_each(?1, '$.empty')
         UNION ALL
-        SELECT 'slot', 'slot', '', '', key, value FROM json_each(?1, '$.slotMissing')
+        SELECT 'slot', 'slot', '', '', key, value FROM json_each(?1, '$.slot')
         UNION ALL
-        SELECT 'pair', a.key, b.key, '', '', b.value
-        FROM json_each(?1, '$.pairs') a, json_each(a.value) b
+        SELECT 'pair', a.key, b.key, g.key, '', g.value
+        FROM json_each(?1, '$.pairs') a, json_each(a.value) b, json_each(b.value) g
       )
-      SELECT kind, state, partner, goal, period, sizes.key AS size, words.value AS copy
+      SELECT kind, state, partner, replace(goal, 'any', '') AS goal,
+        iif(sizes.key='morning', 'morning', replace(period, 'any', '')) AS period,
+        replace(sizes.key, 'morning', 'long') AS size, words.value AS copy
       FROM groups, json_each(lines) sizes, json_each(sizes.value) words
       """, [widgetLines]),
       run("CREATE INDEX matching ON message(kind, state, partner, period, goal)"),
@@ -75,16 +70,21 @@ final class MessageCatalog {
     return result == SQLITE_DONE
   }
 
-  func lines(for subject: Header.Subject, period: String) -> (long: [String], short: [String]) {
+  // Groups of lines in the order to try them: those about this very goal or pair
+  // before those for any, and longer ones first.
+  func lines(for subject: Header.Subject, period: String) -> [[String]] {
     let kind = subject.partner != nil ? "pair" :
       (["all", "slot", "empty"].contains(subject.id) ? subject.id : "goal")
-    var long: [String] = [], short: [String] = []
+    let goal = subject.partner.map { subject.id + "/" + $0.id } ?? subject.id
+    var groups: [(name: String, lines: [String])] = []
     let ok = run("""
-      SELECT size, copy FROM message
+      SELECT (goal='') || size, copy FROM message
       WHERE kind=? AND state=? AND partner=? AND period IN ('', ?) AND goal IN ('', ?)
-      """, [kind, subject.state, subject.partner?.state ?? "", period, subject.id]) { size, text in
-        if size == "long" { long.append(text) } else { short.append(text) }
+      ORDER BY goal='', CASE size WHEN 'long' THEN 0 WHEN 'short' THEN 1 ELSE 2 END
+      """, [kind, subject.state, subject.partner?.state ?? "", period, goal]) { name, text in
+        if groups.last?.name != name { groups.append((name, [])) }
+        groups[groups.count - 1].lines.append(text)
       }
-    return ok ? (long, short) : ([], [])
+    return ok ? groups.map(\.lines) : []
   }
 }

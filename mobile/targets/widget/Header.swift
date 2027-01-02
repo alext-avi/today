@@ -8,10 +8,19 @@ struct Header {
   struct Subject {
     let id, state: String
     var name = ""
-    var exact = false
     var partner: Partner?
+    // Still true, but only worth keeping if it is already on screen.
+    var held = false
+    // Without a row of its own, so its line has to name it.
+    var hidden = false
+    // A finished goal beats a strong start, which beats a gap, a limit or a reminder.
+    var rank: Int {
+      let states = [state, partner?.state]
+      return states.contains("met") ? 2 : states.contains("standout") ? 1 : 0
+    }
     var identity: String {
-      guard let partner else { return id }
+      // A win that slips away doesn't hand its turn to a gap in the same goal.
+      guard let partner else { return id + (rank > 0 ? "/win" : "") }
       return "pair/\(id)/\(state)/\(partner.id)/\(partner.state)"
     }
   }
@@ -33,66 +42,68 @@ struct Header {
     guard s.goals != nil, s.valid(date), s.staleSince(date) == nil,
       !rows.isEmpty, TimeZone(identifier: s.zone) != nil
     else { return nil }
-    period = Self.part(s.calendar.component(.hour, from: date))
+    let part = Self.part(s.calendar.component(.hour, from: date))
+    period = part
     seed = "\(widget)/\(s.day)/\(period)"
     if s.hasEntries == false {
       subjects = [Subject(id: "empty", state: "empty")]
       return
     }
-    func state(_ t: DailyTarget) -> String {
-      let value = t.state(s.marker(t, date))
-      // A zero-calorie entry leaves the minimum's pace marker at zero too.
-      if value == "On pace" && t.total == 0 { return "Behind" }
-      // "Nearing" can be based on a lower bound. It cannot promise room.
-      return value == "Nearing" && t.unknown > 0 ? "Incomplete" : value
-    }
+    // Only what a friend would mention. An ordinary day so far says nothing. A goal has
+    // to pass a mark to get a turn, and may slip a little before it loses it.
     func subject(_ t: DailyTarget) -> Subject? {
+      let marker = s.marker(t, date)
       let key: String
-      switch state(t) {
-      case "Behind": key = "behind"
-      case "On pace": key = "onPace"
+      var held = false
+      switch t.state(marker) {
       case "Met": key = "met"
-      case "Within": key = "within"
-      case "Nearing": key = "near"
       case "Over": key = "over"
+      case "On pace" where t.gap(0.5) >= 0 && t.gap(marker + 0.1) >= 0:
+        key = "standout"
+        held = t.gap(marker + 0.2) < 0
+      // The marker alone makes nothing urgent in the morning.
+      case "Behind" where part != "morning" && t.gap(marker - 0.1) <= 0:
+        key = "behind"
+        held = t.gap(marker - 0.2) > 0
+      // "Nearing" also covers a total that is only ahead of pace, and one that is a
+      // lower bound. That one cannot promise room.
+      case "Nearing" where t.unknown == 0 && t.gap(0.8) >= 0:
+        key = t.gap(1) < 0 ? "near" : "at"
+        held = t.gap(0.85) < 0
       default: return nil
       }
       return Subject(
         id: t.key, state: key,
-        name: t.key == "vitaminD" ? "vitamin D" : t.label.lowercased(),
-        exact: key == "near" && quantity(t.total, t.unit) == quantity(t.amount, t.unit))
+        name: t.key == "vitaminD" ? "vitamin D" : t.label.lowercased(), held: held,
+        hidden: !rows.contains { $0.key == t.key })
     }
     // The rows may fall back to other pins when every chosen goal is
     // unpinned. Do not use that fallback to name an unchosen nutrient.
     func included(_ t: DailyTarget) -> Bool {
       selected.isEmpty || t.key == "calories" || selected.contains(t.key)
     }
-    var options = rows.filter(included).compactMap(subject)
-    // The visible rows may omit goals by size or by the person's choice.
+    // The visible rows may omit goals by size or by the person's choice. A line can be
+    // about a pinned goal below the fold, but not about one that wasn't chosen.
     let pinned = s.metrics.filter(\.pinned)
-    // A paired line names both goals, so it can refer to a pinned goal
-    // below the fold. Only single-goal lines can have an unnamed fallback.
-    let pool = pinned.filter(included)
-    let eligible = pool.compactMap(subject).sorted { $0.id < $1.id }
+    var options = pinned.filter(included).compactMap(subject)
+    let eligible = options.sorted { $0.id < $1.id }
     for rule in MessageCatalog.shared?.pairs ?? [] {
       for first in eligible where first.state == rule.first {
         for second in eligible where second.state == rule.second && first.id != second.id {
           if rule.first == rule.second && first.id > second.id { continue }
           var pair = first
           pair.partner = Partner(id: second.id, state: second.state, name: second.name)
+          pair.held = first.held || second.held
+          pair.hidden = false
           pairs.append(pair)
         }
       }
     }
-    let minimums = Set(pinned.filter { $0.direction == "min" }.map(state))
-    if !pinned.contains(where: { ["Over", "Incomplete"].contains(state($0)) }) {
-      if minimums == ["Met"] {
-        options.append(Subject(id: "all", state: "met"))
-      } else if minimums.isSubset(of: ["Met", "On pace"]) {
-        options.append(Subject(id: "all", state: "onTrack"))
-      } else if minimums == ["Behind"] {
-        options.append(Subject(id: "all", state: "toGo"))
-      }
+    // A limit with unknown amounts may be passed already.
+    if pinned.contains(where: { $0.outcome == "met" }), pinned.allSatisfy({
+      $0.outcome == "met" || ($0.direction == "max" && $0.outcome == nil && $0.unknown == 0)
+    }) {
+      options.append(Subject(id: "all", state: "met"))
     }
     if s.hasEntries == true, let slot = s.missingSlots?.last,
       s.staleSince(date, timestamp: s.remindersAsOf) == nil {
@@ -123,38 +134,38 @@ struct Header {
   }
 
   func pick(keeping previous: String?) -> Subject? {
-    if let previous {
-      if let pair = pairs.first(where: { token($0) == previous }) { return pair }
-      for var subject in subjects {
-        if String(draw(subject.id)) == previous { return subject }
-        // Widening a limit should not reshuffle still-true wording. Keep
-        // the narrower pool until this goal leaves the Nearing state.
-        if String(draw(subject.id + "/exact")) == previous {
-          subject.exact = subject.state == "near"
-          return subject
-        }
-      }
+    let all = pairs + subjects
+    let fresh = all.filter { !$0.held }
+    let best = fresh.map(\.rank).max() ?? 0
+    // Keep the turn until something better comes along.
+    if let kept = all.first(where: { token($0) == previous }), kept.rank >= best { return kept }
+    func drawn(_ label: String, _ list: [Subject]) -> Subject? {
+      let top = list.filter { !$0.held && $0.rank == best }
+      return top.isEmpty ? nil : top[Int(draw(label) % UInt64(top.count))]
     }
-    // Keep the original draw for reminders and all-goals messages. Only
-    // an individual goal's turn can become a pair, regardless of pair count.
-    if !subjects.isEmpty {
-      let single = subjects[Int(draw("subject") % UInt64(subjects.count))]
-      if pairs.isEmpty || single.id == "slot" || single.id == "all" || draw("combine") % 2 == 0 {
-        return single
-      }
-    }
-    guard !pairs.isEmpty else { return nil }
-    return pairs[Int(draw("pair") % UInt64(pairs.count))]
+    // However many pairs there are, they get at most half of the turns.
+    let pair = drawn("pair", pairs)
+    guard let single = drawn("subject", subjects) else { return pair }
+    return draw("combine") % 2 == 0 ? single : pair ?? single
   }
   func token(_ subject: Subject) -> String {
-    String(draw(subject.identity + (subject.exact ? "/exact" : "")))
+    String(draw(subject.identity))
   }
 
   func choices(_ subject: Subject) -> [String] {
-    guard let lines = MessageCatalog.shared?.lines(for: subject, period: period) else { return [] }
-    func allowed(_ line: String) -> Bool {
-      !subject.exact || !["room", "left", "under"].contains(where: line.lowercased().contains)
+    // A pair or a goal without a row needs its name, which can be too wide. Then try the
+    // pair's better half and, last, everything else, wins and visible goals first.
+    if let partner = subject.partner {
+      let halves = subjects.filter { [subject.id, partner.id].contains($0.id) }
+      return lines(subject) + (halves.max { $0.rank < $1.rank }.map(choices) ?? [])
     }
+    guard subject.hidden else { return lines(subject) }
+    func place(_ other: Subject) -> Int { other.rank * 2 + (other.hidden ? 0 : 1) }
+    let others = subjects.filter { !$0.held && $0.id != subject.id }
+    return lines(subject) + others.sorted { place($0) > place($1) }.flatMap(lines)
+  }
+
+  private func lines(_ subject: Subject) -> [String] {
     func fill(_ line: String) -> String {
       if subject.id == "slot" { return line.replacingOccurrences(of: "{slot}", with: subject.name) }
       func replace(_ line: String, _ token: String, _ name: String) -> String {
@@ -168,19 +179,11 @@ struct Header {
       guard let partner = subject.partner else { return first }
       return replace(first, "{goal2}", partner.name)
     }
-    // Independent ranks keep an already truthful line when reaching a limit.
-    func ranked(_ items: [String]) -> [String] {
-      items.filter(allowed).map { (draw(subject.identity + "/" + subject.state + "/" + $0), $0) }
-        .sorted { $0.0 < $1.0 }.map { fill($0.1) }
-    }
-    let choices = Array(ranked(lines.long).prefix(1)) + ranked(lines.short)
-    // When the named pair is too wide, try an ordinary eligible subject.
-    // Never reuse a vague short line about a goal the widget cannot show.
-    if let partner = subject.partner, !subjects.isEmpty {
-      let fallback = subjects.first { $0.id == subject.id || $0.id == partner.id }
-        ?? subjects[0] // Calories come first, independent of reminders.
-      return choices + self.choices(fallback)
-    }
+    // Within a group the order is random but stable. Names can make a line too long.
+    let choices = (MessageCatalog.shared?.lines(for: subject, period: period) ?? []).flatMap {
+      $0.map { (draw(subject.identity + "/" + subject.state + "/" + $0), fill($0)) }
+        .sorted { $0.0 < $1.0 }.map(\.1)
+    }.filter { $0.count <= 40 && (!subject.hidden || $0.lowercased().contains(subject.name.lowercased())) }
     return choices
   }
 }
@@ -220,7 +223,7 @@ struct HeaderPlan: Codable {
     var dates = (Array(stride(from: 0, through: 60, by: 5)) + [90, 120, 150, 180, 210, 240]).map {
       now.addingTimeInterval(Double($0) * 60)
     }
-    // Do not leave a morning greeting on screen after noon.
+    // Do not leave a line about the morning on screen after noon.
     for hour in [12, 17] {
       if let boundary = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: now),
         boundary > now, boundary <= now.addingTimeInterval(4 * 3600) { dates.append(boundary) }
