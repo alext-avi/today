@@ -48,7 +48,7 @@ import Foundation
           .joined(separator: ", ") } ?? ""
       })
     }
-    // The owner's morning: calories and protein are routine, and fiber is the story.
+    // A made-up morning: calories and protein are routine, and fiber is the story.
     let fiberStart = at(9, 400, [target("protein", 25, 200), target("fiber", 27, 45)])
     precondition(told(fiberStart) == ["fiber standout"])
     let early = heads(fiberStart)
@@ -98,6 +98,8 @@ import Foundation
       precondition(told(slipping) == [""] && told(slipping, after: strong) == [story])
     }
     precondition(told(at(9, 1100, [target("fiber", 27, 45)]), after: fiberStart) == [""])
+    precondition(told(at(15, 1500, [target("protein", 120, 200)]),
+      after: at(13, 600, [target("protein", 120, 200)])) == [""])
     // One that only just slipped doesn't keep others from their turn either.
     let fading = target("fiber", 27, 45)
     precondition(told(at(14, 900, [fading], slot: "Lunch")) == ["slot slot"])
@@ -167,12 +169,19 @@ import Foundation
     // Too wide a pair gives way to its win, which has to be named without a row for it.
     for (h, named) in [(hidden, true), (header(pairDay, 1), false)] {
       let win = h.subjects.first { $0.id == "fiber" }!
-      precondition(afterPair(h) == h.choices(win) && h.choices(win).last == "Fiber met")
-      precondition(h.choices(win).allSatisfy { $0.contains("Fiber") } == named)
+      precondition(afterPair(h) == h.choices(win) && h.choices(win).contains("Fiber met"))
+      precondition(h.choices(win).allSatisfy { $0.contains("Fiber") || $0.contains("Protein") } == named)
     }
     let smallWin = header(day([goal("protein", 90), met], calories: 2100), 1)
-    precondition(smallWin.choices(smallWin.pairs[0]).last == "Fiber met")
-    precondition(smallWin.pick(keeping: nil).map { $0.rank } == 2)
+    let smallLines = smallWin.choices(smallWin.pairs[0])
+    precondition(smallLines.firstIndex(of: "Fiber met")! < smallLines.firstIndex(of: "One day of many")!)
+    // The name of a goal without a row can be too wide. Then the best visible one follows.
+    let wide = at(18, 800, [target("protein", 20, 200), target("carbohydrate", 180, 250)], slot: "Dinner")
+    let wideHeader = Header(wide.0, date: wide.1, rows: wide.0.shown([], limit: 1).rows,
+      widget: "Today", selected: [])!
+    let carbs = wideHeader.pick(keeping: nil)!
+    precondition(carbs.id == "carbohydrate" && carbs.hidden)
+    precondition(wideHeader.choices(carbs).contains("Chicken on alert"))
     // Any number of pairs gets at most half of the turns, and each one some.
     let many = day([met, behind, goal("iron", 100), goal("fat", 100), goal("sugar", 10)])
     let wins = (0..<256).map { header(many, 5, "draw-\($0)").pick(keeping: nil)! }

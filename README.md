@@ -190,11 +190,11 @@ Open nackly on iPhone to sync the read-only Watch app. Add Daily target and sele
 
 Off by default. In setup, or in Settings → Activity and Health, enter your calorie goal for a day you barely move and choose Count my activity. A maintenance number usually includes normal movement, which would count twice. If you turn it on from a chat app, the iPhone sends nothing until you open that setting and choose Read activity on this iPhone.
 
-| Choice                           | Runs, walks, rides and other workouts with distance | Everything else, strength included |
-| -------------------------------- | --------------------------------------------------- | ---------------------------------- |
-| Lower, for losing weight         | 70% of active calories                              | 40%                                |
-| Standard, for maintaining        | 90%                                                 | 50%                                |
-| Higher, for full fuel or gaining | 100%                                                | 60%                                |
+| Choice | Runs, walks, rides and other workouts with distance | Everything else, strength included |
+| --- | --- | --- |
+| Lower, for losing weight | 70% of active calories | 40% |
+| Standard, for maintaining | 90% | 50% |
+| Higher, for full fuel or gaining | 100% | 60% |
 
 Only the 70% has research behind it: in [a study of 1,754 adults](https://pmc.ncbi.nlm.nih.gov/articles/PMC8551017/), about 72% of the extra calories from activity showed up as extra calories burned that day. The rest are judgment, and a Watch's calories are often far off. Your weight over a few weeks is the better check. The app rounds what activity adds to 10 kcal. In the app, the widgets and on the Watch, the calorie bar shows it at the end in a second color.
 
@@ -263,12 +263,12 @@ Use the mobile npm scripts for numbered builds. Settings shows the label, e.g. `
 
 Run `npm ci` in the repo root and `npm ci` inside mobile. Run the following commands from mobile.
 
-| Command                           | Result                                                                                                                                                                         |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `npm run preview`                 | Starts a React Native Web demo at http://127.0.0.1:4187 with sample meals and an in-memory database.                                                                           |
-| `npx playwright install chromium` | Installs the test browser once.                                                                                                                                                |
-| `npm run test:ui`                 | Tests goals, validation, logging, editing, deletion, favorites, lost responses, offline cache and small screens. Archives screenshots, a Playwright report and failure traces. |
-| `npm run test:ios`                | Builds the iOS app and widget against the local demo, runs Maestro on a new iPhone 16 simulator and deletes only that simulator on exit.                                       |
+| Command | Result |
+| --- | --- |
+| `npm run preview` | Starts a React Native Web demo at http://127.0.0.1:4187 with sample meals and an in-memory database. |
+| `npx playwright install chromium` | Installs the test browser once. |
+| `npm run test:ui` | Tests goals, validation, logging, editing, deletion, favorites, lost responses, offline cache and small screens. Archives screenshots, a Playwright report and failure traces. |
+| `npm run test:ios` | Builds the iOS app and widget against the local demo, runs Maestro on a new iPhone 16 simulator and deletes only that simulator on exit. |
 
 Stop the preview before running either UI suite because they share the same port. When a Maestro step fails, check the screenshot and UI hierarchy saved under `mobile/artifacts/<date>/<build>/native` before rerunning. The preview always uses fake data. Web tests use the same React Native components, with substitutes for Keychain, native icons and deletion confirmation. Use the iOS build for HealthKit, widget and permission testing.
 

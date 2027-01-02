@@ -19,7 +19,8 @@ struct Header {
       return states.contains("met") ? 2 : states.contains("standout") ? 1 : 0
     }
     var identity: String {
-      guard let partner else { return id }
+      // A win that slips away doesn't hand its turn to a gap in the same goal.
+      guard let partner else { return id + (rank > 0 ? "/win" : "") }
       return "pair/\(id)/\(state)/\(partner.id)/\(partner.state)"
     }
   }
@@ -170,13 +171,13 @@ struct Header {
       $0.map { (draw(subject.identity + "/" + subject.state + "/" + $0), fill($0)) }
         .sorted { $0.0 < $1.0 }.map(\.1)
     }.filter { $0.count <= 40 && (!subject.hidden || $0.lowercased().contains(subject.name.lowercased())) }
-    // When the named pair is too wide, try its better half.
-    if let partner = subject.partner,
-      let half = subjects.filter({ [subject.id, partner.id].contains($0.id) })
-        .max(by: { $0.rank < $1.rank }) {
-      return choices + self.choices(half)
-    }
-    return choices
+    // A pair or a goal without a row needs its name, which can be too wide. Then try the
+    // pair's better half and, last, the best of what needs no name.
+    guard subject.partner != nil || subject.hidden else { return choices }
+    let rest = subject.partner.map { partner in
+      subjects.filter { [subject.id, partner.id].contains($0.id) }
+    } ?? subjects.filter { !$0.held && !$0.hidden }
+    return choices + (rest.max { $0.rank < $1.rank }.map(self.choices) ?? [])
   }
 }
 
