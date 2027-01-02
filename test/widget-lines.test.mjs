@@ -68,6 +68,16 @@ test("every state has a line, and a plain one names any nutrient", () => {
           (text) => text.replace("{goal}", name).length <= 40,
         ),
       );
+  // A fallback fits a small widget with every name. Other plain lines may be too wide there
+  // for a long name, and then the widget says nothing.
+  for (const state of ["met", "over"])
+    for (const name of Object.values(names))
+      assert.ok(
+        lines.goals.any[state].fallback.some(
+          (text) => text.replace("{goal}", name).length <= 18,
+        ),
+        `${state} ${name}`,
+      );
   for (const [goal, states] of Object.entries(lines.goals)) {
     assert.ok(goal === "any" || names[goal], goal);
     for (const state of Object.keys(states))

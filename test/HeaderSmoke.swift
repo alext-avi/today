@@ -209,7 +209,10 @@ import Foundation
     let uncertain = day([met, goal("sodium", 90, "max", unknown: 1)])
     precondition(group(uncertain) == nil)
     precondition(!header(uncertain).subjects.contains { $0.id == "sodium" })
-    precondition(header(day([goal("fat", 99.7, "max")])).subjects.last { $0.id == "fat" }!.state == "at")
+    // 99.7 g shows as 100, but there is still room.
+    for (total, state) in [(99.7, "near"), (100, "at"), (100.3, "over")] {
+      precondition(header(day([goal("fat", total, "max")])).subjects.first { $0.id == "fat" }?.state == state)
+    }
     let mixed = header(
       day([met, onPace, behind, incomplete, goal("fat", 101, "max"), goal("vitaminD", 95)],
         calories: 1000), 6)

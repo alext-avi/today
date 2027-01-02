@@ -68,7 +68,7 @@ struct Header {
       // "Nearing" also covers a total that is only ahead of pace, and one that is a
       // lower bound. That one cannot promise room.
       case "Nearing" where t.unknown == 0 && t.gap(0.8) >= 0:
-        key = quantity(t.total, t.unit) == quantity(t.amount, t.unit) ? "at" : "near"
+        key = t.gap(1) < 0 ? "near" : "at"
         held = t.gap(0.85) < 0
       default: return nil
       }
