@@ -13,16 +13,7 @@ function found(server) {
     execFileSync(
       "npx",
       // Plain JavaScript, so the text can be searched.
-      [
-        "expo",
-        "export",
-        "-p",
-        "ios",
-        "--no-bytecode",
-        "--clear",
-        "--output-dir",
-        out,
-      ],
+      ["expo", "export", "-p", "ios", "--no-bytecode", "--output-dir", out],
       {
         cwd: mobile,
         env: {
@@ -50,8 +41,7 @@ if (process.argv[2]) {
   const leaked = markers.filter((m) => code.includes(m));
   if (!code.includes("Open demo diary"))
     throw Error("This isn't a build of the current app.");
-  if (leaked.length)
-    throw Error("Rebuild without the bundler cache. Found: " + leaked);
+  if (leaked.length) throw Error("The test sign-in is in this app: " + leaked);
   console.log("This app does not contain the test sign-in");
   process.exit();
 }
