@@ -65,6 +65,21 @@ test("set fixed goals, add a favorite, edit, reload, remove and reuse", async ({
   // The phone cases wait for this, so it must never be on the saved copy.
   const live = page.getByTestId("diary-current");
   await expect(live).toBeVisible();
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  await page.route(
+    "**/v1/today",
+    async (r) => {
+      await held;
+      await r.continue();
+    },
+    { times: 1 },
+  );
+  await page.reload();
+  await expect(text("1,840")).toBeVisible();
+  await expect(live).toHaveCount(0);
+  answer();
+  await expect(live).toBeVisible();
   await page.route("**/v1/today", (r) => r.abort("internetdisconnected"));
   await page.reload();
   await expect(page.getByRole("alert")).toBeVisible();

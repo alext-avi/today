@@ -10,9 +10,9 @@ npm run regression -- --platform ios --installed     # the app that is on the ph
 npm run regression -- --list                         # what would run
 ```
 
-`--installed` needs an app that has `diary-current`, which the cases wait for. In an older one they all fail.
-
 It builds and installs the app first, and waits up to 20 minutes for the phone's turn. Count on 10 to 15 minutes for the build, 1 minute for Xcode and about 1 minute for each case. The build and the cases have time limits that end before the phone's turn does.
+
+`--installed` needs an app that has `diary-current`, which the cases wait for. In an older one, almost all of them fail.
 
 | Suite         | Checks                                                                  |
 | ------------- | ----------------------------------------------------------------------- |
