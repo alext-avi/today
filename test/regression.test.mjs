@@ -278,6 +278,19 @@ test("the next run finishes what a cut-off one left, and then forgets it", () =>
   assert.equal(again.saved, undefined);
 });
 
+test("a phone that waits for its passcode is unavailable, and keeps the last run's record", () => {
+  const waits = "Timed out while enabling automation mode.";
+  const [found] = phone([meal], true, fake({ logs: [waits] })).cases;
+  assert.equal(found.status, "unavailable");
+  assert.match(found.reason, /passcode/);
+  const old = { text: script([meal], 10000, "2027-01-02"), log: cut };
+  const tools = fake({ old, logs: [waits] });
+  const later = phone([meal], true, tools);
+  assert.match(later.cases[0].reason, /passcode/);
+  assert.match(later.left, /still waiting/);
+  assert.match(tools.saved.text, /^case recover-/);
+});
+
 test("a meal from a day that is over is reported, however many runs the clean-up takes", () => {
   const id = `recover-${meal}-10000`;
   const tools = fake({

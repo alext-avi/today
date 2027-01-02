@@ -202,6 +202,12 @@ export function markdown(report) {
   return lines.join("\n");
 }
 
+// Before the first step, iOS can ask for the passcode, such as after a restart.
+const locked = (log) =>
+  !/^@@ case /m.test(log) &&
+  log.includes("Timed out while enabling automation mode") &&
+  "someone must enter the passcode on the phone, to allow UI automation";
+
 // Everything that happens while this run has the phone. `tools` are the real ones below.
 export function phone(asked, installed, tools) {
   const { device, wired } = tools.connected();
@@ -241,14 +247,23 @@ export function phone(asked, installed, tools) {
     return { log, clean };
   };
   // On its own first. Otherwise a case could take a goal that wasn't put back for the real one.
-  if (first && !run(first, "cleanup").clean)
+  const before = first && run(first, "cleanup");
+  if (before && !before.clean) {
+    const why = locked(before.log);
     return {
       device,
-      cases: unavailable(asked, "the last run's clean-up failed"),
-      ...left("Cleaning it up failed. Look at the phone."),
+      cases: unavailable(asked, why || "the last run's clean-up failed"),
+      ...left(
+        why
+          ? "Its clean-up is still waiting."
+          : "Cleaning it up failed. Look at the phone.",
+      ),
     };
+  }
   const text = script(ids, tools.number, tools.day);
-  const found = ids.length ? results(ids, run(text, "steps").log) : [];
+  const log = ids.length ? run(text, "steps").log : "";
+  const why = locked(log);
+  const found = why ? unavailable(ids, why) : results(ids, log);
   return { device, cases: [...found, ...away], ...left() };
 }
 

@@ -38,13 +38,13 @@ Siri must be turned on for nackly. Otherwise its cases fail.
 
 `report.md` goes into the pull request's test plan. It and `report.json` are in `mobile/artifacts/phone/regression-<time>/`. Neither holds anything that was on the screen. Pictures and the log do, in the folders beside it that end in `-steps` and `-cleanup`, so look before you share one.
 
-| Result      | Means                                                                                                 | Do                                                                                                  |
-| ----------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| passed      | Every step worked                                                                                     |                                                                                                     |
-| failed      | The app did something else than the step says                                                         | Fix it and run again. It holds the pull request back                                                |
-| skipped     | The phone lacks what the case needs, such as a widget                                                 | List it under "Not tested"                                                                          |
-| unavailable | No phone or emulator, no cable for the offline case, the app didn't build, or it isn't on Android yet | List it under "Not tested". If it says that the last run's clean-up failed, look at the phone first |
-| interrupted | The test stopped halfway, such as when the phone disconnected                                         | Run it again                                                                                        |
+| Result      | Means                                                                                                                                   | Do                                                                                                  |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| passed      | Every step worked                                                                                                                       |                                                                                                     |
+| failed      | The app did something else than the step says                                                                                           | Fix it and run again. It holds the pull request back                                                |
+| skipped     | The phone lacks what the case needs, such as a widget                                                                                   | List it under "Not tested"                                                                          |
+| unavailable | No phone or emulator, no cable for the offline case, the app didn't build, the phone waits for its passcode, or it isn't on Android yet | List it under "Not tested". If it says that the last run's clean-up failed, look at the phone first |
+| interrupted | The test stopped halfway, such as when the phone disconnected                                                                           | Run it again                                                                                        |
 
 The command exits with 0 when everything passed or was skipped, 1 for a failure or something left behind, 2 for a wrong option and 3 when something didn't run. Until Android can run, `--platform all` gives at least 3. Use `--platform ios` for the phone's own answer.
 
