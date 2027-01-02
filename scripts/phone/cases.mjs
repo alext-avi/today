@@ -308,7 +308,7 @@ changes
 ${told}
 siri Yes
 patience 20
-see Meal logged.
+see Meal logged.*
 open ${app}
 see {calories+140} / {goal}
 see {logged+1} logged

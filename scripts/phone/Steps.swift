@@ -23,14 +23,25 @@ final class Steps: XCTestCase {
     for line in text.components(separatedBy: "\n") where !line.allSatisfy(\.isWhitespace) {
       if line.hasPrefix("case ") {
         if !test.steps.isEmpty { suite.addTest(test) }
-        test = Steps(selector: #selector(testSteps))
-        test.title = String(line.dropFirst(5))
+        let title = String(line.dropFirst(5))
+        test = Steps(selector: named(title))
+        test.title = title
       } else {
         test.steps.append(line)
       }
     }
     suite.addTest(test)
     return suite
+  }
+
+  // Xcode keeps the pictures of only one test of each name.
+  private static func named(_ title: String) -> Selector {
+    let shared = class_getInstanceMethod(Steps.self, #selector(testSteps))!
+    let own = NSSelectorFromString(
+      title.replacingOccurrences(of: "-", with: "_") + "AndReturnError:")
+    class_addMethod(
+      Steps.self, own, method_getImplementation(shared), method_getTypeEncoding(shared))
+    return own
   }
 
   func testSteps() throws {

@@ -38,7 +38,7 @@ Siri must be turned on for nackly. Otherwise its cases fail.
 
 ## Results
 
-`report.md` goes into the pull request's test plan. It and `report.json` are in `mobile/artifacts/phone/regression-<time>/`. Neither holds anything that was on the screen. Pictures and the log do, in the folders beside it that end in `-steps` and `-cleanup`, so look before you share one.
+`report.md` goes into the pull request's test plan. It and `report.json` are in `mobile/artifacts/phone/regression-<time>/`. Neither holds anything that was on the screen. Pictures, recordings of failures and the log do, in the folders beside it that end in `-steps` and `-cleanup`, so look before you share one.
 
 | Result      | Means                                                                                                                                            | Do                                                                                                  |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
