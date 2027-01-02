@@ -7,6 +7,8 @@ export const units = [
   "item",
   "egg",
   "slice",
+  "piece",
+  "bowl",
   "cup",
   "g",
   "oz",
@@ -53,13 +55,21 @@ export function describes(portion: Portion, food: Food) {
 }
 // Reads text that is exactly an amount and a known unit. Anything else could mean
 // something more, so it is left for the person to say.
-export function readServing(food: Food): Portion | null {
+export function servingAmount(serving: string) {
   const [, number, word] =
-    /^(\d{1,6}(?:\.\d{1,3})?) ?([a-z]+)$/i.exec(food.serving.trim()) ?? [];
+    /^(\d{1,6}(?:\.\d{1,3})?) ?([a-z]+)$/i.exec(serving.trim()) ?? [];
   const named = word?.toLowerCase().replace(/s$/, "");
-  const unit = units.find((u) => u.toLowerCase() === named);
+  const unit = units.find(
+    (u) => u.toLowerCase() === (named === "portion" ? "serving" : named),
+  );
   const amount = Number(number);
   if (!unit || !amount) return null;
+  return { amount, unit };
+}
+export function readServing(food: Food): Portion | null {
+  const measured = servingAmount(food.serving);
+  if (!measured) return null;
+  const { amount, unit } = measured;
   const { calories, nutrients } = food;
   return { amount, unit, reference: { amount, calories, nutrients } };
 }

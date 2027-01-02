@@ -80,7 +80,7 @@ test("only text that is exactly an amount and a known unit is read", () => {
   assert.deepEqual(read("1.5 Cups"), [1.5, "cup"]);
   assert.deepEqual(read("250 ml"), [250, "mL"]);
   for (const text of [
-    "1 bowl",
+    "a small bowl",
     "2 eggs, 1 slice",
     "1/2 cup",
     "2 large eggs",
@@ -317,4 +317,82 @@ test("chat apps get and send the text and totals only", async () => {
   assert.equal(seen.entries.find((e) => e.id === id).serving, "2.5 eggs");
   for (const name of ["log_meal", "update_meal", "save_meal", "save_pantry"])
     assert.ok(!("portion" in tools[name].inputSchema.shape), name);
+});
+
+test("MCP requires measurable servings before writing any food", async () => {
+  const { d } = setup();
+  const mcp = (action, args) => d.apply(action, args, undefined, true);
+  const dough = {
+    description: "Pizza dough",
+    serving: "1 slice",
+    calories: 120,
+    estimated: true,
+  };
+  const bad = { ...dough, serving: "2" };
+  const name = "Pizza";
+  for (const serving of [
+    "2",
+    "slice",
+    "some",
+    "0 slices",
+    "one large",
+    "1 pizza dough",
+  ]) {
+    await assert.rejects(
+      mcp("log_meal", { ...dough, id, serving }),
+      /1 slice, 2 pieces/,
+    );
+  }
+  for (const [action, args] of [
+    ["save_meal", { name, ...bad }],
+    ["save_pantry", { name, ...bad, available: true }],
+    ["save_items", { name, items: [dough, bad] }],
+    ["log_items", { id, items: [dough, bad] }],
+  ])
+    await assert.rejects(mcp(action, args), /positive amount and unit/);
+  const empty = await d.today();
+  for (const list of [empty.entries, empty.pantry, empty.saved])
+    assert.equal(list.length, 0);
+  const { logged } = await mcp("log_items", {
+    id,
+    items: [dough, { ...dough, serving: "2 pieces" }],
+  });
+  assert.equal(logged.length, 2);
+  assert.deepEqual(
+    logged.map((f) => readServing(f)?.unit),
+    ["slice", "piece"],
+  );
+  await assert.rejects(
+    mcp("update_meal", { ...bad, id, revision: 1 }),
+    /positive amount and unit/,
+  );
+  assert.equal(
+    (await d.today()).entries.find((f) => f.id === id).serving,
+    "1 slice",
+  );
+});
+
+test("old logs can be retried but a new MCP log needs units even for an old regular", async () => {
+  const { d } = setup();
+  const mcp = (action, args) => d.apply(action, args, undefined, true);
+  const old = {
+    description: "Dough",
+    serving: "as prepared",
+    estimated: true,
+    calories: 120,
+  };
+  const name = "Pizza";
+  await d.apply("save_meal", { ...old, name });
+  await d.apply("log_saved", { name, id });
+  assert.equal((await mcp("log_saved", { name, id })).logged.length, 1);
+  await assert.rejects(
+    mcp("log_saved", { name, id: "another-log" }),
+    /positive amount and unit/,
+  );
+  const prior = { ...old, id: "prior-log" };
+  await d.apply("log_meal", prior);
+  assert.equal((await mcp("log_meal", prior)).logged.length, 1);
+  const today = await d.today();
+  assert.equal(today.entries.length, 2);
+  assert.equal(today.saved[0].serving, old.serving);
 });

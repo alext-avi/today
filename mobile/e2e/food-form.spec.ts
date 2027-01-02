@@ -171,18 +171,18 @@ test("text that isn't an amount stays until someone says how much it is", async 
   await post(page, "log_meal", {
     id: "test-soup-1",
     description: "Test soup",
-    serving: "1 bowl",
+    serving: "a small bowl",
     calories: 200,
     nutrients: { protein: 10 },
     estimated: true,
   });
   await page.goto("/");
   await page.getByTestId("meal-Test soup").click();
-  await expect(field(page, "Portion")).toHaveValue("1 bowl");
+  await expect(field(page, "Portion")).toHaveValue("a small bowl");
   await expect(button(page, "Increase amount")).toHaveCount(0);
   await field(page, "Food").fill("Test soup two");
   await button(page, "Save changes").click();
-  await expect(page.getByText(/· 1 bowl$/)).toBeVisible();
+  await expect(page.getByText(/· a small bowl$/)).toBeVisible();
   await page.getByTestId("meal-Test soup two").click();
   await button(page, "Set an amount").click();
   await expect(button(page, "Use this amount")).toBeDisabled();
