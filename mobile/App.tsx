@@ -1153,7 +1153,11 @@ function Dashboard() {
           </View>
         )}
         {current && (
-          <Text style={s.small}>
+          <Text
+            // For scripts/phone: this isn't the saved copy, and the last refresh worked.
+            testID={busy || error ? undefined : "diary-current"}
+            style={s.small}
+          >
             Updated {time(current.asOf, current.zone)} ·{" "}
             {current.zone.replaceAll("_", " ")}
           </Text>

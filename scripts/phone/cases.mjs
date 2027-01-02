@@ -2,9 +2,13 @@
 // Steps.swift explains each step. Every case starts from a fresh app and removes what it adds.
 const app = "com.alexanderjthomas.today";
 const springboard = "com.apple.springboard";
-const fresh = `quit ${app}
+// Until diary-current, the app may show the copy it saved earlier, without the newest meals.
+const restart = `quit ${app}
 open ${app}
-see Food diary
+patience 30
+see diary-current
+patience 10`;
+const fresh = `${restart}
 read calories,goal = * / *
 read logged = * logged`;
 // {test} is a name that no other run uses, such as "Test 48151". What follows "finally" must
@@ -22,9 +26,7 @@ tap Delete
 gone Edit food
 end
 scroll Settings`;
-const removed = `quit ${app}
-open ${app}
-see Food diary
+const removed = `${restart}
 ${remove("meal-{test}*")}`;
 // Up to the question whether to log it. Siri listens for only about five seconds.
 const told = `home
@@ -55,8 +57,7 @@ see ≈ 180 kcal
 tap Save changes
 scroll Settings
 see {calories+180} / {goal}
-quit ${app}
-open ${app}
+${restart}
 see {calories+180} / {goal}
 shot diary
 scroll meal-{test} soup
@@ -213,8 +214,7 @@ need nackly x1
 patience 90
 time widget after a new goal = {calories} / {goal+100}
 finally
-quit ${app}
-open ${app}
+${restart}
 tap Settings
 tap Goals
 field Calories · kcal = {base}
@@ -246,8 +246,7 @@ tap Goals
 scroll Pin fiber to widget
 see Pin fiber to widget = off
 finally
-quit ${app}
-open ${app}
+${restart}
 tap Settings
 tap Goals
 while Remove fiber
@@ -323,8 +322,7 @@ changes
 ${told}
 siri No
 wait 3
-quit ${app}
-open ${app}
+${restart}
 see {calories} / {goal}
 see {logged} logged
 finally
@@ -342,8 +340,7 @@ open ${app}
 holds Food = {test} draft
 tap Close
 see {calories} / {goal}
-quit ${app}
-open ${app}
+${restart}
 see {calories} / {goal}
 see {logged} logged`,
   },
@@ -368,8 +365,7 @@ open ${app}
 tap Log meal
 see {calories+160} / {goal}
 see {logged+1} logged
-quit ${app}
-open ${app}
+${restart}
 see {calories+160} / {goal}
 see {logged+1} logged
 finally
