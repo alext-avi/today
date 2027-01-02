@@ -87,11 +87,9 @@ export function Metric({
           </Text>
           <Text style={[s.bold, { color }]}>
             {nutrient && unit + " "}
-            {unknown
-              ? state === "over"
-                ? "known, over"
-                : "known"
-              : state === "met"
+            {unknown && state === "over"
+              ? "logged, over"
+              : unknown || state === "met"
                 ? "logged"
                 : value > goal
                   ? "over"
@@ -114,7 +112,7 @@ export function Metric({
         style={s.track}
         accessible
         role="img"
-        aria-label={`${name}, ${direction}, ${nutrient ? "at this intake" : "by now"} ${shown(nutrient ? goal * marker : pace, unit)} ${unit}, ${state}${unknown ? `, ${unknown} ${unknown === 1 ? "meal" : "meals"} unknown` : ""}`}
+        aria-label={`${name}, ${direction}, ${nutrient ? "at this intake" : "by now"} ${shown(nutrient ? goal * marker : pace, unit)} ${unit}${state === "incomplete" ? "" : ", " + state}`}
       >
         {!!activity?.calories && (
           <View

@@ -75,11 +75,22 @@ test("calorie minimum with optional fiber and saturated fat, including unknown",
         nutrients: { saturatedFat: 3 },
       },
     });
+    // Meets the calorie minimum. Its saturated fat is unknown.
+    await request.post("/v1/log_meal", {
+      headers,
+      data: {
+        id: id + "b",
+        description: "Flatbread",
+        serving: "1",
+        estimated: true,
+        calories: 300,
+      },
+    });
     // Just wide enough for one column. Long amounts move below the number in one piece.
     await page.setViewportSize({ width: 340, height: 800 });
     await page.reload();
-    await expect(page.getByLabel(/meals? unknown/).first()).toBeVisible();
-    await expect(page.getByText("known, over")).toBeVisible();
+    await expect(page.getByLabel(/^Saturated fat, max.*, over$/)).toBeVisible();
+    await expect(page.getByText("logged, over")).toBeVisible();
     await expect(page.getByText("logged ✓")).toBeVisible();
     const box = async (text: string | RegExp) =>
       (await page.getByText(text).boundingBox())!;
@@ -91,7 +102,7 @@ test("calorie minimum with optional fiber and saturated fat, including unknown",
     const summary = await (await request.get("/v1/today", { headers })).json();
     for (const m of summary.entries.filter(
       (m: { id: string; description: string }) =>
-        m.id === id || m.description === "Bean bowl",
+        m.id.startsWith(id) || m.description === "Bean bowl",
     ))
       await request.post("/v1/remove_meal", {
         headers,
@@ -99,5 +110,92 @@ test("calorie minimum with optional fiber and saturated fat, including unknown",
       });
   } finally {
     await configure();
+  }
+});
+
+test("totals with unknown amounts show and speak only the numbers", async ({
+  page,
+  request,
+}, info) => {
+  const headers = { authorization: "Bearer demo" };
+  const post = async (action: string, data: unknown) => {
+    const response = await request.post("/v1/" + action, { headers, data });
+    expect(response.ok(), action).toBe(true);
+  };
+  const today = async () =>
+    (await request.get("/v1/today", { headers })).json();
+  const meals = [
+    ["plaintotals1", { protein: 20, fiber: 32.4, iron: 1.44 }],
+    ["plaintotals2", { protein: 11, fiber: 0.5 }],
+    ["plaintotals3", { protein: 10 }],
+  ] as const;
+  const clear = async () => {
+    for (const m of (await today()).entries)
+      await post("remove_meal", { id: m.id, revision: m.revision });
+  };
+  try {
+    // Meals that other tests left would count as unknown too.
+    await clear();
+    await post("set_goals", {
+      calories: 2000,
+      targets: [
+        { key: "protein", direction: "min", amount: 120 },
+        { key: "fiber", direction: "min", amount: 45 },
+        { key: "iron", direction: "max", amount: 18 },
+        { key: "vitaminD", direction: "min", amount: 20 },
+      ],
+    });
+    for (const [id, nutrients] of meals)
+      await post("log_meal", {
+        id,
+        description: "Made-up meal " + id.slice(-1),
+        serving: "1",
+        estimated: true,
+        calories: 200,
+        nutrients,
+      });
+    expect(
+      (await today()).targets.map((t: { unknown: number }) => t.unknown),
+    ).toEqual([0, 1, 2, 3]);
+    await page.goto("/");
+    await expect(page.getByLabel(/^Vitamin D, min/)).toBeVisible();
+    await page.screenshot({ path: info.outputPath("plain-totals.png") });
+    for (const row of ["41 / 120 g", "32 / 45 g", "1.44 / 18 mg", "0 / 20 µg"])
+      await expect(page.getByText(row, { exact: true })).toBeVisible();
+    await expect(page.getByText("g logged", { exact: true })).toHaveCount(1);
+    // VoiceOver reads the rows as they are written, then each bar.
+    const noUncertainty = async () => {
+      const spoken = await page.locator("body").ariaSnapshot();
+      expect(spoken).toContain("Fiber");
+      expect(spoken).not.toMatch(/\d\+|known|incomplete/i);
+    };
+    await expect(
+      page.getByLabel("Fiber, min, at this intake 14 g"),
+    ).toHaveCount(1);
+    await noUncertainty();
+
+    // Nutrient targets can exist before the daily goals do.
+    await page.route("**/v1/today", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        json: { ...(await response.json()), goals: null },
+      });
+    });
+    await page.reload();
+    await expect(
+      page.getByText("Fiber · 32 / 45 g · min", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Vitamin D · 0 / 20 µg · min", { exact: true }),
+    ).toBeVisible();
+    await noUncertainty();
+  } finally {
+    await clear();
+    await post("set_goals", {
+      calories: 2000,
+      calorieDirection: "max",
+      targets: [{ key: "protein", direction: "min", amount: 120 }],
+    });
   }
 });

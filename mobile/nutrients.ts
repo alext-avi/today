@@ -37,10 +37,10 @@ export function shown(value: number, unit: string) {
   const v = unit === "g" ? whole(value) : round(value);
   return value > 0 && !v ? "<1" : v.toLocaleString("en-US");
 }
-// A total. With unknown amounts it's at least that, such as 12+, so it rounds down.
+// A total. With unknown amounts it's at least that, so it rounds down.
 export function shownTotal(value: number, unit: string, unknown: number) {
   if (!unknown) return shown(value, unit);
-  return shown(unit === "g" ? Math.floor(round(value)) : value, unit) + "+";
+  return shown(unit === "g" ? Math.floor(round(value)) : value, unit);
 }
 // What's left or over. From 1 g up it adds up with the two amounts shown beside it.
 export function shownGap(goal: number, value: number, unit: string) {

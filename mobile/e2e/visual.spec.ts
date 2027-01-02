@@ -45,9 +45,33 @@ test("200% text fits a 320px dashboard, settings and meal form", async ({
     headers: { authorization: "Bearer demo" },
     data: { calories: 2200, protein: 150 },
   });
+  // Long totals with unknown amounts, in the widest units.
+  await page.route("**/v1/today", async (route) => {
+    const response = await route.fetch();
+    const extra = { remaining: 0, pace: null, status: "over", pinned: false };
+    await route.fulfill({
+      response,
+      json: {
+        ...(await response.json()),
+        targets: [
+          ["fiber", "min", 45, 32.4, 1],
+          ["potassium", "max", 3400, 4200.44, 2],
+          ["vitaminD", "min", 20, 0, 3],
+        ].map(([key, direction, amount, total, unknown]) => ({
+          ...extra,
+          key,
+          direction,
+          amount,
+          total,
+          unknown,
+        })),
+      },
+    });
+  });
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto("/");
   await expect(page.getByLabel(/by now/)).toBeVisible();
+  await expect(page.getByText("4,200.44 / 3,400 mg")).toBeVisible();
   const check = async () => {
     const failures = await page.evaluate(async () => {
       await document.fonts.ready;
