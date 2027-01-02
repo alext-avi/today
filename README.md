@@ -32,7 +32,7 @@ For testing on your computer only. With `npm run dev` running, choose one:
 
 Test people use the real sign-in, invite and session code. `test-login` only plays Apple's part. It uses port 8790, as the integration test does, so stop one before you start the other.
 
-It can't be turned on in production. A Worker accepts the stand-in only when its own `ORIGIN` is `http://localhost:8787`, and it refuses requests for any other host. The deploy job requires an https origin and stops if `APPLE_TEST_ORIGIN` is set. An app built for any other server leaves the test sign-in out, which `npm run test:release` in `mobile` checks. If you switch servers with `CI` set, the bundler can reuse an old build. To check a finished app, run `npm run test:release -- /path/to/Today.app`.
+It can't be turned on in production. A Worker accepts the stand-in only when its own `ORIGIN` is `http://localhost:8787`, and it refuses requests for any other host. The deploy job requires an https origin and stops if `APPLE_TEST_ORIGIN` is set. An app built for any other server leaves the test sign-in out, which `npm run test:release` in `mobile` checks. To check a finished app, run `npm run test:release -- /path/to/Today.app`.
 
 ## Host your own Worker
 
