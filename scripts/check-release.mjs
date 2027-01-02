@@ -7,9 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 const mobile = fileURLToPath(new URL("../mobile", import.meta.url));
 const markers = ["127.0.0.1:8790", "Sign in as ", "test-login"];
-let builds = 0;
-function found(server) {
-  const build = "release-check-" + ++builds;
+function found(server, build) {
   const out = mkdtempSync(join(tmpdir(), "today-bundle-"));
   try {
     execFileSync(
@@ -50,17 +48,17 @@ if (process.argv[2]) {
   console.log("This app does not contain the test sign-in");
   process.exit();
 }
-const local = found("http://localhost:8787");
+const local = found("http://localhost:8787", "release-check-1");
 if (local.length !== markers.length)
   throw Error("The local build is missing its test sign-in: " + local);
-for (const server of [
-  "https://today.example",
-  // Twice, so that only the build number changes.
-  "https://today.example",
-  "http://localhost:8787.example",
-  "",
+// Each differs from the one before in one value, so a stale one shows.
+for (const [server, build] of [
+  ["https://today.example", "release-check-1"],
+  ["https://today.example", "release-check-2"],
+  ["http://localhost:8787.example", "release-check-2"],
+  ["", "release-check-2"],
 ]) {
-  const leaked = found(server);
+  const leaked = found(server, build);
   if (leaked.length)
     throw Error("Test sign-in reached a release build: " + leaked);
 }
