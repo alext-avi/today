@@ -1057,6 +1057,8 @@ function Dashboard() {
               })}
             </Text>
             <Text
+              // For scripts/phone: after a start, the saved copy has been replaced.
+              testID={current && !busy && !error ? "diary-current" : undefined}
               // Any larger, and "nackly" breaks in the middle.
               maxFontSizeMultiplier={(width - 98) / 122}
               style={s.h}
@@ -1153,11 +1155,7 @@ function Dashboard() {
           </View>
         )}
         {current && (
-          <Text
-            // For scripts/phone: this isn't the saved copy, and the last refresh worked.
-            testID={busy || error ? undefined : "diary-current"}
-            style={s.small}
-          >
+          <Text style={s.small}>
             Updated {time(current.asOf, current.zone)} ·{" "}
             {current.zone.replaceAll("_", " ")}
           </Text>

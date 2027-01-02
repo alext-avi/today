@@ -99,7 +99,7 @@ test("every step in a case is one that the phone knows, and clean-up can find it
     // Until then, the app shows its saved copy, which can hide a change.
     assert.doesNotMatch(
       steps,
-      /^quit (com\.alexanderjthomas\.today)\nopen \1\n(?!patience 30\nsee diary-current$)/m,
+      /^quit (com\.alexanderjthomas\.today)\nopen \1\n(?!patience 80\nsee diary-current$)/m,
       id,
     );
     // It may run on a later day, when the totals are different.

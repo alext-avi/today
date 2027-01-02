@@ -3,9 +3,10 @@
 const app = "com.alexanderjthomas.today";
 const springboard = "com.apple.springboard";
 // Until diary-current, the app may show the copy it saved earlier, without the newest meals.
+// A first try that failed is repeated after a minute.
 const restart = `quit ${app}
 open ${app}
-patience 30
+patience 80
 see diary-current
 patience 10`;
 const fresh = `${restart}

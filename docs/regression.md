@@ -10,6 +10,8 @@ npm run regression -- --platform ios --installed     # the app that is on the ph
 npm run regression -- --list                         # what would run
 ```
 
+`--installed` needs an app that has `diary-current`, which the cases wait for. In an older one they all fail.
+
 It builds and installs the app first, and waits up to 20 minutes for the phone's turn. Count on 10 to 15 minutes for the build, 1 minute for Xcode and about 1 minute for each case. The build and the cases have time limits that end before the phone's turn does.
 
 | Suite         | Checks                                                                  |
@@ -53,6 +55,7 @@ The command exits with 0 when everything passed or was skipped, 1 for a failure 
 Add it to `scripts/phone/cases.mjs`. `scripts/phone/Steps.swift` explains every step.
 
 - Name foods `{test} something`. Every run has its own `{test}`, and the clean-up finds its meals by it.
+- Start the app again with `restart`. Until `diary-current` is there, the app may show the copy it saved earlier.
 - Read the numbers that are there and expect the difference, as in `see {calories+120} / {goal}`. The test account can have other meals.
 - Put `changes` before the first change, and under `finally` whatever puts everything back. It also runs after a failure. If even that is cut off or fails, the next run does it first, so it must not expect the totals from before. Nothing else runs until it works. If it never can, put things back by hand and delete `~/Library/Application Support/today-regression.json`.
 - Use `need` for what the phone may lack. Use `see` for what the app must do.
