@@ -267,6 +267,7 @@ Run `npm ci` in the repo root and `npm ci` inside mobile. Run the following comm
 | `npx playwright install chromium` | Installs the test browser once. |
 | `npm run test:ui` | Tests goals, validation, logging, editing, deletion, favorites, lost responses, offline cache and small screens. Archives screenshots, a Playwright report and failure traces. |
 | `npm run test:ios` | Builds the iOS app and widget against the local demo, runs Maestro on a new iPhone 16 simulator and deletes only that simulator on exit. |
+| `npm run android:preview` | Opens the demo diary on an Android emulator. See [Android diary preview](docs/android-preview.md) for setup and its test. |
 
 Stop the preview before running either UI suite because they share the same port. When a Maestro step fails, check the screenshot and UI hierarchy saved under `mobile/artifacts/<date>/<build>/native` before rerunning. The preview always uses fake data. Web tests use the same React Native components, with substitutes for Keychain, native icons and deletion confirmation. Use the iOS build for HealthKit, widget and permission testing.
 

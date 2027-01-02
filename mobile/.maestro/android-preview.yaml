@@ -9,6 +9,11 @@ appId: host.exp.exponent
     id: "Food"
 - inputText: "Test oats"
 - hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "Calories · kcal"
+    direction: DOWN
+    centerElement: true
 - tapOn:
     id: "Calories · kcal"
 - inputText: "100"
@@ -17,13 +22,11 @@ appId: host.exp.exponent
     element:
       id: "Protein · g"
     direction: DOWN
+    centerElement: true
 - tapOn:
     id: "Protein · g"
 - inputText: "5"
 - hideKeyboard
-- scrollUntilVisible:
-    element: "Log meal"
-    direction: DOWN
 - takeScreenshot: android-add
 - tapOn: "Log meal"
 - assertVisible: "1,150"
@@ -33,14 +36,18 @@ appId: host.exp.exponent
     direction: DOWN
 - tapOn:
     id: "meal-Test oats"
+- tapOn: "Edit nutrition"
+# Centered, because Maestro can't tell that the buttons below cover a field.
+- scrollUntilVisible:
+    element:
+      id: "Calories · kcal"
+    direction: DOWN
+    centerElement: true
 - tapOn:
     id: "Calories · kcal"
 - eraseText
 - inputText: "125"
 - hideKeyboard
-- scrollUntilVisible:
-    element: "Save changes"
-    direction: DOWN
 - tapOn: "Save changes"
 - assertVisible: "1,125"
 - scrollUntilVisible:
@@ -49,10 +56,11 @@ appId: host.exp.exponent
     direction: DOWN
 - tapOn:
     id: "meal-Test oats"
-- scrollUntilVisible:
-    element: "Remove meal"
-    direction: DOWN
-- tapOn: "Remove meal"
-- tapOn: "(?i)remove"
+- waitForAnimationToEnd
+# To the end, past the buttons that cover the bottom of the form.
+- scroll
+- scroll
+- tapOn: "Delete item"
+- tapOn: "(?i)delete"
 - assertVisible: "1,250"
 - assertVisible: "3 logged"
