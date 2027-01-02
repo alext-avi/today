@@ -7,7 +7,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 const mobile = fileURLToPath(new URL("../mobile", import.meta.url));
 const markers = ["127.0.0.1:8790", "Sign in as ", "test-login"];
+let builds = 0;
 function found(server) {
+  const build = "release-check-" + ++builds;
   const out = mkdtempSync(join(tmpdir(), "today-bundle-"));
   try {
     execFileSync(
@@ -21,6 +23,7 @@ function found(server) {
           CI: "1",
           EXPO_NO_DOTENV: "1",
           EXPO_PUBLIC_SERVER: server,
+          EXPO_PUBLIC_TODAY_BUILD: build,
         },
         stdio: "pipe",
       },
@@ -30,6 +33,8 @@ function found(server) {
       .map((f) => readFileSync(join(out, f), "utf8"))
       .join("");
     if (!code.includes("Open demo diary")) throw Error("No app code found");
+    if (!code.includes(build))
+      throw Error("The bundler reused the number of an earlier build");
     return markers.filter((m) => code.includes(m));
   } finally {
     rmSync(out, { recursive: true, force: true });
@@ -49,6 +54,8 @@ const local = found("http://localhost:8787");
 if (local.length !== markers.length)
   throw Error("The local build is missing its test sign-in: " + local);
 for (const server of [
+  "https://today.example",
+  // Twice, so that only the build number changes.
   "https://today.example",
   "http://localhost:8787.example",
   "",
