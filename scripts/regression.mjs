@@ -202,11 +202,11 @@ export function markdown(report) {
   return lines.join("\n");
 }
 
-// Before the first step, iOS can ask for the passcode, such as after a restart.
+// Before the first step, iOS can ask for the passcode.
 const locked = (log) =>
   !/^@@ case /m.test(log) &&
   log.includes("Timed out while enabling automation mode") &&
-  "someone must enter the passcode on the phone, to allow UI automation";
+  "the phone didn't allow UI automation, and may be waiting for its passcode";
 
 // Everything that happens while this run has the phone. `tools` are the real ones below.
 export function phone(asked, installed, tools) {

@@ -289,6 +289,10 @@ test("a phone that waits for its passcode is unavailable, and keeps the last run
   assert.match(later.cases[0].reason, /passcode/);
   assert.match(later.left, /still waiting/);
   assert.match(tools.saved.text, /^case recover-/);
+  // A case that had started keeps its own result.
+  const begun = phone([meal], true, fake({ logs: [`${cut}\n${waits}`] }));
+  assert.equal(begun.cases[0].status, "interrupted");
+  assert.ok(begun.cases[0].left);
 });
 
 test("a meal from a day that is over is reported, however many runs the clean-up takes", () => {
