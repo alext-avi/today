@@ -28,7 +28,7 @@ A calorie and nutrient diary for several people on one deployment. One Cloudflar
 | `mobile/ui/` | Extracted controls, theme and palettes, metrics, diagnostics |
 | `mobile/modules/today/ios/` | Expo native module `TodayNative`: HealthKit, widget snapshot, Watch link |
 | `mobile/targets/` | Widget, Watch app and watch-face complications (built by `@bacons/apple-targets`) |
-| `scripts/` | Local preview server, simulator and Maestro harness, local secrets, operator CLIs for invites and diagnostics, `codex-review.mjs`, `antigravity-review.mjs`, `pr-ready.mjs` readiness check, `phone.sh` steps on the test iPhone |
+| `scripts/` | Local preview server, simulator and Maestro harness, local secrets, operator CLIs for invites and diagnostics, `codex-review.mjs`, `antigravity-review.mjs`, `pr-ready.mjs` readiness check, `phone.sh` steps on the test iPhone, `regression.mjs` its suites |
 | `.claude/agents/`, `.claude/skills/` | Claude's review agents, and the steps for a ticket and for feedback |
 | `.agents/skills/codex-review/SKILL.md` | Codex's instructions for its code and cost review |
 | `.agents/agents/` | Antigravity's review agents |
@@ -49,6 +49,7 @@ Node 22.18+ is required (`--experimental-strip-types`, `node:sqlite`). Install w
 | OAuth and MCP integration | with the local Worker running: `node --env-file=.dev.vars test/integration.mjs` |
 | Mobile typecheck and browser UI tests | in `mobile`: `npm run check && npm run test:ui` |
 | iOS Release build and Maestro flow | in `mobile`: `npm run test:ios` (about 10 minutes) |
+| Regression suites on the test iPhone | `npm run regression` picks them from the change (`docs/regression.md`) |
 | Format | `npm run format` (Prettier) |
 
 Ports are fixed and shared, so run suites that use the same port one at a time:
@@ -67,8 +68,10 @@ To run the integration test without touching the developer's local D1 state, pas
 An old iPhone on the owner's Mac mini has Today signed in to a test account. Use it freely for what a simulator can't show, such as Apple Health, Siri, widgets and background updates. Never use the owner's own phone.
 
 - **Run everything through** `/usr/bin/python3 ~/ticket-runner/phone.py <command>`. It waits for the phone's turn, checks that it is unlocked, and sets its identifier and team. Never print or commit those. A Mac without that script has no test phone. `npm run build:phone` in `mobile` installs a build that uses the live server.
+- **Run the suites** with `npm run regression -- --platform ios` for any change to the app, and put its report in the pull request. It takes the phone itself, so don't put `phone.py` before it. A failure holds the pull request back. Anything skipped, unavailable or interrupted goes under "Not tested".
 - **Drive an app:** `printf 'open com.alexanderjthomas.today\nshot home\n' | /usr/bin/python3 ~/ticket-runner/phone.py scripts/phone.sh <name>`. The steps are in `scripts/phone/Steps.swift`. Everything it saves is private.
 - **Stay in** Today, Health, Settings, Shortcuts and the Home Screen, and use Siri only for Today. The other apps are the owner's.
+- **Never turn on Airplane Mode or turn off Wi-Fi** unless the phone is on a cable. The Mac often reaches it over Wi-Fi, and then only a person can bring it back.
 - **Siri:** answer by voice (`siri Yes`) within about five seconds.
 - **Background work:** leave Today with `home`, not `quit`, and allow a few hours.
 - **Needs a person:** unlocking the phone, also after `lock` or a restart, and allowing UI automation the first time.

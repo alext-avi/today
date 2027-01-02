@@ -1057,6 +1057,8 @@ function Dashboard() {
               })}
             </Text>
             <Text
+              // For scripts/phone: after a start, the saved copy has been replaced.
+              testID={current && !busy && !error ? "diary-current" : undefined}
               // Any larger, and "nackly" breaks in the middle.
               maxFontSizeMultiplier={(width - 98) / 122}
               style={s.h}
