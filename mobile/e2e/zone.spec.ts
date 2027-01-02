@@ -141,6 +141,9 @@ test("a meal shows the time where it was logged", async ({ browser }) => {
     await r.fulfill({ response, json: day });
   });
   await page.goto("/");
-  await expect(page.getByText(/12:34 PM/)).toBeVisible();
+  // "Updated" can show the same time, so look only at the meal.
+  await expect(
+    page.getByTestId("meal-Soup").getByText(/12:34 PM/),
+  ).toBeVisible();
   await context.close();
 });

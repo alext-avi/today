@@ -5,7 +5,8 @@ import { Conflict } from "../worker/diary.ts";
 const env = { OPENAI_API_KEY: "test-key", CHAT_ENABLED: "true" };
 const summary = {
   slots: [{ name: "private-slot" }],
-  entries: [{ slotId: "private-id" }],
+  entries: [{ slotId: "private-id", portion: { unit: "private-unit" } }],
+  portions: true,
 };
 async function reply(respond, message = "Two eggs") {
   const original = globalThis.fetch;
@@ -36,7 +37,7 @@ test("valid model output becomes a reviewable draft", async () => {
       }),
     )();
   });
-  assert.doesNotMatch(sent, /private-slot|private-id/);
+  assert.doesNotMatch(sent, /private-slot|private-id|private-unit|portions/);
   assert.deepEqual(result.meal, meal);
 });
 test("provider and model failures never look like a bad request", async () => {

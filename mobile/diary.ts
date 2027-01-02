@@ -7,6 +7,7 @@ import {
 import {
   catalog,
   keys,
+  round,
   type Nutrient,
   type Direction,
   type Target,
@@ -20,6 +21,7 @@ import {
   type Activity,
   type Reading,
 } from "./activity";
+import { describes, units, type Portion } from "./portion";
 import { exportChanges, exportsInTurn } from "./health";
 import { Platform } from "react-native";
 import { requireOptionalNativeModule } from "expo-modules-core";
@@ -34,6 +36,8 @@ export type Food = {
   calories: number;
   protein: number;
   estimated: boolean;
+  // Left out when only the text is known.
+  portion?: Portion;
 };
 export type MealSlot = {
   id: string;
@@ -49,7 +53,7 @@ export type MealSlot = {
 // Several foods saved under one name. The outer portion is their total.
 export type Regular = Food & {
   name: string;
-  items?: Omit<Food, "protein">[];
+  items?: Omit<Food, "protein" | "portion">[];
   slotId?: string | null;
 };
 export type Entry = Food & {
@@ -92,6 +96,8 @@ export type Today = {
   frequent: Food[];
   chatEnabled: boolean;
   pushAvailable?: boolean;
+  // The server takes structured portions. One from before them refuses the field.
+  portions?: boolean;
 };
 export type Message = { role: "user" | "assistant"; content: string };
 export type EventRow = {
@@ -427,10 +433,34 @@ export function cachedToday(raw: string | null): Today | null {
         new Set(d.targets.map((t: Target) => t.key)).size !== d.targets.length)
     )
       return null;
+    // The same limits as the Worker, or the editor couldn't save the food.
+    const exact = (n: unknown) =>
+      Number.isFinite(n) &&
+      (n as number) >= 0 &&
+      (n as number) <= 1000000 &&
+      round(n as number) === n;
+    const validPortion = ({ portion: p, ...v }: Omit<Food, "protein">) =>
+      p === undefined ||
+      (!!p &&
+        exact(p.amount) &&
+        p.amount > 0 &&
+        units.includes(p.unit) &&
+        !!p.reference &&
+        exact(p.reference.amount) &&
+        p.reference.amount > 0 &&
+        Number.isInteger(p.reference.calories) &&
+        p.reference.calories >= 0 &&
+        p.reference.calories <= 50000 &&
+        !!p.reference.nutrients &&
+        validMap(p.reference.nutrients) &&
+        Object.values(p.reference.nutrients).every(exact) &&
+        // The editor shows and saves what the reference says.
+        describes(p, { ...v, nutrients: v.nutrients ?? {} }));
     const item = (v: Omit<Food, "protein">) =>
       v &&
       Number.isFinite(v.calories) &&
       validMap(v.nutrients) &&
+      validPortion(v) &&
       text(v.description) &&
       text(v.serving) &&
       typeof v.estimated === "boolean";

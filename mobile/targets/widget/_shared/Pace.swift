@@ -82,16 +82,6 @@ extension NutrientKey: AppEnum {
   ]
 }
 #endif
-extension NutrientKey {
-  var spokenUnit: String {
-    switch unit {
-    case "kcal": return "calories"
-    case "mg": return "milligrams"
-    case "µg": return "micrograms"
-    default: return "grams"
-    }
-  }
-}
 private func thousandths(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }
 // Rounded twice, because a computed 14.5 can be 14.499999999999998.
 private func whole(_ value: Double) -> Double { thousandths(value).rounded() }
@@ -167,72 +157,50 @@ struct DailyTarget: Codable {
       ? "" : " · " + quantityGap(amount, total, unit) + " " + unit + (diff < 0 ? " over" : " left")
     return state(fraction) + missing + remaining
   }
-}
-// How far one metric is from its pace marker, such as "Protein pace · 13 g behind".
-struct HeaderPace {
-  let label, gap, spoken: String
-  static func label(_ key: String) -> String? {
-    NutrientKey(rawValue: key).map { ($0 == .calories ? "Calorie" : $0.label) + " pace" }
-  }
-  init(label: String, gap: String, spoken: String? = nil) {
-    self.label = label
-    self.gap = gap
-    self.spoken = label + ", " + (spoken ?? gap)
-  }
-  init(_ t: DailyTarget, label: String, fraction: Double) {
-    let least = t.direction == "min"
-    let over = !least && t.total > t.amount
-    let diff = over ? t.total - t.amount : t.gap(fraction)
-    let size = abs(diff)
+  // How far protein or calories are from the pace marker, such as "Protein pace, 13 grams behind".
+  func spokenPace(_ fraction: Double) -> String {
+    let least = direction == "min"
+    let over = !least && total > amount
+    let diff = gap(over ? 1 : fraction)
     // With unknown amounts, "up to" rounds up, the rest down.
-    let scale: Double = t.key == "calories" || t.unit == "g" || size >= 10 ? 1 : 10
     let rule: FloatingPointRoundingRule =
-      t.unknown == 0 ? .toNearestOrAwayFromZero : least && diff < 0 ? .up : .down
-    let amount = ((size * scale * 1_000_000).rounded() / 1_000_000).rounded(rule) / scale
+      unknown == 0 ? .toNearestOrAwayFromZero : least && diff < 0 ? .up : .down
     // Match the row where it shows the same gap: over the limit, and once the marker is at
     // the end.
-    let same = t.unit == "g" ? t.unknown == 0 && (over || fraction == 1) : over
-    let shown =
-      same
-      ? quantityGap(t.amount, t.total, t.unit) : quantity(amount, t.unit)
+    let size =
+      unknown == 0 && (over || fraction == 1)
+      ? quantityGap(amount, total, unit) : quantity(abs(diff).rounded(rule), unit)
     // Foods with an unknown amount can only raise the total.
-    let rest = " under, \(t.unknown) unknown"
-    let mayRise = !least && diff < 0 && t.unknown > 0
-    guard shown != quantity(0, t.unit) else {
-      self.init(
-        label: label,
-        gap: over
-          ? "over limit"
-          : mayRise
-            ? "just" + rest
-            // Too small to show, but the row says which side it is on.
-            : !least && diff > 0
-              ? "just over pace" + (t.unknown > 0 ? ", \(t.unknown) unknown" : "")
-              : t.unknown > 0
-                ? (least ? "on pace or ahead" : "on pace or over")
-                : least && diff < 0 ? "just behind" : "on pace")
-      return
+    let mayRise = !least && diff < 0 && unknown > 0
+    let words: String
+    if size == quantity(0, unit) {
+      if over {
+        words = "over limit"
+      } else if mayRise {
+        words = "just under, \(unknown) unknown"
+      } else if !least && diff > 0 {
+        // Too small to say, but the row says which side it is on.
+        words = "just over pace" + (unknown > 0 ? ", \(unknown) unknown" : "")
+      } else if unknown > 0 {
+        words = least ? "on pace or ahead" : "on pace or over"
+      } else {
+        words = least && diff < 0 ? "just behind" : "on pace"
+      }
+    } else {
+      let one = size == quantity(1, unit) || size.hasPrefix("<")
+      let said =
+        size.replacingOccurrences(of: "<", with: "less than ")
+        + (key == "calories" ? " calorie" : " gram") + (one ? "" : "s")
+      let limit = unknown == 0 ? "" : diff < 0 ? "up to " : "at least "
+      words =
+        mayRise
+        ? said + " under, \(unknown) unknown"
+        : limit + said
+          + (over
+            ? " over limit"
+            : least ? (diff < 0 ? " behind" : " ahead") : (diff < 0 ? " under pace" : " over pace"))
     }
-    let place =
-      over
-      ? "over limit"
-      : least ? (diff < 0 ? "behind" : "ahead") : (diff < 0 ? "under pace" : "over pace")
-    var unit = t.nutrient?.spokenUnit ?? t.unit
-    let one = quantity(1, t.unit)
-    if shown == one || shown == "<" + one { unit = String(unit.dropLast()) }
-    let said = shown.replacingOccurrences(of: "<", with: "less than ")
-    if mayRise {
-      self.init(
-        label: label, gap: shown + " " + t.unit + rest,
-        spoken: said + " " + unit + rest)
-      return
-    }
-    let limit = t.unknown == 0 ? "" : diff < 0 ? "up to " : "at least "
-    self.init(
-      label: label,
-      gap: (diff < 0 ? limit : "") + shown + (diff > 0 && t.unknown > 0 ? "+ " : " ")
-        + t.unit + " " + place,
-      spoken: limit + said + " " + unit + " " + place)
+    return (key == "calories" ? "Calorie" : label) + " pace, " + words
   }
 }
 struct Goals: Codable {
@@ -332,12 +300,11 @@ struct Summary: Codable {
   }
   // Protein, or calories without that goal or once it's unpinned. The push digest
   // deliberately excludes unpinned goals, including their removal.
-  func pace(_ date: Date) -> HeaderPace? {
+  func pace(_ date: Date) -> String? {
     guard day.isEmpty || valid(date), goals != nil else { return nil }
     let list = metrics.filter { $0.pinned }
-    guard let t = list.first(where: { $0.nutrient == .protein }) ?? list.first(where: { $0.nutrient == .calories }),
-      let label = HeaderPace.label(t.key) else { return nil }
-    return HeaderPace(t, label: label, fraction: marker(t, date))
+    let target = list.first { $0.nutrient == .protein } ?? list.first { $0.nutrient == .calories }
+    return target.map { $0.spokenPace(marker($0, date)) }
   }
   // When these totals were fetched, if that was long enough ago to matter. Widgets
   // normally refresh about every 20 minutes. A timeline has an entry an hour on,
