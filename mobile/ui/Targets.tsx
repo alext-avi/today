@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Text, View, Pressable } from "react-native";
 import {
   catalog,
+  inline,
   keys,
   shown,
   type Direction,
@@ -32,7 +33,7 @@ export function describe(food: { nutrients?: Values; protein?: number }) {
           " " +
           catalog[k][1] +
           " " +
-          catalog[k][0].toLowerCase(),
+          inline(catalog[k][0]),
       )
       .join(" · ") || "Nutrients unknown"
   );
@@ -110,7 +111,7 @@ export function TargetEditor({
               />
               <Button
                 muted
-                text={"Remove " + name.toLowerCase()}
+                text={"Remove " + inline(name)}
                 press={() => setList(list.filter((v) => v !== t))}
               />
             </View>
@@ -120,7 +121,7 @@ export function TargetEditor({
               set={(direction) => patch({ direction })}
             />
             <Toggle
-              text={"Pin " + name.toLowerCase() + " to widget"}
+              text={"Pin " + inline(name) + " to widget"}
               value={t.pinned}
               change={(pinned) => patch({ pinned })}
             />

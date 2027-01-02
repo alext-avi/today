@@ -1,7 +1,7 @@
 import React, { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import type { Entry, Today } from "../diary";
-import { round, shown, shownTotal } from "../nutrients";
+import { shown, shownTotal } from "../nutrients";
 import { icon } from "./Controls";
 import { describe } from "./Targets";
 import { useTheme } from "./Theme";
@@ -18,7 +18,8 @@ export const diaryTime = (iso: string, zone: string) => {
 type Section = { id: string | null; name: string; entries: Entry[] };
 type Edit = (entry: Entry) => void;
 
-function sections({ slots, entries }: Today) {
+function sections(d: Today) {
+  const { slots, entries } = d;
   // The server supplies slots in configured time order, including ties.
   const groups = new Map<string | null, Section>();
   for (const { id, name } of slots ?? [])
@@ -55,13 +56,22 @@ function subtotal(entries: Entry[]) {
   const spoken = missing
     ? "protein unknown"
     : unknown
-      ? "at least " + round(protein).toLocaleString("en-US") + " g protein"
+      ? "at least " + grams + " protein"
       : grams + " protein";
   return {
     text: (estimated ? "≈ " : "") + kcal + " · " + grams,
     label: (estimated ? "about " : "") + kcal + ", " + spoken,
   };
 }
+
+// Lines break between nutrients, or inside one if the text is too large for it.
+const nutrients = (meal: Entry, room: number) =>
+  room < 260
+    ? describe(meal)
+    : describe(meal)
+        .split(" · ")
+        .map((part) => part.replaceAll(" ", "\u00a0"))
+        .join("\u00a0· ");
 
 function MealCard({
   group,
@@ -73,6 +83,7 @@ function MealCard({
   edit: Edit;
 }) {
   const { s, stack, dim } = useTheme();
+  const { width, fontScale } = useWindowDimensions();
   const [expanded, setExpanded] = useState(true);
   const { name, entries } = group;
   const count = entries.length + (entries.length === 1 ? " item" : " items");
@@ -133,30 +144,30 @@ function MealCard({
             accessibilityHint="Edit this entry"
             testID={"meal-" + m.description}
             onPress={() => edit(m)}
-            style={[s.group, s.line, { minHeight: 48, paddingBottom: 14 }]}
+            style={[s.line, { minHeight: 48, paddingBottom: 14, gap: 4 }]}
           >
-            <View style={[s.fill, { gap: 4 }]}>
-              <Text style={s.bold}>{m.description}</Text>
-              <Text style={s.small}>
-                {diaryTime(m.eaten, zone)} · {m.serving}
-              </Text>
-            </View>
             <View
-              style={{
-                alignItems: stack ? "flex-start" : "flex-end",
-                maxWidth: stack ? "100%" : "46%",
-                gap: 4,
-              }}
+              style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
             >
-              <Text style={s.bold}>
-                {m.estimated ? "≈ " : ""}
-                {shown(m.calories, "kcal")} kcal
-              </Text>
-              <Text style={[s.small, { textAlign: stack ? "left" : "right" }]}>
-                {describe(m)}
-              </Text>
+              <View
+                style={{
+                  flex: 1,
+                  flexDirection: stack ? "column" : "row",
+                  gap: stack ? 4 : 12,
+                }}
+              >
+                <Text style={[s.bold, s.fill]}>{m.description}</Text>
+                <Text style={s.bold}>
+                  {m.estimated ? "≈ " : ""}
+                  {shown(m.calories, "kcal")} kcal
+                </Text>
+              </View>
+              {icon("chevron.right", dim, 13)}
             </View>
-            {!stack && icon("chevron.right", dim, 13)}
+            <Text style={s.small}>
+              {diaryTime(m.eaten, zone)} · {m.serving}
+            </Text>
+            <Text style={s.small}>{nutrients(m, width / fontScale)}</Text>
           </Pressable>
         ))}
     </View>

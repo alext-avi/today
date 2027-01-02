@@ -16,7 +16,7 @@ const meal = (
   serving: "1 serving",
   calories,
   protein: protein ?? 0,
-  nutrients: protein == null ? {} : { protein },
+  nutrients: (protein == null ? {} : { protein }) as Record<string, number>,
   estimated: description === "Chicken wrap",
 });
 const entries = [
@@ -27,7 +27,7 @@ const entries = [
   meal("Eggs", "am", "08:15", 165, 15),
   meal("Orange", "gone", "18:00", 80),
 ];
-async function fixture(page: Page, name = brunch) {
+async function fixture(page: Page, name = brunch, meals = entries) {
   const slot = (id: string, name: string, time: string) => ({
     id,
     name,
@@ -48,7 +48,7 @@ async function fixture(page: Page, name = brunch) {
       slot("lunch", "Lunch", "12:00"),
       slot("empty", "Dinner", "18:00"),
     ],
-    entries: structuredClone(entries),
+    entries: structuredClone(meals),
   };
   await page.clock.install({ time: Date.parse(data.asOf) });
   await page.route("**/v1/today", async (route) => {
@@ -59,7 +59,9 @@ async function fixture(page: Page, name = brunch) {
     });
   });
   await page.goto("/");
-  await expect(page.getByText("6 logged", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(meals.length + " logged", { exact: true }),
+  ).toBeVisible();
   return data;
 }
 const card = (page: Page, name: string) =>
@@ -166,6 +168,101 @@ for (const palette of ["Coast", "Forest", "Midnight"]) {
           path: info.outputPath(palette + "-" + colorScheme + "-diary.png"),
         });
       }
+    },
+  );
+}
+
+const long: ReturnType<typeof meal>[] = [
+  {
+    ...meal(
+      "Slow roasted salmon with lemon, dill and new potatoes",
+      "am",
+      "08:10",
+      1480,
+    ),
+    serving: "½ portion of the large family tray",
+    estimated: true,
+    nutrients: {
+      protein: 9,
+      fiber: 1,
+      carbohydrate: 3,
+      fat: 15,
+      vitaminD: 1.5,
+    },
+  },
+  {
+    ...meal("Wholegrain toast with peanut butter", "am", "08:20", 310),
+    nutrients: { protein: 11, fiber: 4, carbohydrate: 28, saturatedFat: 12 },
+  },
+];
+for (const palette of ["Coast", "Forest", "Midnight"]) {
+  test(
+    "rows with many nutrients stay readable in " + palette,
+    async ({ page }, info) => {
+      await page.addInitScript(
+        (name) => localStorage.setItem("appearance", name),
+        palette,
+      );
+      await fixture(page, brunch, long);
+      const rows = page.getByTestId(/^meal-/);
+      await expect(rows).toHaveCount(2);
+      // 200 px has the same room as text at 200% on a 400 px phone.
+      for (const width of [393, 340, 320, 200]) {
+        await page.setViewportSize({ width, height: 852 });
+        await page
+          .getByText("Food diary", { exact: true })
+          .evaluate((el) => el.scrollIntoView());
+        for (const row of await rows.all()) {
+          const problems = await row.evaluate(async (el, whole) => {
+            await document.fonts.ready;
+            const box = el.getBoundingClientRect();
+            const found: string[] = [];
+            const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            const range = document.createRange();
+            for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+              const text = n.textContent!;
+              range.selectNodeContents(n);
+              const at = range.getBoundingClientRect();
+              if (at.left < box.left - 1 || at.right > box.right + 1)
+                found.push("outside the row: " + text);
+              const unit =
+                whole && /\d\sg\s\w+ ·/.test(text) ? /[^·]+(?= ·|$)/g : /\S+/g;
+              for (const part of text.matchAll(unit)) {
+                const start =
+                  part.index + part[0].length - part[0].trimStart().length;
+                range.setStart(n, start);
+                range.setEnd(n, part.index + part[0].trimEnd().length);
+                const lines = new Set(
+                  Array.from(range.getClientRects(), (r) => Math.round(r.top)),
+                );
+                if (lines.size > 1) found.push("split: " + part[0]);
+              }
+            }
+            return found;
+          }, width > 260);
+          expect.soft(problems, width + " px").toEqual([]);
+        }
+        const title = page.getByText(long[0].description, { exact: true });
+        const row = (await rows.first().boundingBox())!;
+        expect
+          .soft((await title.boundingBox())!.width, width + " px")
+          .toBeGreaterThan(row.width * 0.55);
+        for (const colorScheme of ["light", "dark"] as const) {
+          await page.emulateMedia({ colorScheme });
+          await page.screenshot({
+            path: info.outputPath(
+              ["rows", palette, width, colorScheme].join("-") + ".png",
+            ),
+          });
+        }
+      }
+      await expect(
+        rows.first().getByText(/15 g fat · 1.5 µg vitamin D$/),
+      ).toBeVisible();
+      await rows.first().click();
+      await expect(page.getByLabel("Food", { exact: true })).toHaveValue(
+        long[0].description,
+      );
     },
   );
 }

@@ -15,6 +15,8 @@ export const catalog = {
 } as const;
 export type Nutrient = keyof typeof catalog;
 export const keys = Object.keys(catalog) as Nutrient[];
+// A name inside a sentence: "vitamin D", not "vitamin d".
+export const inline = (name: string) => name[0].toLowerCase() + name.slice(1);
 export type Values = Partial<Record<Nutrient, number>>;
 export type Direction = "min" | "max";
 export type Target = {

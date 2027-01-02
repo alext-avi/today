@@ -52,7 +52,7 @@ test("calorie minimum with optional fiber and saturated fat, including unknown",
     await field("Fiber · g").fill("");
     await expect(page.getByText(/Without a bar there/)).toHaveCount(0);
     await field("Fiber · g").fill("25");
-    await click("Remove vitamin d");
+    await click("Remove vitamin D");
     await click("Save goals");
     await expect(page.getByLabel(/^Calories, min, by now/)).toBeVisible();
     await page.getByRole("button", { name: /Quick add/ }).click();
