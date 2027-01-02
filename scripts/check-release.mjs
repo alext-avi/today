@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 const mobile = fileURLToPath(new URL("../mobile", import.meta.url));
 const markers = ["127.0.0.1:8790", "Sign in as ", "test-login"];
+const servers = ["https://today.example", "http://localhost:8787.example"];
 function found(server, build) {
   const out = mkdtempSync(join(tmpdir(), "today-bundle-"));
   try {
@@ -33,6 +34,8 @@ function found(server, build) {
     if (!code.includes("Open demo diary")) throw Error("No app code found");
     if (!code.includes(build))
       throw Error("The bundler reused the number of an earlier build");
+    if (servers.some((s) => code.includes(s) !== (s === server)))
+      throw Error("The bundler reused the server of an earlier build");
     return markers.filter((m) => code.includes(m));
   } finally {
     rmSync(out, { recursive: true, force: true });
@@ -53,9 +56,9 @@ if (local.length !== markers.length)
   throw Error("The local build is missing its test sign-in: " + local);
 // Each differs from the one before in one value, so a stale one shows.
 for (const [server, build] of [
-  ["https://today.example", "release-check-1"],
-  ["https://today.example", "release-check-2"],
-  ["http://localhost:8787.example", "release-check-2"],
+  [servers[0], "release-check-1"],
+  [servers[0], "release-check-2"],
+  [servers[1], "release-check-2"],
   ["", "release-check-2"],
 ]) {
   const leaked = found(server, build);
