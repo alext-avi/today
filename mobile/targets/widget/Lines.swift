@@ -93,7 +93,7 @@ let widgetLines = #"""
    }
   },
   "carbohydrate": {
-   "behind": { "long": ["The pasta is ready for its close-up"], "short": ["Cue the damn pasta"] },
+   "behind": { "long": ["The pasta is ready for its close-up"], "short": ["Cue the pasta"] },
    "standout": { "long": ["The carb train is early. For once."], "short": ["Carbs: hell yes"] },
    "met": { "long": ["Carbs loaded. Marathon optional."], "short": ["Carbs loaded"] }
   },
@@ -168,7 +168,7 @@ let widgetLines = #"""
     "All goals met. Roll credits",
     "Every goal met. Act casual."
    ],
-   "short": ["Clean sweep!", "Smug mode: earned", "All goals met"]
+   "short": ["Clean sweep!", "Smug mode: on", "All goals met"]
   }
  },
  "empty": {
