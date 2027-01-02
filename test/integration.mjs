@@ -703,7 +703,7 @@ console.log("OAuth PKCE, MCP initialization, meal tools and diary read passed");
   const check = await call("log_meal", {
     id: checkId,
     description: "Target test",
-    serving: "1 serving",
+    serving: "1 small scoop",
     calories: 500,
     estimated: true,
     nutrients: { fiber: 25, saturatedFat: 13 },

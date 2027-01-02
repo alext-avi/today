@@ -21,7 +21,7 @@ import {
   type Activity,
   type Reading,
 } from "./activity";
-import { describes, units, type Portion } from "./portion";
+import { describes, validUnit, type Portion } from "./portion";
 import { exportChanges, exportsInTurn } from "./health";
 import { Platform } from "react-native";
 import { requireOptionalNativeModule } from "expo-modules-core";
@@ -440,7 +440,7 @@ export function cachedToday(raw: string | null): Today | null {
       (!!p &&
         exact(p.amount) &&
         p.amount > 0 &&
-        units.includes(p.unit) &&
+        validUnit(p.unit) &&
         !!p.reference &&
         exact(p.reference.amount) &&
         p.reference.amount > 0 &&

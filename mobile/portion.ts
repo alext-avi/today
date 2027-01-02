@@ -13,8 +13,16 @@ export const units = [
   "g",
   "oz",
   "mL",
-] as const;
-export type Unit = (typeof units)[number];
+];
+// Presets are shortcuts. Other names are labels local to a food, never conversions.
+export type Unit = string;
+export function validUnit(value: unknown): value is Unit {
+  return (
+    typeof value === "string" &&
+    value.length <= 32 &&
+    /^\p{L}[\p{L}\p{M}]*(?:[ ’'-]\p{L}[\p{L}\p{M}]*)*$/u.test(value)
+  );
+}
 export type Portion = {
   amount: number;
   unit: Unit;
@@ -29,7 +37,9 @@ export function stepped(amount: number, unit: Unit, direction: 1 | -1) {
   return next > 0 ? next : null;
 }
 export const unitName = (unit: Unit, amount: number) =>
-  amount > 1 && !fine(unit) && unit !== "oz" ? unit + "s" : unit;
+  amount > 1 && units.includes(unit) && !fine(unit) && unit !== "oz"
+    ? unit + "s"
+    : unit;
 export const servingText = (p: Pick<Portion, "amount" | "unit">) =>
   p.amount + " " + unitName(p.unit, p.amount);
 export function scaled({ amount, reference }: Portion) {
@@ -53,17 +63,18 @@ export function describes(portion: Portion, food: Food) {
     keys.every((k) => nutrients[k] === food.nutrients[k])
   );
 }
-// Reads text that is exactly an amount and a known unit. Anything else could mean
-// something more, so it is left for the person to say.
+// Normalize familiar spellings only. Preserve arbitrary unit names verbatim.
 export function servingAmount(serving: string) {
-  const [, number, word] =
-    /^(\d{1,6}(?:\.\d{1,3})?) ?([a-z]+)$/i.exec(serving.trim()) ?? [];
-  const named = word?.toLowerCase().replace(/s$/, "");
-  const unit = units.find(
-    (u) => u.toLowerCase() === (named === "portion" ? "serving" : named),
-  );
+  const [, number, label] =
+    /^(\d{1,7}(?:\.\d{1,3})?) *(.+)$/u.exec(serving.trim()) ?? [];
   const amount = Number(number);
-  if (!unit || !amount) return null;
+  if (!amount || amount > 1000000 || !validUnit(label)) return null;
+  const word = label.toLowerCase();
+  const preset = units.find((u) =>
+    [u, unitName(u, 2)].some((name) => name.toLowerCase() === word),
+  );
+  const unit =
+    preset ?? (word === "portion" || word === "portions" ? "serving" : label);
   return { amount, unit };
 }
 export function readServing(food: Food): Portion | null {

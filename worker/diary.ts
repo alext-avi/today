@@ -30,7 +30,7 @@ import {
 import {
   describes,
   servingAmount,
-  units,
+  validUnit,
   type Portion,
 } from "../mobile/portion.ts";
 import {
@@ -49,7 +49,7 @@ const id = z.string().regex(/^[A-Za-z0-9_-]{8,80}$/);
 const portionAmount = z.number().positive().max(1000000).multipleOf(0.001);
 const portion = z.strictObject({
   amount: portionAmount,
-  unit: z.enum(units),
+  unit: z.string().refine(validUnit),
   reference: z.strictObject({
     amount: portionAmount,
     calories: z.int().min(0).max(50000),
@@ -186,9 +186,7 @@ function servingProblem(foods: { serving: string }[]) {
   const which = foods.length === 1 ? "This food" : "Food " + (index + 1);
   return (
     which +
-    " needs a positive amount and unit in serving, such as 1 slice, 2 pieces or 170 g. Use " +
-    units.join(", ") +
-    ". Ask for the amount or unit if unclear."
+    " needs a positive amount and unit in serving, such as 1 slice, 2 pieces or 170 g. Use a short unit name of up to 32 letters with spaces, hyphens or apostrophes. Ask for the amount or unit if unclear."
   );
 }
 export function localDay(date: Date, zone: string) {

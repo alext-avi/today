@@ -70,7 +70,7 @@ test("steps are half a piece or 5 g, keep a typed amount, and never reach zero",
   assert.equal(stepped(0.3, "oz", 1), 0.8);
 });
 
-test("only text that is exactly an amount and a known unit is read", () => {
+test("a quantity can use a preset or a food-specific unit", () => {
   const read = (serving) => {
     const p = readServing({ serving, calories: 10, nutrients: {} });
     return p && [p.amount, p.unit];
@@ -78,12 +78,16 @@ test("only text that is exactly an amount and a known unit is read", () => {
   assert.deepEqual(read("2 eggs"), [2, "egg"]);
   assert.deepEqual(read("170g"), [170, "g"]);
   assert.deepEqual(read("1.5 Cups"), [1.5, "cup"]);
+  assert.deepEqual(read("2 large eggs"), [2, "large eggs"]);
+  assert.deepEqual(read("1.5 demi-parts"), [1.5, "demi-parts"]);
+  assert.deepEqual(read("2 cucharadas"), [2, "cucharadas"]);
+  assert.deepEqual(read("1 poignée"), [1, "poignée"]);
   assert.deepEqual(read("250 ml"), [250, "mL"]);
   for (const text of [
     "a small bowl",
     "2 eggs, 1 slice",
     "1/2 cup",
-    "2 large eggs",
+    "2 large eggs, 1 cup",
     "0 g",
     "1,000 g",
     "2",
@@ -336,7 +340,8 @@ test("MCP requires measurable servings before writing any food", async () => {
     "some",
     "0 slices",
     "one large",
-    "1 pizza dough",
+    "1 2",
+    "1 " + "a".repeat(33),
   ]) {
     await assert.rejects(
       mcp("log_meal", { ...dough, id, serving }),
@@ -395,4 +400,29 @@ test("old logs can be retried but a new MCP log needs units even for an old regu
   const today = await d.today();
   assert.equal(today.entries.length, 2);
   assert.equal(today.saved[0].serving, old.serving);
+});
+
+test("custom units round trip from chat to an app edit and back", async () => {
+  const { d } = setup();
+  const input = {
+    id,
+    description: "Dough",
+    serving: "2 small wedges",
+    calories: 300,
+    nutrients: { protein: 8 },
+    estimated: true,
+  };
+  const {
+    logged: [entry],
+  } = await d.apply("log_meal", input, undefined, true);
+  const portion = readServing(entry);
+  assert.equal(portion.unit, "small wedges");
+  const changed = food(portion, 1.5);
+  await d.apply("update_meal", { ...changed, id, revision: entry.revision });
+  const [saved] = (await d.today()).entries;
+  assert.equal(saved.serving, "1.5 small wedges");
+  assert.deepEqual(saved.portion.reference, portion.reference);
+  assert.equal(saved.calories, 225);
+  assert.equal(saved.nutrients.protein, 6);
+  assert.equal(scaled({ ...saved.portion, amount: 2 }).calories, 300);
 });

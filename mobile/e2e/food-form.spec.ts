@@ -406,3 +406,29 @@ for (const colorScheme of ["light", "dark"] as const)
       await page.screenshot({ path: info.outputPath("small.png") });
     },
   );
+
+test("a custom unit stays with its amount and scales from the reference", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  await button(page, /Quick add/).click();
+  await field(page, "Food").fill("Test dough");
+  await button(page, "Unit, serving").click();
+  await page.getByRole("radio", { name: "Custom", exact: true }).click();
+  await page.getByTestId("Amount").fill("2");
+  await field(page, "Unit name").pressSequentially("glass");
+  await expect(field(page, "Amount in glass")).toHaveValue("2");
+  await field(page, "Amount in glass").fill("1");
+  await field(page, "Unit name").fill("small wedge");
+  await field(page, "Calories · kcal").fill("120");
+  await field(page, "Protein · g").fill("4");
+  await button(page, "Increase amount").click();
+  await expect(total(page)).toContainText("180 kcal");
+  await button(page, "Log meal").click();
+  await page.getByTestId("meal-Test dough").click();
+  await expect(field(page, "Amount in small wedge")).toHaveValue("1.5");
+  await button(page, "Decrease amount").click();
+  await expect(total(page)).toContainText("120 kcal");
+  await expect(total(page)).toContainText("4 g protein");
+  await page.screenshot({ path: info.outputPath("custom.png") });
+});
