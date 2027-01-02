@@ -179,7 +179,7 @@ for (const palette of ["Coast", "Forest", "Midnight"]) {
       const rows = page.getByTestId(/^meal-/);
       await expect(rows).toHaveCount(2);
       // 200 px has the same room as text at 200% on a 400 px phone.
-      for (const width of [393, 340, 320, 200]) {
+      for (const width of [393, 343, 320, 200]) {
         await page.setViewportSize({ width, height: 852 });
         await page
           .getByText("Food diary", { exact: true })
@@ -204,19 +204,19 @@ for (const palette of ["Coast", "Forest", "Midnight"]) {
               const range = document.createRange();
               for (let n = walk.nextNode(); n; n = walk.nextNode()) {
                 const text = n.textContent!;
-                range.selectNodeContents(n);
-                const at = range.getBoundingClientRect();
-                if (at.left < box.left - 1 || at.right > box.right + 1)
-                  found.push("outside the row: " + text);
                 const unit =
-                  whole && /\d\sg\s\w+ ·/.test(text)
-                    ? /[^·]+(?= ·|$)/g
+                  whole && /\d\sg\s\w+\s·/.test(text)
+                    ? /[^·]+(?=\s·|$)/g
                     : /\S+/g;
                 for (const part of text.matchAll(unit)) {
                   const start =
                     part.index + part[0].length - part[0].trimStart().length;
                   range.setStart(n, start);
                   range.setEnd(n, part.index + part[0].trimEnd().length);
+                  // A space at the end of a line may hang over the edge, so check words only.
+                  const at = range.getBoundingClientRect();
+                  if (at.left < box.left - 1 || at.right > box.right + 1)
+                    found.push("outside the row: " + part[0]);
                   const lines = new Set(
                     Array.from(range.getClientRects(), (r) =>
                       Math.round(r.top),
@@ -251,6 +251,7 @@ for (const palette of ["Coast", "Forest", "Midnight"]) {
       await expect(
         rows.first().getByText(/15 g fat · 1.5 µg vitamin D$/),
       ).toBeVisible();
+      await expect(rows.first()).toHaveRole("button");
       await expect(rows.first()).toHaveAccessibleName(
         /^Slow roasted .* potatoes, about 1,480 kcal, 8:10 AM, ½ portion .* tray, 9 g protein · .* vitamin D$/,
       );

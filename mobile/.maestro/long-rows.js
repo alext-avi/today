@@ -20,13 +20,19 @@ const meals = [
     estimated: false,
   },
 ];
+// With REMOVE, takes them out again, because the checks after this flow need an empty diary.
 for (const [i, meal] of meals.entries()) {
-  const answer = http.post("http://127.0.0.1:4187/v1/log_meal", {
-    headers: {
-      authorization: "Bearer demo",
-      "content-type": "application/json",
+  const id = "long-row-fixture-" + i;
+  const remove = typeof REMOVE !== "undefined";
+  const answer = http.post(
+    "http://127.0.0.1:4187/v1/" + (remove ? "remove_meal" : "log_meal"),
+    {
+      headers: {
+        authorization: "Bearer demo",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(remove ? { id, revision: 1 } : { id, ...meal }),
     },
-    body: JSON.stringify({ id: "long-row-fixture-" + i, ...meal }),
-  });
+  );
   if (!answer.ok) throw Error("The fixture was refused: " + answer.status);
 }

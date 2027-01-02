@@ -144,3 +144,7 @@ appId: com.alexanderjthomas.today
 - tapOn:
     id: "meal-Slow roasted salmon.*"
 - assertVisible: "Save changes"
+- runScript:
+    file: long-rows.js
+    env:
+      REMOVE: "1"
