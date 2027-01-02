@@ -9,7 +9,7 @@ let widgetLines = #"""
    "onPace": { "short": ["{goal} on track"] },
    "met": { "short": ["{goal} goal met"], "fallback": ["{goal} met"] },
    "within": { "short": ["{goal} under limit"], "fallback": ["{goal} OK"] },
-   "ahead": { "short": ["{goal} ahead of pace"], "fallback": ["Ahead on {goal}"] },
+   "ahead": { "short": ["{goal} over pace"] },
    "near": { "short": ["{goal} near limit"] },
    "at": { "short": ["{goal} at limit"] },
    "over": { "short": ["{goal} over limit"], "fallback": ["{goal} over"] }
