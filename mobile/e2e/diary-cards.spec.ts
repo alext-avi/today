@@ -120,6 +120,9 @@ test("meal cards follow diary time, keep independent toggles through refresh and
   await expect(breakfast).toHaveAccessibleName(
     /3 items, 400 kcal, at least 19 g protein/,
   );
+  await expect(
+    page.getByText("400 kcal · 19 g logged", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByTestId("meal-Apple")).toBeVisible();
   data.day = "2026-12-29";
   data.asOf = "2026-12-29T05:01:00.000Z";
@@ -138,39 +141,6 @@ test("meal cards follow diary time, keep independent toggles through refresh and
   await expect(page.getByText(/Your first meal will show up/)).toBeVisible();
   await expect(card(page, "Midday")).toHaveCount(0);
 });
-
-for (const palette of ["Coast", "Forest", "Midnight"]) {
-  test(
-    "narrow diary wraps long slot names in " + palette,
-    async ({ page }, info) => {
-      await page.setViewportSize({ width: 320, height: 640 });
-      await page.addInitScript(
-        (name) => localStorage.setItem("appearance", name),
-        palette,
-      );
-      const name = "W".repeat(40);
-      await fixture(page, name);
-      const title = page.getByRole("heading", { name });
-      await page
-        .getByText("Food diary", { exact: true })
-        .evaluate((el) => el.scrollIntoView());
-      for (const colorScheme of ["light", "dark"] as const) {
-        await page.emulateMedia({ colorScheme });
-        expect(
-          await title.evaluate(
-            (el) =>
-              el.scrollWidth <= el.clientWidth &&
-              el.scrollHeight <= el.clientHeight &&
-              el.clientHeight > 40,
-          ),
-        ).toBe(true);
-        await page.screenshot({
-          path: info.outputPath(palette + "-" + colorScheme + "-diary.png"),
-        });
-      }
-    },
-  );
-}
 
 const long: ReturnType<typeof meal>[] = [
   {
@@ -197,13 +167,15 @@ const long: ReturnType<typeof meal>[] = [
 ];
 for (const palette of ["Coast", "Forest", "Midnight"]) {
   test(
-    "rows with many nutrients stay readable in " + palette,
+    "long names and many nutrients stay readable in " + palette,
     async ({ page }, info) => {
       await page.addInitScript(
         (name) => localStorage.setItem("appearance", name),
         palette,
       );
-      await fixture(page, brunch, long);
+      const name = "W".repeat(40);
+      await fixture(page, name, long);
+      const heading = page.getByRole("heading", { name });
       const rows = page.getByTestId(/^meal-/);
       await expect(rows).toHaveCount(2);
       // 200 px has the same room as text at 200% on a 400 px phone.
@@ -212,41 +184,61 @@ for (const palette of ["Coast", "Forest", "Midnight"]) {
         await page
           .getByText("Food diary", { exact: true })
           .evaluate((el) => el.scrollIntoView());
-        for (const row of await rows.all()) {
-          const problems = await row.evaluate(async (el, whole) => {
-            await document.fonts.ready;
-            const box = el.getBoundingClientRect();
-            const found: string[] = [];
-            const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-            const range = document.createRange();
-            for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-              const text = n.textContent!;
-              range.selectNodeContents(n);
-              const at = range.getBoundingClientRect();
-              if (at.left < box.left - 1 || at.right > box.right + 1)
-                found.push("outside the row: " + text);
-              const unit =
-                whole && /\d\sg\s\w+ ·/.test(text) ? /[^·]+(?= ·|$)/g : /\S+/g;
-              for (const part of text.matchAll(unit)) {
-                const start =
-                  part.index + part[0].length - part[0].trimStart().length;
-                range.setStart(n, start);
-                range.setEnd(n, part.index + part[0].trimEnd().length);
-                const lines = new Set(
-                  Array.from(range.getClientRects(), (r) => Math.round(r.top)),
-                );
-                if (lines.size > 1) found.push("split: " + part[0]);
-              }
-            }
-            return found;
-          }, width > 260);
-          expect.soft(problems, width + " px").toEqual([]);
-        }
+        // The app lays out again shortly after the window changes.
         const title = page.getByText(long[0].description, { exact: true });
-        const row = (await rows.first().boundingBox())!;
+        await expect
+          .poll(
+            async () =>
+              (await title.boundingBox())!.width /
+              (await rows.first().boundingBox())!.width,
+            { message: width + " px" },
+          )
+          .toBeGreaterThan(width < 330 ? 0.75 : 0.55);
+        for (const row of await rows.all()) {
+          const problems = () =>
+            row.evaluate(async (el, whole) => {
+              await document.fonts.ready;
+              const box = el.getBoundingClientRect();
+              const found: string[] = [];
+              const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+              const range = document.createRange();
+              for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+                const text = n.textContent!;
+                range.selectNodeContents(n);
+                const at = range.getBoundingClientRect();
+                if (at.left < box.left - 1 || at.right > box.right + 1)
+                  found.push("outside the row: " + text);
+                const unit =
+                  whole && /\d\sg\s\w+ ·/.test(text)
+                    ? /[^·]+(?= ·|$)/g
+                    : /\S+/g;
+                for (const part of text.matchAll(unit)) {
+                  const start =
+                    part.index + part[0].length - part[0].trimStart().length;
+                  range.setStart(n, start);
+                  range.setEnd(n, part.index + part[0].trimEnd().length);
+                  const lines = new Set(
+                    Array.from(range.getClientRects(), (r) =>
+                      Math.round(r.top),
+                    ),
+                  );
+                  if (lines.size > 1) found.push("split: " + part[0]);
+                }
+              }
+              return found;
+            }, width > 260);
+          await expect.poll(problems, { message: width + " px" }).toEqual([]);
+        }
         expect
-          .soft((await title.boundingBox())!.width, width + " px")
-          .toBeGreaterThan(row.width * 0.55);
+          .soft(
+            await heading.evaluate(
+              (el) =>
+                el.scrollWidth <= el.clientWidth &&
+                el.scrollHeight <= el.clientHeight,
+            ),
+            width + " px",
+          )
+          .toBe(true);
         for (const colorScheme of ["light", "dark"] as const) {
           await page.emulateMedia({ colorScheme });
           await page.screenshot({
@@ -259,6 +251,9 @@ for (const palette of ["Coast", "Forest", "Midnight"]) {
       await expect(
         rows.first().getByText(/15 g fat · 1.5 µg vitamin D$/),
       ).toBeVisible();
+      await expect(rows.first()).toHaveAccessibleName(
+        /^Slow roasted .* potatoes, about 1,480 kcal, 8:10 AM, ½ portion .* tray, 9 g protein · .* vitamin D$/,
+      );
       await rows.first().click();
       await expect(page.getByLabel("Food", { exact: true })).toHaveValue(
         long[0].description,

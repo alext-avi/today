@@ -40,29 +40,32 @@ function subtotal(entries: Entry[]) {
     unknown = 0;
   for (const meal of entries) {
     calories += meal.calories;
-    // Legacy entries have only the protein field. With a nutrient map,
-    // an absent key is unknown even when the compatibility field says 0.
-    const grams =
-      meal.nutrients == null ? meal.protein : meal.nutrients.protein;
+    // Older answers have no map. In a map, a missing key is unknown.
+    const grams = (meal.nutrients ?? meal).protein;
     if (grams == null) unknown++;
     else protein += grams;
   }
   const estimated = entries.some((entry) => entry.estimated);
   const kcal = shown(calories, "kcal") + " kcal";
-  const missing = unknown > 0 && protein === 0;
-  const grams = missing
-    ? "Protein unknown"
-    : shownTotal(protein, "g", unknown) + " g";
-  const spoken = missing
-    ? "protein unknown"
-    : unknown
-      ? "at least " + grams + " protein"
-      : grams + " protein";
+  const known = shownTotal(protein, "g", unknown);
+  let grams = known + " g",
+    spoken = grams + " protein";
+  if (unknown && known === "0") {
+    grams = "Protein unknown";
+    spoken = "protein unknown";
+  } else if (unknown) {
+    // As on the dashboard, "logged" says that some amounts are unknown.
+    grams += " logged";
+    spoken = "at least " + spoken;
+  }
   return {
     text: (estimated ? "≈ " : "") + kcal + " · " + grams,
     label: (estimated ? "about " : "") + kcal + ", " + spoken,
   };
 }
+
+// Beyond this, a word such as "Unassigned" no longer fits on a line.
+const large = { maxFontSizeMultiplier: 2.5 };
 
 // Lines break between nutrients, or inside one if the text is too large for it.
 const nutrients = (meal: Entry, room: number) =>
@@ -115,7 +118,7 @@ function MealCard({
           }}
         >
           <View style={[s.fill, { gap: 3 }]}>
-            <Text accessibilityRole="header" style={s.bold}>
+            <Text {...large} accessibilityRole="header" style={s.bold}>
               {name}
             </Text>
             <Text style={s.small}>{count}</Text>
@@ -141,6 +144,16 @@ function MealCard({
           <Pressable
             key={m.id}
             accessibilityRole="button"
+            // Without the name of the chevron.
+            accessibilityLabel={[
+              m.description,
+              (m.estimated ? "about " : "") +
+                shown(m.calories, "kcal") +
+                " kcal",
+              diaryTime(m.eaten, zone),
+              m.serving,
+              describe(m),
+            ].join(", ")}
             accessibilityHint="Edit this entry"
             testID={"meal-" + m.description}
             onPress={() => edit(m)}
@@ -156,7 +169,9 @@ function MealCard({
                   gap: stack ? 4 : 12,
                 }}
               >
-                <Text style={[s.bold, s.fill]}>{m.description}</Text>
+                <Text {...large} style={[s.bold, s.fill]}>
+                  {m.description}
+                </Text>
                 <Text style={s.bold}>
                   {m.estimated ? "≈ " : ""}
                   {shown(m.calories, "kcal")} kcal
@@ -167,7 +182,9 @@ function MealCard({
             <Text style={s.small}>
               {diaryTime(m.eaten, zone)} · {m.serving}
             </Text>
-            <Text style={s.small}>{nutrients(m, width / fontScale)}</Text>
+            <Text {...large} style={s.small}>
+              {nutrients(m, width / fontScale)}
+            </Text>
           </Pressable>
         ))}
     </View>

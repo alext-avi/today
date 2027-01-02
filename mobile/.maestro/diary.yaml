@@ -139,7 +139,7 @@ appId: com.alexanderjthomas.today
     direction: DOWN
     visibilityPercentage: 100
 # iOS reads a row as one button, so this checks its label. Look at the picture too.
-- assertVisible: "Slow roasted salmon.*≈ 1,480 kcal.*½ portion of the large.*9.g.protein.*1.5.µg.vitamin.D"
+- assertVisible: "Slow roasted salmon with lemon, dill and new potatoes, about 1,480 kcal, [^,]+, ½ portion of the large family tray, 9 g protein · 1 g fiber · 3 g carbohydrate · 15 g fat · 1.5 µg vitamin D"
 - takeScreenshot: diary-long-rows
 - tapOn:
     id: "meal-Slow roasted salmon.*"
