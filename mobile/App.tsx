@@ -84,6 +84,7 @@ import {
   sync,
   exportWhenAsked,
   stopExports,
+  androidDemo,
   preview,
 } from "./diary";
 import {
@@ -355,6 +356,11 @@ function Dashboard() {
     else leave();
   }
   const closePanel = () => go(null);
+  function back() {
+    if (saving) return;
+    if (panel === "slots" && slot) setSlot(null);
+    else go(page?.from ?? null);
+  }
   // The meal slot being edited.
   const [slot, setSlot] = useState<Partial<MealSlot> | null>(null);
   // A change is on its way. Until it's done, Back waits and Goals can't be opened,
@@ -900,7 +906,7 @@ function Dashboard() {
     });
   }
   // Siri and Apple Health need the iPhone app.
-  const health = !preview || !!native;
+  const health = !!native;
   const warning =
     error || notice ? (
       <Text
@@ -1061,7 +1067,7 @@ function Dashboard() {
               maxFontSizeMultiplier={(width - 98) / 122}
               style={s.h}
             >
-              {preview ? "nackly · Demo" : "nackly"}
+              {androidDemo || preview ? "nackly · Demo" : "nackly"}
             </Text>
           </View>
           <Pressable
@@ -1238,11 +1244,13 @@ function Dashboard() {
           StatusBar.setBarStyle(dark ? "light-content" : "dark-content")
         }
         animationType={preview ? "none" : "slide"}
-        onRequestClose={closePanel}
+        // Android's Back button goes up a page. On an iPhone this is a swipe down.
+        onRequestClose={androidDemo && page?.from ? back : closePanel}
       >
         <KeyboardAvoidingView
           style={s.screen}
-          behavior="padding"
+          // Android makes room for the keyboard itself. Padding too would stay after it.
+          behavior={androidDemo ? undefined : "padding"}
           // The sheet starts below the top of the screen and ends at its bottom.
           onLayout={(e) => setSheet(e.nativeEvent.layout.height)}
           keyboardVerticalOffset={sheet && Math.max(0, height - sheet)}
@@ -1260,9 +1268,7 @@ function Dashboard() {
                   style={s.circle}
                   accessibilityState={{ disabled: saving }}
                   disabled={saving}
-                  onPress={() =>
-                    panel === "slots" && slot ? setSlot(null) : go(page.from)
-                  }
+                  onPress={back}
                 >
                   {icon("chevron.left", saving ? dim : ink)}
                 </Pressable>
@@ -1581,22 +1587,30 @@ function Dashboard() {
             {panel === "settings" && (
               <>
                 <SettingsMenu
-                  hidden={health ? [] : ["activity"]}
+                  hidden={
+                    androidDemo
+                      ? ["activity", "account", "connections"]
+                      : health
+                        ? []
+                        : ["activity"]
+                  }
                   disabled={saving ? ["goals"] : []}
                   open={go}
                 />
                 <View style={s.group}>
-                  <View style={s.fill}>
-                    <Button
-                      muted
-                      text="Review setup"
-                      disabled={busy}
-                      press={() => {
-                        closePanel();
-                        setWelcome(true);
-                      }}
-                    />
-                  </View>
+                  {!androidDemo && (
+                    <View style={s.fill}>
+                      <Button
+                        muted
+                        text="Review setup"
+                        disabled={busy}
+                        press={() => {
+                          closePanel();
+                          setWelcome(true);
+                        }}
+                      />
+                    </View>
+                  )}
                   <View style={s.fill}>
                     <Button muted text="Diagnostics" press={inspect} />
                   </View>

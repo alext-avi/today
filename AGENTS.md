@@ -49,6 +49,7 @@ Node 22.18+ is required (`--experimental-strip-types`, `node:sqlite`). Install w
 | OAuth and MCP integration | with the local Worker running: `node --env-file=.dev.vars test/integration.mjs` |
 | Mobile typecheck and browser UI tests | in `mobile`: `npm run check && npm run test:ui` |
 | iOS Release build and Maestro flow | in `mobile`: `npm run test:ios` (about 10 minutes) |
+| Android demo on an emulator, then its Maestro flow | in `mobile`: `npm run android:preview`, then `npm run test:android` ([setup](docs/android-preview.md)) |
 | Format | `npm run format` (Prettier) |
 
 Ports are fixed and shared, so run suites that use the same port one at a time:
@@ -57,6 +58,7 @@ Ports are fixed and shared, so run suites that use the same port one at a time:
 - 8790: the stand-in for Apple, used by the integration test and `npm run test-login`. Sign-in paths have per-network limits, so the test sends a new made-up address for each person. The Worker refetches Apple's signing keys at most once a minute, so leave a minute between runs.
 - 4187: `npm run preview`, `npm run test:ui` and `npm run test:ios` all start the demo server here.
 - 4189: the owner's persistent **Today Preview** simulator server (`npm run simulator`). Leave it and its `today-preview.sqlite` alone.
+- 4190 and 8097: the demo server and Metro for `npm run android:preview`, which uses only the emulator on port 5580.
 
 To run the integration test without touching the developer's local D1 state, pass the same `--persist-to <scratch dir>` to both `wrangler d1 migrations apply DB --local` and `wrangler dev --local`.
 

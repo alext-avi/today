@@ -1,0 +1,74 @@
+appId: host.exp.exponent
+---
+# Run only against a freshly seeded Today_Preview AVD session.
+- assertVisible: "nackly · Demo"
+- assertVisible: "1,250"
+- takeScreenshot: android-diary
+- tapOn: ".*Quick add"
+- tapOn:
+    id: "Food"
+- inputText: "Test oats"
+- hideKeyboard
+# Along the edge, because a swipe that starts on the Amount field doesn't scroll.
+- swipe:
+    start: "2%,70%"
+    end: "2%,30%"
+- tapOn:
+    id: "Calories · kcal"
+- inputText: "100"
+- hideKeyboard
+- tapOn:
+    id: "Protein · g"
+- inputText: "5"
+- hideKeyboard
+- takeScreenshot: android-add
+- tapOn: "Log meal"
+- assertVisible: "1,150"
+- scrollUntilVisible:
+    element:
+      id: "meal-Test oats"
+    direction: DOWN
+- tapOn:
+    id: "meal-Test oats"
+- tapOn: "Edit nutrition"
+- swipe:
+    start: "2%,70%"
+    end: "2%,30%"
+- tapOn:
+    id: "Calories · kcal"
+- eraseText
+- inputText: "125"
+- hideKeyboard
+- tapOn: "Save changes"
+- assertVisible: "1,125"
+- scrollUntilVisible:
+    element:
+      id: "meal-Test oats"
+    direction: DOWN
+- tapOn:
+    id: "meal-Test oats"
+- waitForAnimationToEnd
+# To the end, past the buttons that cover the bottom of the form.
+- scroll
+- scroll
+- tapOn: "Delete item"
+- tapOn: "(?i)delete"
+- assertVisible: "1,250"
+- assertVisible: "3 logged"
+- scrollUntilVisible:
+    element: "Settings"
+    direction: UP
+- tapOn: "Settings"
+- assertVisible: "Appearance"
+- assertNotVisible: "Activity and Health"
+- assertNotVisible: "Account"
+- assertNotVisible: "Connections"
+- assertNotVisible: "Review setup"
+- tapOn: "Goals"
+- assertVisible: "Save goals"
+- assertNotVisible: ".*widget.*"
+# The system Back button goes up a page, then closes Settings.
+- back
+- assertVisible: "Appearance"
+- back
+- assertVisible: "3 logged"

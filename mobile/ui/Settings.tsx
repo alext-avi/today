@@ -1,6 +1,7 @@
 import React from "react";
 import { Pressable, Text, View } from "react-native";
 import { icon, type Icon } from "./Controls";
+import { androidDemo } from "../diary";
 import { useTheme } from "./Theme";
 
 // Every page in Settings and the page it opens from. The menu lists the ones with
@@ -21,10 +22,10 @@ export const pages = {
     about: "Count activity, Apple Health",
   },
   siri: {
-    title: "Siri and widgets",
+    title: androidDemo ? "Appearance" : "Siri and widgets",
     from: "settings",
     symbol: "mic.fill",
-    about: "Siri estimates, color palette",
+    about: androidDemo ? "Color palette" : "Siri estimates, color palette",
   },
   connections: {
     title: "Connections",
