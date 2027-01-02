@@ -170,7 +170,9 @@ import Foundation
     for (h, named) in [(hidden, true), (header(pairDay, 1), false)] {
       let win = h.subjects.first { $0.id == "fiber" }!
       precondition(afterPair(h) == h.choices(win) && h.choices(win).contains("Fiber met"))
-      precondition(h.choices(win).allSatisfy { $0.contains("Fiber") || $0.contains("Protein") } == named)
+      precondition(h.choices(win).map { $0.lowercased() }.allSatisfy {
+        $0.contains("fiber") || $0.contains("protein")
+      } == named)
     }
     let smallWin = header(day([goal("protein", 90), met], calories: 2100), 1)
     let smallLines = smallWin.choices(smallWin.pairs[0])
@@ -182,6 +184,12 @@ import Foundation
     let carbs = wideHeader.pick(keeping: nil)!
     precondition(carbs.id == "carbohydrate" && carbs.hidden)
     precondition(wideHeader.choices(carbs).contains("Chicken on alert"))
+    // Another win without a row still comes before a visible gap.
+    let two = at(18, 800, wide.0.targets! + [target("iron", 13, 18)])
+    let twoHeader = Header(two.0, date: two.1, rows: two.0.shown([], limit: 1).rows,
+      widget: "Today", selected: [])!
+    let wideLines = twoHeader.choices(twoHeader.subjects.first { $0.id == "carbohydrate" }!)
+    precondition(wideLines.firstIndex(of: "Iron: way ahead")! < wideLines.firstIndex(of: "Chicken on alert")!)
     // Any number of pairs gets at most half of the turns, and each one some.
     let many = day([met, behind, goal("iron", 100), goal("fat", 100), goal("sugar", 10)])
     let wins = (0..<256).map { header(many, 5, "draw-\($0)").pick(keeping: nil)! }

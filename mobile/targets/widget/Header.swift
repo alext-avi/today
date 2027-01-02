@@ -153,6 +153,19 @@ struct Header {
   }
 
   func choices(_ subject: Subject) -> [String] {
+    // A pair or a goal without a row needs its name, which can be too wide. Then try the
+    // pair's better half and, last, everything else, wins and visible goals first.
+    if let partner = subject.partner {
+      let halves = subjects.filter { [subject.id, partner.id].contains($0.id) }
+      return lines(subject) + (halves.max { $0.rank < $1.rank }.map(choices) ?? [])
+    }
+    guard subject.hidden else { return lines(subject) }
+    func place(_ other: Subject) -> Int { other.rank * 2 + (other.hidden ? 0 : 1) }
+    let others = subjects.filter { !$0.held && $0.id != subject.id }
+    return lines(subject) + others.sorted { place($0) > place($1) }.flatMap(lines)
+  }
+
+  private func lines(_ subject: Subject) -> [String] {
     func fill(_ line: String) -> String {
       if subject.id == "slot" { return line.replacingOccurrences(of: "{slot}", with: subject.name) }
       func replace(_ line: String, _ token: String, _ name: String) -> String {
@@ -171,13 +184,7 @@ struct Header {
       $0.map { (draw(subject.identity + "/" + subject.state + "/" + $0), fill($0)) }
         .sorted { $0.0 < $1.0 }.map(\.1)
     }.filter { $0.count <= 40 && (!subject.hidden || $0.lowercased().contains(subject.name.lowercased())) }
-    // A pair or a goal without a row needs its name, which can be too wide. Then try the
-    // pair's better half and, last, the best of what needs no name.
-    guard subject.partner != nil || subject.hidden else { return choices }
-    let rest = subject.partner.map { partner in
-      subjects.filter { [subject.id, partner.id].contains($0.id) }
-    } ?? subjects.filter { !$0.held && !$0.hidden }
-    return choices + (rest.max { $0.rank < $1.rank }.map(self.choices) ?? [])
+    return choices
   }
 }
 

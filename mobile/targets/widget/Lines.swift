@@ -188,7 +188,6 @@ let widgetLines = #"""
   "any": {
    "long": [
     "Log {slot} while you remember?",
-    "No {slot} in the log. Rude.",
     "{slot}: a mystery. Log it?",
     "{slot} roll call! Log it?"
    ],
